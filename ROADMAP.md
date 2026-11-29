@@ -407,14 +407,15 @@ with a navmesh as a later option. Nothing in the engine searches a path today.
 
 ### World and prefab serialization
 
-Save and load entities as JSON, driven by a component registry, including prefabs. `SaveSystem`
-stores key/value game data (settings, slots, dialogue flags). `EntityInspector` already registers
-component types by name (has, draw, remove) for the ImGui panel, and that registration compiles
-out without ImGui.
-The draw function edits widgets; it does not describe fields, and nothing writes an entity or a
-prefab.
+Save and load entities as JSON, driven by a component registry (`Entity/ComponentRegistry.h`),
+including prefabs. `RegisterEngineComponents` reflects the engine components; a game registers
+its own the same way, in every build. `WorldToJson` / `ParseWorld` round-trip a world (entity
+ids are remapped) and `PrefabToJson` / `SpawnPrefab` write and spawn one entity. Transient
+fields stay in a snapshot and are left out of a prefab. `SaveSystem` is still the key/value
+`.sav` format for settings and slots. The inspector reads the registry and builds widgets from
+the field list when a component has no custom draw.
 
-**Status:** planned
+**Status:** registry landed. Not a phase issue until a test game saves a level this way.
 
 ### Tilemap gaps
 

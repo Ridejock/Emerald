@@ -129,6 +129,7 @@ add_library(Emerald STATIC
     src/Scene/SceneStack.cpp
     src/Entity/World.cpp
     src/Entity/Systems.cpp
+    src/Entity/ComponentRegistry.cpp
     src/Renderer/Texture.cpp
     src/Renderer/TextureAtlas.cpp
     src/Renderer/Font.cpp

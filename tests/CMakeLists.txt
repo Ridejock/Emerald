@@ -106,6 +106,12 @@ target_link_libraries(EmeraldEntityTests PRIVATE Emerald::Emerald)
 emerald_set_warnings(EmeraldEntityTests)
 add_test(NAME EntityTests COMMAND EmeraldEntityTests)
 
+# Component registry: world and prefab JSON, field offsets, no GPU and no ImGui.
+add_executable(EmeraldComponentRegistryTests TestMain.cpp ComponentRegistryTests.cpp)
+target_link_libraries(EmeraldComponentRegistryTests PRIVATE Emerald::Emerald)
+emerald_set_warnings(EmeraldComponentRegistryTests)
+add_test(NAME ComponentRegistryTests COMMAND EmeraldComponentRegistryTests)
+
 # Platformer physics: slopes, one-way platforms, coyote time, jump buffer, and replaying the same
 # input twice giving the same path bit for bit.
 add_executable(EmeraldPlatformerTests TestMain.cpp PlatformerTests.cpp)

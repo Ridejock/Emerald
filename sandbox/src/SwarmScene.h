@@ -10,7 +10,8 @@
 // Up / Down: target population -/+ 1,000. M / Start pauses, T fades to the platformer.
 //
 // Editor tools (ImGui builds, F1 shows them): the "Entities" window lists the swarm and edits the
-// selected entity's components, including the scene's own Life component (registered below).
+// selected entity's components. Life is registered on the scene's component registry (Age, Span,
+// Flash), so a save can see it in every build; the inspector adds the sliders.
 // Left click selects the nearest entity; the selection stops aging so it stays to be inspected.
 // The bump flash and spawn speed are Tweaks ("Swarm" in the Tweaks window).
 
@@ -34,9 +35,15 @@ public:
     using Vec2 = Emerald::Vec2;
     using Entity = Emerald::Entity;
 
-    explicit SwarmScene(SandboxShared& shared) : Scene("Entity swarm"), m_Shared(shared)
+    explicit SwarmScene(SandboxShared& shared)
+        : Scene("Entity swarm"), m_Shared(shared), m_Inspector(m_Registry)
     {
-        // The scene's own component in the inspector, next to the engine's.
+        // Fields in every build (the inspector's draw is ImGui-only, and optional for save/load).
+        Emerald::RegisterEngineComponents(m_Registry);
+        m_Registry.Add<Life>("Life")
+            .Field("age", &Life::Age)
+            .Field("span", &Life::Span)
+            .Field("flash", &Life::Flash);
         m_Inspector.Add<Life>("Life", [](Life& life) {
             Emerald::Edit::Float("Age", life.Age, 0.0f, life.Span);
             Emerald::Edit::Float("Span", life.Span, 0.5f, 20.0f);
@@ -362,7 +369,9 @@ private:
     SandboxShared& m_Shared;
     Emerald::World m_World;                       // the scene's entities
     Emerald::CollisionSystem m_Collisions{24.0f}; // its broadphase
-    Emerald::EntityInspector m_Inspector;         // F1 (ImGui builds)
+    // Declared before the inspector: the inspector holds a reference to it.
+    Emerald::ComponentRegistry m_Registry;
+    Emerald::EntityInspector m_Inspector; // F1 (ImGui builds)
     Tweaks m_Tweaks;
     std::mt19937 m_Rng{42};
     u32 m_Target = 3000;

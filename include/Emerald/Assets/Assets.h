@@ -104,6 +104,21 @@ struct AssetInfo {
     bool Placeholder = false;
 };
 
+// Where a texture this manager loaded came from, so a save can write the path back. Path and
+// Image are relative to the root when the file sits under it. Atlas is set when the texture is
+// an atlas image (Path is the JSON, Image the PNG).
+struct TextureLocation {
+    std::string Path;
+    std::string Image;
+    const TextureAtlas* Atlas = nullptr;
+};
+
+// An Animation* this manager owns, and the atlas file it was loaded from.
+struct AnimationLocation {
+    std::string Path;
+    std::string Name;
+};
+
 // The asset manager: loads textures, atlases, fonts, sounds, tilemaps, dialogue decks and particle
 // effects by path, each file only once.
 //
@@ -167,6 +182,9 @@ public:
     [[nodiscard]] usize GetCount() const { return m_Entries.size(); }
     [[nodiscard]] std::vector<AssetInfo> List() const; // sorted by id (load order)
     [[nodiscard]] std::optional<AssetInfo> GetInfo(AssetId id) const;
+    // Null when `texture` / `animation` is null or was not loaded by this manager.
+    [[nodiscard]] std::optional<TextureLocation> FindTexture(const Texture* texture) const;
+    [[nodiscard]] std::optional<AnimationLocation> FindAnimation(const Animation* animation) const;
 
 private:
     template <typename U> friend class AssetHandle;

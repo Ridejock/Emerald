@@ -1,12 +1,20 @@
 #pragma once
 
 // The entity inspector (ImGui builds): lists a World's entities, and shows and edits the
-// components of the selected one while the game runs. The engine's components (Transform,
-// Velocity, SpriteRenderer, Animator, Collider) are registered already; a game adds its own with
-// a small function built from the Edit widgets below, so it never needs imgui.h:
+// components of the selected one while the game runs. It reads a ComponentRegistry (by default
+// GetComponentRegistry()) and does not own the type list. The engine's components are registered
+// there if they are missing, and this window still installs the custom draws (Animator's
+// play/speed line, Collider's shape, SpriteRenderer's "no texture" text). A component with no
+// custom draw gets widgets from its field list (the Edit helpers below).
+//
+// A game that wants the component saved registers its fields on the registry, in every build.
+// The draw lambda is optional and ImGui-only:
 //
 //   struct Health { i32 Points = 10; f32 Regen = 0.5f; };
 //
+//   registry.Add<Health>("Health")
+//       .Field("points", &Health::Points)
+//       .Field("regen", &Health::Regen);
 //   m_Inspector.Add<Health>("Health", [](Health& h) {
 //       Emerald::Edit::Int("Points", h.Points, 0, 100);
 //       Emerald::Edit::Float("Regen", h.Regen, 0.0f, 5.0f);
@@ -16,7 +24,10 @@
 //   // OnRender2D:  m_Inspector.DrawSelection(r);            // an outline around the selection
 //   // On a click:  m_Inspector.SelectAt(m_World, worldPoint); // the nearest entity
 //
-// Without ImGui every call compiles to nothing (the registration lambdas are never called).
+// Add / AddTag still work on their own: in an ImGui build they attach a draw and, if the type
+// is not in the registry yet, register it with no fields (it will not be serialized). Without
+// ImGui every call compiles to nothing (the registration lambdas are never called). The registry
+// must outlive the inspector.
 
 #include <functional>
 #include <span>
@@ -26,6 +37,7 @@
 #include <vector>
 
 #include "Emerald/Core/Defines.h"
+#include "Emerald/Entity/ComponentRegistry.h"
 #include "Emerald/Entity/World.h"
 #include "Emerald/Math/Vec2.h"
 #include "Emerald/Math/Vec4.h"
@@ -85,17 +97,30 @@ inline void Text(std::string_view)
 
 class EntityInspector {
 public:
-    EntityInspector(); // with the engine's components
+    // `registry` must outlive the inspector. The engine components are registered on it if they
+    // are missing, and the custom draws are installed either way.
+    explicit EntityInspector(ComponentRegistry& registry = GetComponentRegistry());
 
-    // Registers a component's inspector, shown for entities that have T: draw(T&) edits it.
+    // Attaches a custom draw. If T is not in the registry yet, it is registered with no fields
+    // (Has / Remove only: it is not serialized). A type already registered keeps its fields.
     template <typename T, typename Fn> void Add(std::string name, Fn draw)
     {
         static_assert(!std::is_empty_v<T>, "EntityInspector::Add: use AddTag for empty structs");
-        AddComponent<T>(std::move(name));
-        m_Components.back().Draw = [draw = std::move(draw)](Entity e) { draw(e.Get<T>()); };
+        const ComponentDesc* existing = m_Registry.template Find<T>();
+        if (!existing && !m_Registry.Find(name))
+            m_Registry.Add<T>(name);
+        existing = m_Registry.template Find<T>();
+        if (!existing)
+            return;
+        BindDraw(existing->Name, [draw = std::move(draw)](Entity e) { draw(e.Get<T>()); });
     }
-    // An empty "tag" struct: listed (and removable) with nothing to edit.
-    template <typename T> void AddTag(std::string name) { AddComponent<T>(std::move(name)); }
+    // An empty "tag" struct: listed (and removable) with nothing to edit. Registered on the
+    // registry when it is not there yet.
+    template <typename T> void AddTag(std::string name)
+    {
+        if (!m_Registry.template Contains<T>() && !m_Registry.Find(name))
+            m_Registry.AddTag<T>(std::move(name));
+    }
 
     // The "Entities" window: the list (filterable by component), then the selected entity's
     // components, each in its own section with a Remove button.
@@ -118,26 +143,20 @@ public:
     bool Inspect(Entity entity, std::string_view component) const;
 
 private:
-    struct Component {
+    struct DrawBinding {
         std::string Name;
-        std::function<bool(Entity)> Has;
-        std::function<void(Entity)> Draw; // empty for tags
-        std::function<void(Entity)> Remove;
+        std::function<void(Entity)> Draw;
     };
 
-    template <typename T> void AddComponent(std::string name)
-    {
-        m_Components.push_back({.Name = std::move(name),
-                                .Has = [](Entity e) { return e.Has<T>(); },
-                                .Draw = {},
-                                .Remove = [](Entity e) { e.Remove<T>(); }});
-    }
+    void BindDraw(std::string name, std::function<void(Entity)> draw);
+    [[nodiscard]] const DrawBinding* FindDraw(std::string_view name) const;
     void ShowList(World& world);
     void ShowSelected();
 
-    std::vector<Component> m_Components;
+    ComponentRegistry& m_Registry;
+    std::vector<DrawBinding> m_Draws;
     Entity m_Selected;
-    i32 m_Filter = 0;                 // 0: every entity; i: those with m_Components[i - 1]
+    i32 m_Filter = 0; // 0: every entity; i: those with the registry's component i - 1
     std::vector<entt::entity> m_Rows; // this frame's list (reused)
 };
 
@@ -145,6 +164,7 @@ private:
 
 class EntityInspector {
 public:
+    explicit EntityInspector(ComponentRegistry& = GetComponentRegistry()) {}
     template <typename T, typename Fn> void Add(std::string_view, Fn&&) {}
     template <typename T> void AddTag(std::string_view) {}
     void Show(World&, const char* = nullptr) {}

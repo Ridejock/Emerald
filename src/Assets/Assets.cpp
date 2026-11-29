@@ -385,4 +385,69 @@ std::optional<AssetInfo> Assets::GetInfo(AssetId id) const
                      .Placeholder = e.Placeholder};
 }
 
+namespace {
+
+// Relative to the root when the file is under it, so a saved path loads again. Anything else
+// (a different drive, a path that climbs out) stays absolute.
+std::string PathForJson(const std::filesystem::path& root, const std::filesystem::path& absolute)
+{
+    std::error_code error;
+    const std::filesystem::path relative = std::filesystem::relative(absolute, root, error);
+    if (error || relative.empty())
+        return absolute.generic_string();
+    for (const std::filesystem::path& part : relative)
+        if (part == "..")
+            return absolute.generic_string();
+    return relative.generic_string();
+}
+
+} // namespace
+
+std::optional<TextureLocation> Assets::FindTexture(const Texture* texture) const
+{
+    if (!texture)
+        return std::nullopt;
+    for (const auto& [id, entry] : m_Entries) {
+        (void)id;
+        if (!entry.Value)
+            continue;
+        if (entry.Type == AssetType::Texture) {
+            if (const Texture* loaded = std::get_if<Texture>(entry.Value.get());
+                loaded == texture) {
+                const std::string path = PathForJson(m_Root, entry.Files[0]);
+                return TextureLocation{.Path = path, .Image = path};
+            }
+        } else if (entry.Type == AssetType::Atlas) {
+            const TextureAtlas* atlas = std::get_if<TextureAtlas>(entry.Value.get());
+            if (!atlas || &atlas->GetTexture() != texture)
+                continue;
+            TextureLocation found;
+            found.Path = PathForJson(m_Root, entry.Files[0]);
+            if (entry.Files.size() > 1)
+                found.Image = PathForJson(m_Root, entry.Files[1]);
+            found.Atlas = atlas;
+            return found;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<AnimationLocation> Assets::FindAnimation(const Animation* animation) const
+{
+    if (!animation)
+        return std::nullopt;
+    for (const auto& [id, entry] : m_Entries) {
+        (void)id;
+        if (entry.Type != AssetType::Atlas || !entry.Value)
+            continue;
+        const TextureAtlas* atlas = std::get_if<TextureAtlas>(entry.Value.get());
+        if (!atlas)
+            continue;
+        for (const auto& [name, candidate] : atlas->GetAnimations())
+            if (&candidate == animation)
+                return AnimationLocation{.Path = PathForJson(m_Root, entry.Files[0]), .Name = name};
+    }
+    return std::nullopt;
+}
+
 } // namespace Emerald

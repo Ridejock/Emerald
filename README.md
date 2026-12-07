@@ -40,7 +40,7 @@ You get a window, a batched 2D renderer, sprites and animation, a camera, tilema
 
 Shaders are HLSL, compiled at build time to SPIR-V (Vulkan), DXIL (Direct3D 12), and MSL (Metal). There is no OpenGL backend, and none is planned.
 
-A browser build is not available. The pinned SDL 3.4.16 GPU API has no WebGPU backend. See [Emscripten](docs/emscripten.md).
+A browser build is not available. The pinned SDL 3.4.22 GPU API has no WebGPU backend. See [Emscripten](docs/emscripten.md).
 
 Linux paths, the x64 release archive, and Steam Deck controls are in [Platforms](docs/platforms.md). Deck support has not been tried on a real Deck.
 
@@ -140,7 +140,7 @@ Phase work also has a GitHub issue. The lists after the phases (core and renderi
 | [docs/building.md](docs/building.md) | Dependencies, build options, per-platform setup, presets, the Linux release package, sandbox command line |
 | [docs/releasing.md](docs/releasing.md) | Reusable game CI: build, test, package, and publish a tag to itch.io with butler |
 | [docs/platforms.md](docs/platforms.md) | Linux paths (XDG), borderless fullscreen, Steam Deck controls and Steam Input. Deck support is untested on real hardware |
-| [docs/emscripten.md](docs/emscripten.md) | Emscripten spike: SDL 3.4.16 GPU has no WebGPU backend, so a browser build is not shippable |
+| [docs/emscripten.md](docs/emscripten.md) | Emscripten spike: SDL 3.4.22 GPU has no WebGPU backend, so a browser build is not shippable |
 | [docs/core.md](docs/core.md) | Logging, threads, memory, math library, fixed-timestep loop |
 | [docs/rendering.md](docs/rendering.md) | Renderer, 2D shapes, camera, textures and sprites, text, CRT, lighting, shaders |
 | [docs/animation-and-effects.md](docs/animation-and-effects.md) | Sprite animation, tweens and timers, particles |

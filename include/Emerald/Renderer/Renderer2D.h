@@ -15,6 +15,7 @@
 #include "Emerald/Renderer/Camera2D.h"
 #include "Emerald/Renderer/Font.h"
 #include "Emerald/Renderer/Light.h"
+#include "Emerald/Renderer/Shadow.h"
 #include "Emerald/Renderer/Sprite.h"
 #include "Emerald/Renderer/Texture.h"
 
@@ -167,6 +168,14 @@ public:
     // The animator's current frame (nothing before its first Play).
     void DrawSprite(const Animator& animator, const Vec2& position,
                     const SpriteOptions& options = {});
+    // A flat blob under `sprite`: one unlit alpha sprite on the same pipeline (draw it before the
+    // caster; call order is the sort). `position` is where the shadow sits — the game passes the
+    // ground or feet point. Origin, rotation, flip and base size come from `spriteOptions`; scale,
+    // tint, height fade, offset and pixel snap come from `shadow` (Shadow.h). An empty
+    // `shadow.Blob` uses `sprite`'s region, so animation and facing match. Nothing is drawn when
+    // neither has a texture. Lighting and the blend mode are restored; NormalMap is ignored.
+    void DrawShadow(const Sprite& sprite, const Vec2& position,
+                    const SpriteOptions& spriteOptions = {}, const ShadowOptions& shadow = {});
 
     // Text in `font` (UTF-8, '\n' = new line) as sprites from the font's atlas, one draw call per
     // run. `position` is the top-left of the first line for TextAlign::Left, its top center or

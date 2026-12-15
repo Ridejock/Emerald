@@ -22,7 +22,7 @@ You get a window, a batched 2D renderer, sprites and animation, a camera, tilema
 
 | Area | What is there | Docs |
 |---|---|---|
-| Rendering | SDL GPU renderer, batched lines and textured sprites, texture atlases, 2D camera, TTF text and a built-in debug font, 2D lighting, post-effect chain (CRT and a tint grade), HLSL shaders compiled at build time | [Rendering](docs/rendering.md) |
+| Rendering | SDL GPU renderer, batched lines and textured sprites, blob / drop shadows, texture atlases, 2D camera, TTF text and a built-in debug font, 2D lighting, post-effect chain (CRT and a tint grade), HLSL shaders compiled at build time | [Rendering](docs/rendering.md) |
 | Animation and effects | Sprite animation, tweens with easing, timers, particles with effect files | [Animation and effects](docs/animation-and-effects.md) |
 | Physics and world | Collision shapes and a spatial hash, Tiled tilemaps, platformer character physics | [Physics and world](docs/physics.md) |
 | Gameplay | Scene stack with transitions, entities and components (EnTT), action input (keyboard, mouse, and gamepad), UI widgets including pop-ups, branching dialogue | [Gameplay systems](docs/gameplay.md) |

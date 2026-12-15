@@ -310,6 +310,8 @@ Done when:
 
 Rendering, the camera and text. Not in a phase yet.
 
+Blob / drop shadows (`Renderer2D::DrawShadow`, `include/Emerald/Renderer/Shadow.h`): done.
+
 ### Render interpolation between fixed steps
 
 The fixed update (`ApplicationSpec::FixedUpdateRate`, default 120 Hz) and the display rate often

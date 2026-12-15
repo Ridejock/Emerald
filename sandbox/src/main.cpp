@@ -569,6 +569,7 @@ private:
         input.BindAction("Jump", {GamepadButton::South});
         input.BindAction("Overlay", {Key::O});     // the platformer's collision overlay
         input.BindAction("Interpolate", {Key::I}); // the platformer: render interpolation on/off
+        input.BindAction("Shadows", {Key::H});     // platformer and lighting: drop shadow on/off
         input.BindAction("QuickSave", {Key::F5});  // the dialogue demo's save / load
         input.BindAction("QuickLoad", {Key::F9});
         // The UI widgets (OptionsScene.h): the default UI actions, but Escape quits the sandbox,
@@ -767,6 +768,8 @@ SandboxOptions ParseOptions(i32 argc, char** argv)
             options.Room.Stats = true;
         } else if (arg == "--collision") {
             options.Collision = true;
+        } else if (arg == "--shadows") {
+            options.Shadows = true;
         } else if (arg == "--objects") {
             options.Objects = true;
         } else if (arg == "--no-cull") {

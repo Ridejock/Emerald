@@ -8,6 +8,7 @@ The SDL GPU renderer, 2D shapes, camera, sprites, text, lighting, post effects a
 - [2D shapes (Renderer2D)](#2d-shapes-renderer2d)
 - [2D camera (Camera2D)](#2d-camera-camera2d)
 - [Textures and sprites](#textures-and-sprites)
+- [Drop shadows (Shadow.h)](#drop-shadows-shadowh)
 - [Text (Font)](#text-font)
 - [Debug text (DebugText)](#debug-text-debugtext)
 - [CRT post-process (CrtEffect)](#crt-post-process-crteffect)
@@ -284,6 +285,37 @@ How it is drawn:
 - Blending uses **straight (non-premultiplied) alpha**, like PNG files: `src × a + dst × (1 − a)`.
   With `Linear` filtering, fully transparent pixels still get blended with their neighbours, so give
   them the edge color (most tools do) or you get dark fringes; `Nearest` has no such problem.
+
+## Drop shadows (`Shadow.h`)
+
+`Renderer2D::DrawShadow` draws one squashed, unlit alpha sprite: a blob under a character or a
+prop. There is no blur shader and no extra pipeline. Draw the shadow first; call order is the
+sort. Pixel art stays on `Nearest` (the sprite's own sampler) with `PixelSnap`.
+
+```cpp
+// Side view, y down. `at` is the ground point; height is how far the feet are above it.
+ShadowOptions shadow{.Height = groundY - feet.y};
+r.DrawShadow(hero, at, {.Origin = {0.5f, 1.0f}, .FlipX = facingLeft, .PixelSnap = true}, shadow);
+r.DrawSprite(hero, feet, {.Origin = {0.5f, 1.0f}, .FlipX = facingLeft, .PixelSnap = true});
+
+// Top-down: height 0. The default scale squashes the sprite into an oval. An empty Blob uses
+// the sprite's own alpha; set Blob to a round texture to use that shape instead.
+r.DrawShadow(prop, propPos, {.Size = propSize});
+r.DrawSprite(prop, propPos, {.Size = propSize});
+```
+
+`ShadowOptions` (designated-initializer order): `Offset` (added to the position), `Scale`
+(default `{1, 0.35}`, times the sprite's size), `Tint` (default black at 0.45 alpha), `Blob`
+(empty `Source`: the sprite's own region, so the frame and the flip match), `Height` /
+`MaxHeight` (0 is on the ground; at `MaxHeight` the size is `Scale * MinScale` and the alpha is
+`MinAlpha`), `MinScale`, `MinAlpha`, `PixelSnap` (default on). `ShadowMath::HeightFactor` is 1 at
+height 0 and 0 at and beyond `MaxHeight` (`MaxHeight <= 0` does not fade). The draw forces unlit
+alpha blending, ignores `NormalMap`, then puts the lighting flag and the blend mode back. Nothing
+is recorded when neither texture is set.
+
+The sandbox draws one under the platformer hero (in the air it stays on the last ground contact
+and shrinks as the jump rises) and under two props in the lighting scene. Both start with shadows
+on; H toggles them, and `--shadows` starts with them on.
 
 ## Text (`Font`)
 

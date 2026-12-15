@@ -190,6 +190,7 @@ to the cache folder at their next configure; the old `build/_shadercross*` folde
 ./build/debug/bin/Sandbox --lighting                       # start in the lighting scene (see Lighting)
 ./build/debug/bin/Sandbox --options                        # start in the options screen over the title
 ./build/debug/bin/Sandbox --platformer --collision         # turn on the collision overlay
+./build/debug/bin/Sandbox --platformer --shadows           # drop shadow under the hero (on by default; H toggles)
 ./build/debug/bin/Sandbox --tilemap --objects              # turn on the map objects overlay
 SDL_GPU_DRIVER=vulkan ./build/debug/bin/Sandbox            # the same through SDL's environment variable
 ```

@@ -3,6 +3,8 @@
 // Lighting + post-effect chain demo (#13): a floor and a few props with normal maps, a warm point
 // light and a cool spot that follows the mouse, ambient, and a Tint + optional CRT in the chain.
 // From the title menu or --lighting. Lighting off (L) restores the unlit path (no extra cost).
+// H toggles drop shadows under a couple of the props (on at start, or with --shadows). The
+// shadows are unlit, so they stay dark under the lamps. No shader blur.
 
 #include <cmath>
 #include <optional>
@@ -14,7 +16,10 @@
 
 class LightingScene final : public Emerald::Scene {
 public:
-    explicit LightingScene(SandboxShared& shared) : Scene("Lighting"), m_Shared(shared) {}
+    explicit LightingScene(SandboxShared& shared) : Scene("Lighting"), m_Shared(shared)
+    {
+        m_ShowShadows = shared.Options.Shadows;
+    }
 
     void OnEnter() override
     {
@@ -53,6 +58,8 @@ public:
             m_Shared.App.SetCrtEnabled(!m_Shared.App.IsCrtEnabled());
         if (input.WasActionPressed("Pulse")) // L is free; reuse Pulse (Space) to toggle lighting
             m_Lit = !m_Lit;
+        if (input.WasActionPressed("Shadows"))
+            m_ShowShadows = !m_ShowShadows;
         // Swap Tint and CRT when both are present (shows reorder).
         if (input.WasActionPressed("Shake")) {
             Emerald::PostChain& chain = m_Shared.App.GetPostChain();
@@ -100,18 +107,30 @@ public:
             r.DrawSprite(*m_Floor, m_View * 0.5f,
                          {.Size = m_View, .NormalMap = m_FloorNormal ? &*m_FloorNormal : nullptr});
         }
+        // A couple of props get a squashed unlit blob. PixelSnap stays off: these textures are
+        // smooth, and snapping a spinning quad would crawl.
+        constexpr usize kShadowed = 2;
+        usize index = 0;
         for (const Prop& prop : m_Props) {
-            r.DrawSprite(*m_Prop, prop.At,
-                         {.Size = prop.Size,
-                          .Rotation = prop.Spin * m_Time,
-                          .NormalMap = m_PropNormal ? &*m_PropNormal : nullptr});
+            const Emerald::SpriteOptions propOptions{.Size = prop.Size,
+                                                     .Rotation = prop.Spin * m_Time,
+                                                     .NormalMap =
+                                                         m_PropNormal ? &*m_PropNormal : nullptr};
+            if (m_ShowShadows && m_Prop && index < kShadowed) {
+                Emerald::ShadowOptions shadow;
+                shadow.Offset = {0.0f, prop.Size.y * 0.15f};
+                shadow.PixelSnap = false;
+                r.DrawShadow(Emerald::Sprite::FromTexture(*m_Prop), prop.At, propOptions, shadow);
+            }
+            r.DrawSprite(*m_Prop, prop.At, propOptions);
+            ++index;
         }
         if (m_Shared.PixelFont) {
             // The text stays readable in the dark: lighting is per draw, so turn it off here.
             r.SetLightingEnabled(false);
             const char* hint =
-                m_Lit ? "Lamps on  |  Space: lighting off  |  C: CRT  |  X: swap Tint/CRT"
-                      : "Lighting off (unlit path)  |  Space: lighting on";
+                m_Lit ? "Lamps on  |  Space: lighting off  |  C: CRT  |  X: swap  |  H: shadow"
+                      : "Lighting off (unlit path)  |  Space: lighting on  |  H: shadow";
             r.DrawString(*m_Shared.PixelFont, hint, {12.0f, 12.0f}, {0.85f, 0.9f, 0.95f, 1.0f});
             r.DrawString(*m_Shared.PixelFont, "Lighting + post chain (#13)", {12.0f, 36.0f},
                          {0.35f, 0.95f, 0.55f, 1.0f});
@@ -241,6 +260,7 @@ private:
     Emerald::Vec2 m_View{1280.0f, 720.0f};
     f32 m_Time = 0.0f;
     bool m_Lit = true;
+    bool m_ShowShadows = true;
     std::optional<Emerald::Texture> m_Floor, m_FloorNormal, m_Prop, m_PropNormal;
     std::vector<Prop> m_Props;
 };

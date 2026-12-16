@@ -39,12 +39,14 @@ struct SandboxOptions {
     // --demo / --tilemap / --swarm / --platformer start in that scene (no title, no fade); --map
     // <file.tmj> loads another map; --pan / --stats / --zoom <z> / --no-cull for the benchmark;
     // --collision /
-    // --objects turn the room's overlays on.
+    // --objects turn the room's overlays on. --shadows starts the platformer and lighting scenes
+    // with drop shadows (they already default on; H toggles them).
     std::optional<SceneId> Start;
     TilemapRoom::Options Room;
     bool Collision = false;
     bool Objects = false;
     bool NoCull = false;
+    bool Shadows = true;
 };
 
 struct SandboxShared {

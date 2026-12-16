@@ -406,6 +406,45 @@ void Renderer2D::DrawSprite(const Animator& animator, const Vec2& position,
     DrawSprite(animator.GetSprite(), position, options); // an empty sprite draws nothing
 }
 
+void Renderer2D::DrawShadow(const Sprite& sprite, const Vec2& position,
+                            const SpriteOptions& spriteOptions, const ShadowOptions& shadow)
+{
+    const Sprite* source = &sprite;
+    if (shadow.Blob.Source)
+        source = &shadow.Blob;
+    if (!source->Source || !CanDraw())
+        return;
+
+    // 1 on the ground, 0 at MaxHeight: size fades from Scale toward Scale * MinScale, alpha from
+    // the tint toward MinAlpha. Same size rule as DrawSprite, then the shadow scale baked in
+    // (DrawSprite ignores Scale once Size is set).
+    const f32 factor = ShadowMath::HeightFactor(shadow.Height, shadow.MaxHeight);
+    const Vec2 heightScale = Lerp(shadow.MinScale, Vec2(1.0f), factor);
+    const bool explicitSize = spriteOptions.Size.x != 0.0f || spriteOptions.Size.y != 0.0f;
+    const Vec2 base = explicitSize ? spriteOptions.Size : source->Region.Size * spriteOptions.Scale;
+    const Vec2 size = base * shadow.Scale * heightScale;
+    if (size.x == 0.0f && size.y == 0.0f)
+        return;
+
+    SpriteOptions drawn;
+    drawn.Size = size;
+    drawn.Rotation = spriteOptions.Rotation;
+    drawn.Origin = spriteOptions.Origin;
+    drawn.Tint = shadow.Tint;
+    drawn.Tint.w = Lerp(shadow.MinAlpha, shadow.Tint.w, factor);
+    drawn.FlipX = spriteOptions.FlipX;
+    drawn.FlipY = spriteOptions.FlipY;
+    drawn.PixelSnap = shadow.PixelSnap;
+
+    const bool wasLit = IsLightingEnabled();
+    const BlendMode blend = GetBlendMode();
+    SetLightingEnabled(false);
+    SetBlendMode(BlendMode::Alpha);
+    DrawSprite(*source, position + shadow.Offset, drawn);
+    SetLightingEnabled(wasLit);
+    SetBlendMode(blend);
+}
+
 void Renderer2D::DrawSprite(const Sprite& sprite, const Vec2& position,
                             const SpriteOptions& options)
 {

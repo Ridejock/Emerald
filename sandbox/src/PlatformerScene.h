@@ -9,7 +9,8 @@
 // A / D, arrows, d-pad or left stick run; Space / Z / gamepad South (Cross) jumps (hold for
 // higher); down + jump drops through a one-way platform; R / Back respawns; O shows the
 // collision; I toggles render interpolation (the hero and the camera are drawn between fixed
-// steps: compare on a 144 Hz+ monitor); M / Start pauses; T fades to the camera demo.
+// steps: compare on a 144 Hz+ monitor); H toggles the drop shadow (on at start, or with
+// --shadows); M / Start pauses; T fades to the camera demo.
 //
 // Game feel is tuned live with the Tweak variables below (PlatformerFeel; F1 shows the ImGui
 // panels in builds with ImGui, and the Tweaks window's Save writes sandbox/assets/tweaks.json,
@@ -91,6 +92,7 @@ public:
         m_Camera.GetFollowParams() = {.DeadZone = {20.0f, 12.0f}, .Damping = 6.0f};
         m_Camera.SetPixelSnap(true); // whole screen pixels after the interpolation blend
         m_ShowCollision = shared.Options.Collision;
+        m_ShowShadows = shared.Options.Shadows;
         if (const Emerald::MapObject* spawn = m_Map->FindObject("spawn"))
             m_Checkpoint = spawn->Position;
         Respawn();
@@ -137,6 +139,8 @@ public:
 
         if (m_Body.Velocity.x != 0.0f)
             m_FacingLeft = m_Body.Velocity.x < 0.0f;
+        if (m_Body.Grounded)
+            m_Ground = m_Body.GetFeet();
         m_Feet.Set(m_Body.GetFeet());
         UpdateAnimation(dt);
         AddTrail();
@@ -159,6 +163,8 @@ public:
             m_ShowCollision = !m_ShowCollision;
         if (input.WasActionPressed("Interpolate"))
             m_Shared.App.SetInterpolateRendering(!m_Shared.App.IsInterpolatingRendering());
+        if (input.WasActionPressed("Shadows"))
+            m_ShowShadows = !m_ShowShadows;
     }
 
     void OnRender2D(Emerald::Renderer2D& r) override
@@ -213,6 +219,7 @@ private:
         m_Camera.SetPosition(m_Checkpoint);
         m_Camera.Snap(); // a jump: no slide back from where the hero fell
         m_Feet.Snap(m_Body.GetFeet());
+        m_Ground = m_Body.GetFeet();
         m_TrailCount = 0;
     }
 
@@ -284,10 +291,18 @@ private:
         const Emerald::SpriteOptions options{
             .Origin = {0.5f, 1.0f}, .FlipX = m_FacingLeft, .PixelSnap = true};
         const Vec2 feet = m_Feet.Get(GetRenderAlpha());
-        if (m_Body.Grounded)
-            r.DrawSprite(m_Animator, feet, options);
-        else
-            r.DrawSprite(m_Shared.Hero->Get("hero_jump_1"), feet, options);
+        const Emerald::Sprite frame =
+            m_Body.Grounded ? m_Animator.GetSprite() : m_Shared.Hero->Get("hero_jump_1");
+        if (m_ShowShadows) {
+            // Y is down, so the height above the last ground contact is ground Y minus feet Y.
+            // In the air the shadow stays at that contact and shrinks as the jump rises.
+            const bool inAir = !m_Body.Grounded;
+            Emerald::ShadowOptions shadow;
+            shadow.Offset = {0.0f, 1.0f}; // one pixel under the feet
+            shadow.Height = inAir ? Emerald::Max(m_Ground.y - feet.y, 0.0f) : 0.0f;
+            r.DrawShadow(frame, inAir ? m_Ground : feet, options, shadow);
+        }
+        r.DrawSprite(frame, feet, options);
     }
 
     // The map's "label" objects as crisp screen-space text above each part of the level.
@@ -359,7 +374,7 @@ private:
                      {160.0f, y}, m_Shared.App.IsInterpolatingRendering() ? on : off);
         r.DrawString(font,
                      "Platformer: A/D run, Space/Cross jump (hold: higher), down+jump drops "
-                     "through, R respawn, O collision, M pause, T camera demo",
+                     "through, R respawn, O collision, H shadow, M pause, T camera demo",
                      {12.0f, size.y - 20.0f}, {1.0f, 1.0f, 1.0f, 0.9f});
     }
 
@@ -368,12 +383,14 @@ private:
     Emerald::Camera2D m_Camera;
     Emerald::PlatformerBody m_Body;
     Emerald::Interpolated<Vec2> m_Feet; // the hero's feet at the last two steps (drawing)
+    Vec2 m_Ground{};                    // last grounded feet: where the shadow sits in the air
     PlatformerFeel m_Feel;              // F1: the Tweaks window
     Emerald::PlatformerTunables m_Tunables = m_Feel.GetTunables(); // this step's
     Vec2 m_Checkpoint{64.0f, 64.0f};                               // feet position to respawn at
     Emerald::Animator m_Animator;
     bool m_FacingLeft = false;
     bool m_ShowCollision = false;
+    bool m_ShowShadows = true;
     std::array<TrailPoint, kTrail> m_Trail{};
     usize m_TrailNext = 0;
     usize m_TrailCount = 0;

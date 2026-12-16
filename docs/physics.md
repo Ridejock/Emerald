@@ -349,6 +349,7 @@ one-way platforms stacked above the ground plus one more, a 4-tile gap for coyot
 | S / ↓ + jump | d-pad down / stick down + Cross | drop through a one-way platform |
 | R | Share (Back) | respawn at the checkpoint |
 | O | | collision overlay |
+| H | | drop shadow on/off |
 | M | Options (Start) | pause |
 | T | | next scene (camera demo) |
 
@@ -358,6 +359,8 @@ The scene shows:
 - **Popups** over the hero: "coyote jump!", "buffered jump!" and "drop through!", also logged.
 - **Trail** of the feet over the last 3 s: green on the ground, yellow in coyote time, white in
   the air.
+- **Drop shadow** under the hero (`Renderer2D::DrawShadow`). In the air it stays at the last
+  ground contact and shrinks as the jump rises. H toggles it; it starts on (`--shadows` too).
 - **Tweaks** (debug-full, F1 shows the windows): every tunable is a `Tweak` in the Tweaks window
   ("Platformer feel": gravity, jump height, jump cut, run speed, accelerations, coyote time, jump
   buffer, snap down, drop-through time; "Platformer look": trail on/off and length, sky color).

@@ -230,11 +230,11 @@ endif()
 # After the Sandbox target exists. No-op unless EMERALD_LINUX_PACKAGE is on.
 include(cmake/LinuxPackage.cmake)
 
-# SDL 3.4.16's GPU API has no WebGPU backend (Vulkan, D3D12, Metal only), so the renderer
+# SDL 3.4.22's GPU API has no WebGPU backend (Vulkan, D3D12, Metal only), so the renderer
 # cannot draw in a browser. docs/emscripten.md records the spike.
 if(EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     message(FATAL_ERROR
-        "Emerald cannot target Emscripten. The pinned SDL 3.4.16 GPU API has no WebGPU "
+        "Emerald cannot target Emscripten. The pinned SDL 3.4.22 GPU API has no WebGPU "
         "backend (only Vulkan, Direct3D 12 and Metal), and Emerald renders only through "
         "SDL GPU. See docs/emscripten.md.")
 endif()

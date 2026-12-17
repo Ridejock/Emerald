@@ -112,7 +112,7 @@ channel_of() {
     lower=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
     case "$lower" in
         *emscripten*|*html5*|*wasm*)
-            echo "::error::Refusing to publish '${base}'. There is no web channel: SDL 3.4.16 GPU has no WebGPU backend (docs/emscripten.md)." >&2
+            echo "::error::Refusing to publish '${base}'. There is no web channel: SDL 3.4.22 GPU has no WebGPU backend (docs/emscripten.md)." >&2
             return 1
             ;;
         *windows*|*win32*|*win64*) printf '%s\n' windows ;;

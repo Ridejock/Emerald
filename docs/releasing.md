@@ -50,7 +50,7 @@ A caller may set its own concurrency group, including `group: ${{ github.workflo
 
 `cmake-target` is the target the game already uses to write its archives. For a CPack game that is `package` (`cmake --build --preset release --target package`). For the engine sandbox's Linux archive it is `emerald_package` with `package-preset: linux-release` (the `linux-release` preset and `EMERALD_LINUX_PACKAGE`, the same path as the Linux CI package job). The workflow does not assemble a second zip.
 
-There is no Emscripten or web channel. `platforms: html5` (or `web`, `emscripten`, `wasm`) fails the run. SDL 3.4.16's GPU API has no WebGPU backend ([Emscripten](emscripten.md)).
+There is no Emscripten or web channel. `platforms: html5` (or `web`, `emscripten`, `wasm`) fails the run. SDL 3.4.22's GPU API has no WebGPU backend ([Emscripten](emscripten.md)).
 
 ## Inputs
 

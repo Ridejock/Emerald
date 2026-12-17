@@ -69,7 +69,7 @@ reject_web() {
     lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
     case "$lower" in
         web|emscripten|html5|wasm|webgpu)
-            echo "::error::The '$1' platform is not supported. SDL 3.4.16 GPU has no WebGPU backend (docs/emscripten.md)." >&2
+            echo "::error::The '$1' platform is not supported. SDL 3.4.22 GPU has no WebGPU backend (docs/emscripten.md)." >&2
             return 1
             ;;
     esac

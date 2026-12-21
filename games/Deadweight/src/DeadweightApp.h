@@ -58,7 +58,6 @@ private:
         Emerald::Vec2 Position{};
         f32 Life = 0.0f;
         f32 Rotation = 0.0f;
-        Emerald::Vec4 Tint{1.0f, 1.0f, 1.0f, 1.0f};
     };
     std::vector<FxBurst> m_Fx;
     f32 m_DustCooldown = 0.0f;

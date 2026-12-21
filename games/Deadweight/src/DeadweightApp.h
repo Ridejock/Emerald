@@ -31,6 +31,9 @@ private:
     void SyncCameraToWorld();
     void HandleInventoryUi();
     void DrawInventoryPanel(Emerald::Renderer2D& renderer);
+    void HandleServiceUi();
+    void DrawServicePanel(Emerald::Renderer2D& renderer);
+    void DrawSanctuaryServices(Emerald::Renderer2D& renderer);
     void RebuildInventoryRows();
     [[nodiscard]] Deadweight::ItemInstance SelectedInventoryItem() const;
     void DrawGroundInspect(Emerald::Renderer2D& renderer);
@@ -52,6 +55,9 @@ private:
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
     bool m_ShowInventory = false;
     bool m_Paused = false;
+    int m_ServiceIndex = 0;
+    int m_ServiceTab = 0;
+    bool m_ServiceConfirmSpill = false;
     bool m_RevealMinimapRoles = false;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;

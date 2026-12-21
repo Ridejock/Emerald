@@ -18,20 +18,33 @@ emerald_set_warnings(DeadweightCore)
 
 add_executable(Deadweight src/main.cpp src/DeadweightApp.cpp src/InputMap.cpp)
 target_link_libraries(Deadweight PRIVATE DeadweightCore Emerald::Emerald)
+target_compile_definitions(Deadweight PRIVATE
+    $<$<CONFIG:Debug>:DEADWEIGHT_SOURCE_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets">)
 emerald_add_shaders(Deadweight)
 emerald_set_warnings(Deadweight)
+
+# Copy assets beside the executable on every build so the game finds assets/phase0
+# even when the working directory is not the source tree.
+add_custom_target(DeadweightAssets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Deadweight>/assets
+    VERBATIM)
+add_dependencies(Deadweight DeadweightAssets)
 
 if(EMERALD_BUILD_TESTS)
     add_executable(DeadweightTests
         ${PROJECT_SOURCE_DIR}/tests/TestMain.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/InputMap.cpp
         tests/ArenaRegressionTests.cpp
+        tests/AssetManifestTests.cpp
         tests/CombatTests.cpp
         tests/InputTests.cpp
         tests/InventoryTests.cpp
         tests/WeightTests.cpp
     )
     target_include_directories(DeadweightTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(DeadweightTests PRIVATE
+        DEADWEIGHT_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
     target_link_libraries(DeadweightTests PRIVATE DeadweightCore)
     emerald_set_warnings(DeadweightTests)
     add_test(NAME DeadweightTests COMMAND DeadweightTests)

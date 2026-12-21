@@ -62,6 +62,7 @@ public:
     [[nodiscard]] f32 TotalWeight() const;
     [[nodiscard]] f32 EquippedWeight() const;
     [[nodiscard]] f32 ArmorWeight() const;
+    [[nodiscard]] f32 BackpackContentsWeight() const;
     [[nodiscard]] f32 BackpackWeight() const;
     [[nodiscard]] f32 OtherCarriedWeight() const;
     [[nodiscard]] f32 ArmorRating() const;

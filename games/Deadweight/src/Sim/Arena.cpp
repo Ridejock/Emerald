@@ -40,13 +40,13 @@ void Arena::LoadScenario(Scenario scenario)
     m_ChestClosed = true;
 
     auto giveGear_ = [this](bool equip) {
-        m_Player.m_Inventory.AddToBackpack(ItemId::Sword);
-        m_Player.m_Inventory.AddToBackpack(ItemId::Shield);
-        m_Player.m_Inventory.AddToBackpack(ItemId::HeavyArmor);
-        if (equip) {
-            m_Player.m_Inventory.EquipFromBackpack(ItemId::Sword);
-            m_Player.m_Inventory.EquipFromBackpack(ItemId::Shield);
-            m_Player.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor);
+        // Heavy armor is 52W, so geared scenarios wear an Expedition pack (capacity 60).
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+        const ItemId gear_[] = {ItemId::Sword, ItemId::Shield, ItemId::HeavyArmor};
+        for (ItemId item_ : gear_) {
+            m_Player.m_Inventory.AddToBackpack(item_);
+            if (equip)
+                m_Player.m_Inventory.EquipFromBackpack(item_);
         }
     };
 
@@ -66,12 +66,15 @@ void Arena::LoadScenario(Scenario scenario)
     case Scenario::Overloaded:
         giveGear_(true);
         m_ChestClosed = false;
-        for (ItemId item_ : kChestLoot)
-            m_Player.m_Inventory.AddToBackpack(item_);
+        for (ItemId item_ : kChestLoot) {
+            if (!m_Player.m_Inventory.AddToBackpack(item_))
+                m_Player.m_Inventory.AddOtherCarried(item_);
+        }
         break;
     }
 
-    m_Player.m_Inventory.AddToBackpack(ItemId::Draught);
+    if (!m_Player.m_Inventory.AddToBackpack(ItemId::Draught))
+        m_Player.m_Inventory.AddOtherCarried(ItemId::Draught);
     m_Player.RefreshWeight();
     m_Player.m_Health = m_Player.m_MaxHealth;
     m_Player.m_Stamina = m_Player.m_MaxStamina;
@@ -567,8 +570,10 @@ bool Arena::TryLootNearby()
     bool looted_ = false;
     if (m_ChestClosed && Distance(m_Player.m_Body.Position, m_ChestPosition) <= kPlayerLootRange) {
         m_ChestClosed = false;
-        for (ItemId item_ : kChestLoot)
-            m_Player.m_Inventory.AddCarried(item_);
+        for (ItemId item_ : kChestLoot) {
+            if (!m_Player.m_Inventory.AddCarried(item_))
+                m_Loot.Spawn(item_, m_ChestPosition);
+        }
         PushEvent(SimEventKind::Loot, m_ChestPosition);
         PushText(m_ChestPosition, "LOOT", {0.98f, 0.84f, 0.28f, 1.0f});
         looted_ = true;

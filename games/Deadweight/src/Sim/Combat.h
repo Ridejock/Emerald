@@ -35,12 +35,9 @@ struct CombatState {
 inline constexpr u32 kPlayerHitId = 0xFFFFFFFFu;
 inline constexpr f32 kHeavyHitStopSeconds = 0.080f;
 inline constexpr f32 kLightHitStopSeconds = 0.0f;
-inline constexpr f32 kDodgeStaminaCost = 18.0f;
-inline constexpr f32 kBlockStaminaCost = 8.0f;
 inline constexpr f32 kStaminaRegenDelaySeconds = 0.60f;
 inline constexpr f32 kExhaustedLightRecoveryMul = 1.45f;
 inline constexpr f32 kExhaustedBlockChipMul = 1.55f;
-inline constexpr f32 kDodgeIFrameSeconds = 0.12f;
 inline constexpr f32 kBlockMitigation = 0.70f; // 70% incoming damage reduced
 inline constexpr f32 kArmorDefenseK = 50.0f;
 inline constexpr f32 kMaxArmorMitigation = 0.75f; // never reaches 100%

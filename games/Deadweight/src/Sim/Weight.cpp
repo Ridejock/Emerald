@@ -108,6 +108,9 @@ void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
     // from armor weight so backpack gold cannot rewrite a weapon's AttackDef.
     stats.StaminaRegenMul = StaminaRegenMulForEncumbrance(stats.Encumbrance);
     stats.StaminaCostMul = StaminaCostMulForEncumbrance(stats.Encumbrance);
+    stats.DodgeIFrames = kDodgeIFrames;
+    stats.DodgeStaminaCost = kDodgeStaminaCost * stats.StaminaCostMul;
+    stats.BlockStaminaCost = kBlockStaminaCost;
     stats.DodgeDuration = PiecewiseLerp(stats.Encumbrance, 0.00f, 0.18f, 0.50f, kBaseDodgeDuration);
     stats.DodgeDistance =
         PiecewiseLerp(stats.Encumbrance, 0.00f, kBaseDodgeDistance * 1.30f, 0.50f, kBaseDodgeDistance);
@@ -194,11 +197,6 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.PoiseDamageMul = 0.90f;
         stats_.DodgeDuration = 0.18f;
         stats_.DodgeDistance = kBaseDodgeDistance * 1.30f;
-        stats_.DodgeIFrames = 0.12f;
-        stats_.DodgeStaminaCost = 16.0f;
-        stats_.LightStaminaCost = 10.0f;
-        stats_.HeavyStaminaCost = 18.0f;
-        stats_.BlockStaminaCost = 12.0f;
         stats_.IncomingPoiseMul = 1.10f;
         stats_.KnockbackResist = 0.85f;
         stats_.StaggerSeconds = 0.28f;
@@ -218,11 +216,6 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.PoiseDamageMul = 1.00f;
         stats_.DodgeDuration = kBaseDodgeDuration;
         stats_.DodgeDistance = kBaseDodgeDistance;
-        stats_.DodgeIFrames = 0.14f;
-        stats_.DodgeStaminaCost = 18.0f;
-        stats_.LightStaminaCost = 12.0f;
-        stats_.HeavyStaminaCost = 22.0f;
-        stats_.BlockStaminaCost = 14.0f;
         stats_.IncomingPoiseMul = 1.00f;
         stats_.KnockbackResist = 1.00f;
         stats_.StaggerSeconds = 0.38f;
@@ -242,11 +235,6 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.PoiseDamageMul = 1.25f;
         stats_.DodgeDuration = kBaseDodgeDuration;
         stats_.DodgeDistance = kBaseDodgeDistance * 0.70f;
-        stats_.DodgeIFrames = 0.10f;
-        stats_.DodgeStaminaCost = 22.0f;
-        stats_.LightStaminaCost = 14.0f;
-        stats_.HeavyStaminaCost = 26.0f;
-        stats_.BlockStaminaCost = 16.0f;
         stats_.IncomingPoiseMul = 0.72f;
         stats_.KnockbackResist = 1.35f;
         stats_.StaggerSeconds = 0.48f;
@@ -266,11 +254,6 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.PoiseDamageMul = 1.35f;
         stats_.DodgeDuration = 0.28f;
         stats_.DodgeDistance = 0.0f;
-        stats_.DodgeIFrames = 0.18f;
-        stats_.DodgeStaminaCost = 20.0f;
-        stats_.LightStaminaCost = 16.0f;
-        stats_.HeavyStaminaCost = 30.0f;
-        stats_.BlockStaminaCost = 18.0f;
         stats_.IncomingPoiseMul = 0.60f;
         stats_.KnockbackResist = 1.55f;
         stats_.StaggerSeconds = 0.72f;

@@ -1,6 +1,7 @@
 #include "Test.h"
 
 #include "Sim/Entity.h"
+#include "Sim/Items.h"
 #include "Sim/Movement.h"
 #include "Sim/Weight.h"
 
@@ -226,6 +227,36 @@ TEST(BackpackTreasureChangesMoveAndStaminaNotAttackTiming)
     CHECK_NEAR(load_.Stats.AttackWindupMul, 1.0f);
     CHECK_NEAR(load_.Stats.AttackActiveMul, 1.0f);
     CHECK_NEAR(load_.Stats.AttackRecoveryMul, 1.0f);
+}
+
+TEST(FrameWeightDoesNotApplyArmorAttackTiming)
+{
+    const Entity skeleton_ = MakeSkeleton({0.0f, 0.0f});
+    const Entity goblin_ = MakeGoblin({0.0f, 0.0f});
+    CHECK(skeleton_.m_Weight.FrameWeight > 0.0f);
+    CHECK(goblin_.m_Weight.FrameWeight > 0.0f);
+    CHECK_NEAR(skeleton_.m_Inventory.ArmorWeight(), 0.0f);
+    CHECK_NEAR(goblin_.m_Inventory.ArmorWeight(), 0.0f);
+    CHECK_NEAR(skeleton_.m_Weight.ArmorWeight, 0.0f);
+    CHECK_NEAR(goblin_.m_Weight.ArmorWeight, 0.0f);
+    CHECK_NEAR(skeleton_.Stats().AttackWindupMul, 1.0f);
+    CHECK_NEAR(skeleton_.Stats().AttackActiveMul, 1.0f);
+    CHECK_NEAR(skeleton_.Stats().AttackRecoveryMul, 1.0f);
+    CHECK_NEAR(goblin_.Stats().AttackWindupMul, 1.0f);
+    CHECK_NEAR(goblin_.Stats().AttackActiveMul, 1.0f);
+    CHECK_NEAR(goblin_.Stats().AttackRecoveryMul, 1.0f);
+
+    Entity armored_ = MakePlayer();
+    CHECK(armored_.m_Inventory.AddToBackpack(ItemId::HeavyArmor));
+    CHECK(armored_.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor));
+    armored_.RefreshWeight();
+    const f32 armorWeight_ = GetItem(ItemId::HeavyArmor).Weight;
+    CHECK(armored_.m_Weight.ArmorWeight > 0.0f);
+    CHECK_NEAR(armored_.m_Weight.ArmorWeight, armorWeight_);
+    CHECK(armored_.Stats().AttackWindupMul > 1.0f);
+    CHECK_NEAR(armored_.Stats().AttackWindupMul, ArmorAttackMul(armorWeight_));
+    CHECK_NEAR(armored_.Stats().AttackActiveMul, ArmorAttackMul(armorWeight_));
+    CHECK_NEAR(armored_.Stats().AttackRecoveryMul, ArmorAttackMul(armorWeight_));
 }
 
 TEST(HeavyArmorSlightlySlowsAttackTiming)

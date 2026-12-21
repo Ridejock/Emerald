@@ -31,6 +31,12 @@ inline constexpr f32 kBaseMaxHealth = 100.0f;
 inline constexpr f32 kBaseMaxStamina = 100.0f;
 inline constexpr f32 kBaseMaxPoise = 36.0f;
 
+// Ervin's Phase 0 combat baselines. WeightStats copies these (dodge cost scaled by
+// StaminaCostMul) so Combat reads one computed struct instead of a second constant set.
+inline constexpr f32 kDodgeStaminaCost = 18.0f;
+inline constexpr f32 kBlockStaminaCost = 8.0f;
+inline constexpr f32 kDodgeIFrames = 0.12f;
+
 // Ervin's continuous movement anchors. Live multipliers come from piecewise-linear
 // interpolation of E = W / C. Accel / Decel follow the same encumbrance knots.
 inline constexpr f32 kLightMoveMul = 1.15f;       // E = 0.00
@@ -72,11 +78,9 @@ struct WeightStats {
     f32 PoiseDamageMul = 0.90f;
     f32 DodgeDuration = kBaseDodgeDuration;
     f32 DodgeDistance = kBaseDodgeDistance;
-    f32 DodgeIFrames = 0.12f;
-    f32 DodgeStaminaCost = 16.0f;
-    f32 LightStaminaCost = 10.0f;
-    f32 HeavyStaminaCost = 18.0f;
-    f32 BlockStaminaCost = 12.0f;
+    f32 DodgeIFrames = kDodgeIFrames;
+    f32 DodgeStaminaCost = kDodgeStaminaCost;
+    f32 BlockStaminaCost = kBlockStaminaCost;
     f32 IncomingPoiseMul = 1.10f;
     f32 KnockbackResist = 0.85f;
     f32 StaggerSeconds = 0.28f;

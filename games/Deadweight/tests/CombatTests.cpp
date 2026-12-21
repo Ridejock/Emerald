@@ -4,6 +4,7 @@
 #include "Sim/Attacks.h"
 #include "Sim/Combat.h"
 #include "Sim/Entity.h"
+#include "Sim/Movement.h"
 
 using namespace Deadweight;
 
@@ -370,6 +371,15 @@ TEST(StaminaCostsMatchErvinTuning)
     CHECK_NEAR(kSprintStaminaPerSecond, 6.0f);
     CHECK_NEAR(kBaseStaminaRegen, 20.0f);
     CHECK_NEAR(kStaminaRegenDelaySeconds, 0.60f);
+
+    const WeightStats medium_ = StatsForEncumbrance(0.50f);
+    CHECK_NEAR(medium_.StaminaCostMul, 1.0f);
+    CHECK_NEAR(medium_.DodgeStaminaCost, 18.0f);
+    CHECK_NEAR(medium_.BlockStaminaCost, 8.0f);
+    CHECK_NEAR(medium_.DodgeIFrames, 0.12f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), medium_).StaminaCost, 9.0f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerLight), medium_).StaminaCost, 12.0f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerHeavy), medium_).StaminaCost, 30.0f);
 }
 
 TEST(StaminaRegenWaitsAfterSpendAndSlowsWithEncumbrance)
@@ -483,7 +493,7 @@ TEST(ExhaustedBlockLetsMoreDamageThrough)
 
 TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
 {
-    CHECK_NEAR(kDodgeIFrameSeconds, 0.12f);
+    CHECK_NEAR(kDodgeIFrames, 0.12f);
 
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
@@ -491,7 +501,8 @@ TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
     dodge_.Dodge = true;
     arena_.Step(kFixedStep, dodge_);
     CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Dodge);
-    CHECK_NEAR(arena_.GetPlayer().m_Combat.IFrames, kDodgeIFrameSeconds);
+    CHECK_NEAR(arena_.GetPlayerStats().DodgeIFrames, 0.12f);
+    CHECK_NEAR(arena_.GetPlayer().m_Combat.IFrames, arena_.GetPlayerStats().DodgeIFrames);
 
     const f32 healthBefore_ = arena_.GetPlayer().m_Health;
     arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
@@ -526,7 +537,8 @@ TEST(BlockReducesIncomingDamageBySeventyPercent)
     guarded_.DebugHurtPlayer(20.0f, guarded_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
     const f32 guardedLost_ = guardedHealth_ - guarded_.GetPlayer().m_Health;
     CHECK_NEAR(guardedLost_, 20.0f * (1.0f - kBlockMitigation));
-    CHECK_NEAR(staminaBefore_ - guarded_.GetPlayer().m_Stamina, kBlockStaminaCost);
+    CHECK_NEAR(staminaBefore_ - guarded_.GetPlayer().m_Stamina, guarded_.GetPlayerStats().BlockStaminaCost);
+    CHECK_NEAR(guarded_.GetPlayerStats().BlockStaminaCost, 8.0f);
     CHECK(guardedLost_ < openLost_);
 }
 
@@ -580,7 +592,7 @@ TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
     CHECK_NEAR(goblin_->CarryCapacity(), kGoblinCapacity);
 
     Inventory packOwner_;
-    CHECK(packOwner_.AddToBackpack(ItemId::Sword));
+    packOwner_.WearBackpack(ExpeditionPack());
     CHECK(packOwner_.AddToBackpack(ItemId::GoldIdol));
     CHECK(packOwner_.AddToBackpack(ItemId::RelicCoffer)); // 30W, goblin capacity 30, eligible
     const DroppedBackpack dropped_ = packOwner_.DropBackpack();
@@ -648,4 +660,44 @@ TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
     CHECK(armoredAttack_.Recovery > bareAttack_.Recovery);
     CHECK(armoredAttack_.Windup < bareAttack_.Windup * 1.20f);
     CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight));
+}
+
+TEST(CombatReadsDodgeAndBlockValuesFromWeightStats)
+{
+    WeightStats stats_ = StatsForEncumbrance(0.50f);
+    stats_.DodgeStaminaCost = 11.0f;
+    stats_.DodgeIFrames = 0.25f;
+    stats_.BlockStaminaCost = 5.0f;
+    stats_.StaminaCostMul = 2.0f; // Combat must spend the WeightStats costs, not recompute them.
+
+    CombatState dodgeCombat_{};
+    f32 dodgeStamina_ = 100.0f;
+    Emerald::Vec2 facing_{1.0f, 0.0f};
+    Emerald::Vec2 velocity_{};
+    CHECK(TryStartDodge(dodgeCombat_, dodgeStamina_, facing_, velocity_, {1.0f, 0.0f}, stats_));
+    CHECK_NEAR(dodgeStamina_, 89.0f);
+    CHECK_NEAR(dodgeCombat_.IFrames, 0.25f);
+
+    CombatState blockCombat_{};
+    blockCombat_.Blocking = true;
+    f32 health_ = 100.0f;
+    f32 blockStamina_ = 50.0f;
+    f32 poise_ = 36.0f;
+    Emerald::Vec2 defenderVelocity_{};
+    Inventory inventory_{};
+    const HitOutcome blocked_ =
+        ApplyHit(blockCombat_, health_, blockStamina_, poise_, 36.0f, defenderVelocity_, {0.0f, 0.0f},
+                 {1.0f, 0.0f}, {10.0f, 0.0f}, 20.0f, 0.0f, 0.0f, 100.0f, stats_, inventory_, false);
+    CHECK(blocked_.Blocked);
+    CHECK_NEAR(blockStamina_, 45.0f);
+
+    WeightStats attackStats_ = StatsForEncumbrance(0.50f);
+    attackStats_.StaminaCostMul = 1.50f;
+    const AttackDef scaledAxe_ = ScaleAttack(GetAttack(AttackId::AxeLight), attackStats_);
+    CHECK_NEAR(scaledAxe_.StaminaCost, 9.0f * 1.50f);
+
+    CombatState attackCombat_{};
+    f32 attackStamina_ = 100.0f;
+    CHECK(TryStartAttack(attackCombat_, attackStamina_, GetAttack(AttackId::AxeLight), attackStats_));
+    CHECK_NEAR(attackStamina_, 100.0f - scaledAxe_.StaminaCost);
 }

@@ -159,7 +159,7 @@ bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& veloci
     RefreshExhaustion(combat, stamina);
     if (combat.Exhausted)
         return false;
-    const f32 cost_ = kDodgeStaminaCost * stats.StaminaCostMul;
+    const f32 cost_ = stats.DodgeStaminaCost;
     if (stamina < cost_)
         return false;
     stamina -= cost_;
@@ -168,7 +168,7 @@ bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& veloci
     combat.AttackConnected = false;
     const Vec2 dir_ = LengthSquared(move) > 0.01f ? Normalize(move) : SafeFacing(facing);
     facing = dir_;
-    combat.IFrames = kDodgeIFrameSeconds;
+    combat.IFrames = stats.DodgeIFrames;
     combat.PhaseTime = stats.DodgeDuration;
     if (stats.DodgeIsBrace) {
         combat.Phase = ActionPhase::Brace;
@@ -229,7 +229,7 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
         if (defenderCombat.Exhausted)
             remainFactor_ *= kExhaustedBlockChipMul;
         remaining_ *= Clamp(remainFactor_, 0.12f, 0.85f);
-        stamina = Max(0.0f, stamina - kBlockStaminaCost);
+        stamina = Max(0.0f, stamina - defenderStats.BlockStaminaCost);
         NoteStaminaSpent(defenderCombat, stamina);
         if (stamina <= 0.0f) {
             defenderCombat.Blocking = false;

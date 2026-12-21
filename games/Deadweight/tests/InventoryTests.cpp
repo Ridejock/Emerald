@@ -11,23 +11,23 @@ using namespace Deadweight;
 TEST(InventoryEquipUnequipChangesWeight)
 {
     Inventory inventory_;
+    inventory_.WearBackpack(ExpeditionPack());
     CHECK(inventory_.AddToBackpack(ItemId::Sword));
-    CHECK(inventory_.AddToBackpack(ItemId::Shield));
-    CHECK(inventory_.AddToBackpack(ItemId::HeavyArmor));
-    const f32 packBase_ = DefaultBackpack().BaseWeight;
-    CHECK_NEAR(inventory_.BackpackWeight(), 76.0f + packBase_);
-    CHECK_NEAR(inventory_.TotalWeight(), 76.0f + packBase_);
-
     CHECK(inventory_.EquipFromBackpack(ItemId::Sword));
-    CHECK(inventory_.GetEquipped(EquipSlot::Weapon) == ItemId::Sword);
-    CHECK_NEAR(inventory_.EquippedWeight(), 10.0f);
-    CHECK_NEAR(inventory_.BackpackWeight(), 66.0f + packBase_);
+    CHECK(inventory_.AddToBackpack(ItemId::Shield));
+    CHECK(inventory_.EquipFromBackpack(ItemId::Shield));
+    CHECK(inventory_.AddToBackpack(ItemId::HeavyArmor));
+    CHECK(inventory_.EquipFromBackpack(ItemId::HeavyArmor));
+    const f32 packBase_ = ExpeditionPack().BaseWeight;
+    CHECK_NEAR(inventory_.BackpackWeight(), packBase_);
+    CHECK_NEAR(inventory_.EquippedWeight(), 76.0f);
     CHECK_NEAR(inventory_.TotalWeight(), 76.0f + packBase_);
     CHECK(inventory_.DamageBonus() > 0.0f);
 
     CHECK(inventory_.Unequip(EquipSlot::Weapon));
     CHECK(inventory_.GetEquipped(EquipSlot::Weapon) == ItemId::None);
     CHECK(inventory_.HasInBackpack(ItemId::Sword));
+    CHECK_NEAR(inventory_.BackpackWeight(), packBase_ + GetItem(ItemId::Sword).Weight);
 }
 
 TEST(ChestLootPushesOverloadedAndDropRelieves)
@@ -84,17 +84,17 @@ TEST(DropLastPutsItemOnTheGround)
 {
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
-    arena_.DebugGivePlayerItem(ItemId::CoinSack);
-    CHECK(arena_.GetInventory().HasInBackpack(ItemId::CoinSack));
+    arena_.DebugGivePlayerItem(ItemId::GoldIdol);
+    CHECK(arena_.GetInventory().HasInBackpack(ItemId::GoldIdol));
 
     PlayerCommand drop_{};
     drop_.Drop = true;
     arena_.Step(kFixedStep, drop_);
-    CHECK(!arena_.GetInventory().HasInBackpack(ItemId::CoinSack));
+    CHECK(!arena_.GetInventory().HasInBackpack(ItemId::GoldIdol));
 
     bool found_ = false;
     for (const GroundItem& item_ : arena_.GetGroundItems()) {
-        if (item_.Alive && item_.Id == ItemId::CoinSack)
+        if (item_.Alive && item_.Id == ItemId::GoldIdol)
             found_ = true;
     }
     CHECK(found_);
@@ -125,6 +125,10 @@ TEST(ScenarioHotkeysHitTheThreeTiers)
     CHECK(arena_.GetPlayerStats().Tier == WeightTier::Heavy);
     arena_.LoadScenario(Scenario::Overloaded);
     CHECK(arena_.GetPlayerStats().Tier == WeightTier::Overloaded);
+    CHECK(arena_.GetInventory().GetBackpackSpec().Kind == BackpackKind::Expedition);
+    CHECK(arena_.GetInventory().BackpackContentsWeight() <=
+          arena_.GetInventory().GetBackpackSpec().Capacity);
+    CHECK(arena_.GetPlayer().CurrentWeight() > arena_.GetPlayer().CarryCapacity());
 }
 
 TEST(BackpackTheftSeamHonorsResist)
@@ -133,12 +137,12 @@ TEST(BackpackTheftSeamHonorsResist)
     inventory_.AddToBackpack(ItemId::GoldIdol);
     CHECK(inventory_.StealOne() == ItemId::GoldIdol);
 
-    inventory_.AddToBackpack(ItemId::CoinSack);
+    inventory_.AddToBackpack(ItemId::Draught);
     BackpackSpec locked_ = DefaultBackpack();
     locked_.TheftResist = 1.0f;
     inventory_.SetBackpack(locked_);
     CHECK(inventory_.StealOne() == ItemId::None);
-    CHECK(inventory_.HasInBackpack(ItemId::CoinSack));
+    CHECK(inventory_.HasInBackpack(ItemId::Draught));
 }
 
 TEST(GreedThresholdIgnoresLowValueLoot)
@@ -309,6 +313,34 @@ TEST(DesperateEscapeZerosBackpackWeightAndRecoverRestoresIt)
     CHECK_NEAR(inventory_.OtherCarriedWeight(), wc_);
 }
 
+TEST(CanAcceptHonorsBackpackWeightCapacity)
+{
+    Inventory ironbound_;
+    ironbound_.WearBackpack(IronboundPack());
+    CHECK(ironbound_.GetBackpack().size() < IronboundPack().SlotLimit);
+    CHECK(ironbound_.CanAccept(ItemId::GoldIdol));
+    CHECK(ironbound_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(ironbound_.GetBackpack().size() < IronboundPack().SlotLimit);
+    CHECK(!ironbound_.CanAccept(ItemId::Draught)); // 22 + 4 exceeds Ironbound 25
+    CHECK(!ironbound_.AddToBackpack(ItemId::Draught));
+    CHECK(!ironbound_.CanAccept(ItemId::RelicCoffer)); // 30W item exceeds Ironbound 25
+    CHECK_NEAR(ironbound_.BackpackContentsWeight(), GetItem(ItemId::GoldIdol).Weight);
+
+    Inventory expedition_;
+    expedition_.WearBackpack(ExpeditionPack());
+    CHECK(expedition_.CanAccept(ItemId::GoldIdol));
+    CHECK(expedition_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(expedition_.CanAccept(ItemId::Draught));
+    CHECK(expedition_.AddToBackpack(ItemId::Draught));
+    CHECK(expedition_.CanAccept(ItemId::CoinSack));
+    CHECK(expedition_.AddToBackpack(ItemId::CoinSack));
+    CHECK(expedition_.BackpackContentsWeight() <= ExpeditionPack().Capacity);
+
+    Inventory leather_;
+    CHECK(!leather_.CanAccept(ItemId::HeavyArmor)); // 52W armor exceeds Leather 30
+    CHECK(!leather_.AddToBackpack(ItemId::HeavyArmor));
+}
+
 TEST(EnemyStolenLootFlowsThroughSharedWeight)
 {
     Entity goblin_ = MakeGoblin({0.0f, 0.0f});
@@ -328,13 +360,13 @@ TEST(EnemyStolenLootFlowsThroughSharedWeight)
     CHECK(goblin_.Stats().MoveSpeedMul < StatsForEncumbrance(8.0f / kGoblinCapacity).MoveSpeedMul);
 
     Inventory playerPack_;
-    CHECK(playerPack_.AddToBackpack(ItemId::CoinSack));
+    CHECK(playerPack_.AddToBackpack(ItemId::GoldIdol));
     const DroppedBackpack stolenPack_ = playerPack_.DropBackpack();
     CHECK(goblin_.m_Inventory.RecoverBackpack(stolenPack_));
     goblin_.RefreshWeight();
     CHECK(goblin_.m_Inventory.HasBackpack());
     CHECK_NEAR(goblin_.m_Weight.BackpackWeight,
-               DefaultBackpack().BaseWeight + GetItem(ItemId::CoinSack).Weight);
+               DefaultBackpack().BaseWeight + GetItem(ItemId::GoldIdol).Weight);
     CHECK_NEAR(goblin_.m_Weight.OtherCarriedWeight, GetItem(ItemId::GoldIdol).Weight);
     CHECK_NEAR(goblin_.m_Weight.TotalWeight(),
                goblin_.m_Weight.EquippedWeight + goblin_.m_Weight.BackpackWeight +

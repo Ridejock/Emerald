@@ -27,8 +27,7 @@ bool Entity::CanCarry(f32 itemWeight) const
 void Entity::RefreshWeight()
 {
     m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
-                     m_Inventory.OtherCarriedWeight(),
-                     m_Inventory.ArmorWeight() + m_Weight.FrameWeight);
+                     m_Inventory.OtherCarriedWeight(), m_Inventory.ArmorWeight());
     if (m_Kind == EntityKind::Player)
         m_MaxPoise = kBaseMaxPoise + m_Inventory.PoiseBonus();
 }
@@ -74,6 +73,7 @@ Entity MakePlayer()
     player_.m_SpeedScale = playerDef_.SpeedScale;
     player_.m_StaggerResist = 20.0f;
     player_.m_Id = kPlayerHitId;
+    player_.m_Inventory.WearBackpack(ExpeditionPack());
     player_.m_Inventory.AddToBackpack(ItemId::Sword);
     player_.m_Inventory.EquipFromBackpack(ItemId::Sword);
     player_.m_Inventory.AddToBackpack(ItemId::Draught);

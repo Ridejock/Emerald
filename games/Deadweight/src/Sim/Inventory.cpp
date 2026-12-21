@@ -104,9 +104,17 @@ bool Inventory::HasInBackpack(ItemId item) const
     return std::find(m_Backpack.begin(), m_Backpack.end(), item) != m_Backpack.end();
 }
 
+f32 Inventory::BackpackContentsWeight() const
+{
+    return SumItemWeight(m_Backpack);
+}
+
 bool Inventory::CanAccept(ItemId item) const
 {
-    return m_HasBackpack && item != ItemId::None && m_Backpack.size() < m_BackpackSpec.SlotLimit;
+    if (!m_HasBackpack || item == ItemId::None || m_Backpack.size() >= m_BackpackSpec.SlotLimit)
+        return false;
+    const f32 nextContents_ = BackpackContentsWeight() + GetItem(item).Weight;
+    return nextContents_ <= m_BackpackSpec.Capacity;
 }
 
 f32 Inventory::SumItemWeight(const std::vector<ItemId>& items)
@@ -211,10 +219,15 @@ bool Inventory::EquipFromBackpack(ItemId item)
 
     source_->erase(found_);
     if (*slot_ != ItemId::None) {
-        if (m_HasBackpack)
+        if (m_HasBackpack) {
+            if (!CanAccept(*slot_)) {
+                source_->push_back(item);
+                return false;
+            }
             m_Backpack.push_back(*slot_);
-        else
+        } else {
             m_OtherCarried.push_back(*slot_);
+        }
     }
     *slot_ = item;
     return true;

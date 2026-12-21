@@ -7,9 +7,9 @@ namespace {
 constexpr ItemDef kItems[] = {
     {ItemId::None, "NONE", ItemKind::None, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0},
     {ItemId::Sword, "SWORD", ItemKind::Weapon, 10.0f, 4.0f, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0},
-    {ItemId::Shield, "SHIELD", ItemKind::Offhand, 14.0f, 5.0f, 0.0f, 0.18f, 0.04f, 8.0f, 0.0f, 0.0f,
+    {ItemId::Shield, "SHIELD", ItemKind::Offhand, 14.0f, 5.0f, 0.0f, 0.18f, 8.0f, 8.0f, 0.0f, 0.0f,
      0},
-    {ItemId::HeavyArmor, "HEAVY ARMOR", ItemKind::Armor, 52.0f, 6.0f, 0.0f, 0.0f, 0.28f, 22.0f, 0.0f,
+    {ItemId::HeavyArmor, "HEAVY ARMOR", ItemKind::Armor, 52.0f, 6.0f, 0.0f, 0.0f, 28.0f, 22.0f, 0.0f,
      0.0f, 0},
     {ItemId::GoldIdol, "GOLD IDOL", ItemKind::Treasure, 22.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0},

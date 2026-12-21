@@ -36,7 +36,7 @@ struct ItemDef {
     f32 GreedValue = 0.0f; // how tempting this is to a thief; Phase 0 uses weight
     f32 DamageBonus = 0.0f;
     f32 BlockBonus = 0.0f;
-    f32 Armor = 0.0f;
+    f32 Armor = 0.0f; // defense rating; mitigation is defense / (defense + K)
     f32 PoiseBonus = 0.0f;
     f32 Heal = 0.0f;
     f32 StaminaRestore = 0.0f;

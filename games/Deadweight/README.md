@@ -67,5 +67,7 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
 - `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
   stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash. Stamina regen is
   20/sec after a 0.6s delay; reaching 0 enters Exhausted (no dodge or heavy, weaker block,
-  light attacks still work with longer recovery).
+  light attacks still work with longer recovery). Dodge grants 0.12s i-frames, block reduces
+  incoming damage by 70% for 8 stamina and guard-breaks at 0, and armor uses diminishing
+  returns `defense / (defense + K)` so it never reaches 100% mitigation.
 - `InputMap` — mouse cursor and right-stick aim resolve into the same `PlayerCommand`

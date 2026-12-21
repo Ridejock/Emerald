@@ -50,6 +50,15 @@ bool FacingToward(Vec2 origin, Vec2 facing, Vec2 point)
     return Dot(SafeFacing(facing), Normalize(delta_)) > 0.05f;
 }
 
+f32 ArmorMitigation(f32 defenseRating)
+{
+    const f32 defense_ = Max(0.0f, defenseRating);
+    if (defense_ <= 0.0f)
+        return 0.0f;
+    const f32 mitigated_ = defense_ / (defense_ + kArmorDefenseK);
+    return Min(kMaxArmorMitigation, mitigated_);
+}
+
 void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32 poiseRegen)
 {
     combat.HitFlash = Max(0.0f, combat.HitFlash - dt);
@@ -159,7 +168,7 @@ bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& veloci
     combat.AttackConnected = false;
     const Vec2 dir_ = LengthSquared(move) > 0.01f ? Normalize(move) : SafeFacing(facing);
     facing = dir_;
-    combat.IFrames = stats.DodgeIFrames;
+    combat.IFrames = kDodgeIFrameSeconds;
     combat.PhaseTime = stats.DodgeDuration;
     if (stats.DodgeIsBrace) {
         combat.Phase = ActionPhase::Brace;
@@ -213,15 +222,14 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
     if ((defenderCombat.Blocking || bracing_) &&
         FacingToward(defenderPosition, defenderFacing, attackerPosition)) {
         outcome_.Blocked = true;
-        f32 blockFactor_ = 0.42f - defenderInventory.BlockBonus();
+        f32 remainFactor_ = 1.0f - kBlockMitigation;
         if (bracing_)
-            blockFactor_ *= 0.55f;
+            remainFactor_ *= 0.55f;
         RefreshExhaustion(defenderCombat, stamina);
         if (defenderCombat.Exhausted)
-            blockFactor_ *= kExhaustedBlockChipMul;
-        remaining_ *= Clamp(blockFactor_, 0.12f, 0.85f);
-        const f32 stamCost_ = kBlockStaminaCost * defenderStats.StaminaCostMul;
-        stamina = Max(0.0f, stamina - stamCost_);
+            remainFactor_ *= kExhaustedBlockChipMul;
+        remaining_ *= Clamp(remainFactor_, 0.12f, 0.85f);
+        stamina = Max(0.0f, stamina - kBlockStaminaCost);
         NoteStaminaSpent(defenderCombat, stamina);
         if (stamina <= 0.0f) {
             defenderCombat.Blocking = false;
@@ -231,7 +239,7 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
         }
     }
 
-    remaining_ *= (1.0f - Clamp(defenderInventory.ArmorRating(), 0.0f, 0.60f));
+    remaining_ *= (1.0f - ArmorMitigation(defenderInventory.ArmorRating()));
     health = Max(0.0f, health - remaining_);
     defenderCombat.HitFlash = 0.12f;
 

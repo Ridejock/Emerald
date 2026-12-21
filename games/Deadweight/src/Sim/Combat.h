@@ -40,6 +40,10 @@ inline constexpr f32 kBlockStaminaCost = 8.0f;
 inline constexpr f32 kStaminaRegenDelaySeconds = 0.60f;
 inline constexpr f32 kExhaustedLightRecoveryMul = 1.45f;
 inline constexpr f32 kExhaustedBlockChipMul = 1.55f;
+inline constexpr f32 kDodgeIFrameSeconds = 0.12f;
+inline constexpr f32 kBlockMitigation = 0.70f; // 70% incoming damage reduced
+inline constexpr f32 kArmorDefenseK = 50.0f;
+inline constexpr f32 kMaxArmorMitigation = 0.75f; // never reaches 100%
 
 struct Hitbox {
     Emerald::Vec2 Origin{};
@@ -59,6 +63,7 @@ struct HitOutcome {
 [[nodiscard]] Hitbox MakeHitbox(Emerald::Vec2 origin, Emerald::Vec2 facing, const AttackDef& attack);
 [[nodiscard]] bool HitboxHits(const Hitbox& hitbox, Emerald::Vec2 target, f32 targetRadius);
 [[nodiscard]] bool FacingToward(Emerald::Vec2 origin, Emerald::Vec2 facing, Emerald::Vec2 point);
+[[nodiscard]] f32 ArmorMitigation(f32 defenseRating);
 
 void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32 poiseRegen);
 void RefreshExhaustion(CombatState& combat, f32 stamina);

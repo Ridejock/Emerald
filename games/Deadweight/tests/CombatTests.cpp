@@ -481,6 +481,96 @@ TEST(ExhaustedBlockLetsMoreDamageThrough)
     CHECK(exhaustedLost_ > readyLost_);
 }
 
+TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
+{
+    CHECK_NEAR(kDodgeIFrameSeconds, 0.12f);
+
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Light);
+    PlayerCommand dodge_{};
+    dodge_.Dodge = true;
+    arena_.Step(kFixedStep, dodge_);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Dodge);
+    CHECK_NEAR(arena_.GetPlayer().m_Combat.IFrames, kDodgeIFrameSeconds);
+
+    const f32 healthBefore_ = arena_.GetPlayer().m_Health;
+    arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    CHECK_NEAR(arena_.GetPlayer().m_Health, healthBefore_);
+
+    PlayerCommand idle_{};
+    StepFor(arena_, 0.13f, idle_);
+    CHECK(arena_.GetPlayer().m_Combat.IFrames <= 0.0f);
+    arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    CHECK(arena_.GetPlayer().m_Health < healthBefore_);
+}
+
+TEST(BlockReducesIncomingDamageBySeventyPercent)
+{
+    CHECK_NEAR(kBlockMitigation, 0.70f);
+    CHECK_NEAR(kBlockStaminaCost, 8.0f);
+
+    Arena open_;
+    open_.LoadScenario(Scenario::Light);
+    const f32 openHealth_ = open_.GetPlayer().m_Health;
+    open_.DebugHurtPlayer(20.0f, open_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 openLost_ = openHealth_ - open_.GetPlayer().m_Health;
+    CHECK_NEAR(openLost_, 20.0f);
+
+    Arena guarded_;
+    guarded_.LoadScenario(Scenario::Light);
+    PlayerCommand block_{};
+    block_.Block = true;
+    guarded_.Step(kFixedStep, block_);
+    const f32 staminaBefore_ = guarded_.GetPlayer().m_Stamina;
+    const f32 guardedHealth_ = guarded_.GetPlayer().m_Health;
+    guarded_.DebugHurtPlayer(20.0f, guarded_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 guardedLost_ = guardedHealth_ - guarded_.GetPlayer().m_Health;
+    CHECK_NEAR(guardedLost_, 20.0f * (1.0f - kBlockMitigation));
+    CHECK_NEAR(staminaBefore_ - guarded_.GetPlayer().m_Stamina, kBlockStaminaCost);
+    CHECK(guardedLost_ < openLost_);
+}
+
+TEST(BlockBreaksWhenStaminaDepletes)
+{
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Light);
+    PlayerCommand block_{};
+    block_.Block = true;
+    arena_.Step(kFixedStep, block_);
+    CHECK(arena_.GetPlayer().m_Combat.Blocking);
+    arena_.DebugSetPlayerStamina(kBlockStaminaCost);
+
+    arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    CHECK(arena_.GetPlayer().m_Stamina <= 0.0f);
+    CHECK(!arena_.GetPlayer().m_Combat.Blocking);
+    CHECK(arena_.GetPlayer().IsExhausted());
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Stagger);
+}
+
+TEST(ArmorMitigationUsesDiminishingReturnsAndNeverCapsAtFull)
+{
+    CHECK_NEAR(ArmorMitigation(0.0f), 0.0f);
+    CHECK(ArmorMitigation(28.0f) > 0.0f);
+    CHECK(ArmorMitigation(28.0f) < 1.0f);
+    CHECK(ArmorMitigation(10000.0f) < 1.0f);
+    CHECK(ArmorMitigation(10000.0f) <= kMaxArmorMitigation);
+    CHECK(ArmorMitigation(10000.0f) > ArmorMitigation(28.0f));
+
+    Arena light_;
+    light_.LoadScenario(Scenario::Light);
+    light_.DebugHurtPlayer(20.0f, light_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 lightLost_ = light_.GetPlayer().m_MaxHealth - light_.GetPlayer().m_Health;
+
+    Arena heavy_;
+    heavy_.LoadScenario(Scenario::HeavyArmor);
+    heavy_.DebugHurtPlayer(20.0f, heavy_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 heavyLost_ = heavy_.GetPlayer().m_MaxHealth - heavy_.GetPlayer().m_Health;
+
+    CHECK(heavyLost_ < lightLost_);
+    CHECK(heavyLost_ > 0.0f);
+    CHECK_NEAR(heavyLost_, 20.0f * (1.0f - ArmorMitigation(heavy_.GetInventory().ArmorRating())));
+}
+
 TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
 {
     Arena bare_;

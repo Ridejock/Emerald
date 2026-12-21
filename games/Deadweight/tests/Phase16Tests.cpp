@@ -3,6 +3,7 @@
 #include <cmath>
 #include <vector>
 
+#include "ServiceUi.h"
 #include "Sim/Arena.h"
 #include "Sim/Economy.h"
 #include "Sim/Inventory.h"
@@ -376,6 +377,83 @@ TEST(DWP1006_ServicePanelsFreezeSimulationAndDiscardPausedTime)
     for (int i_ = 0; i_ < 120; ++i_)
         arena_.Step(kFixedStep, idle_);
     CHECK_NEAR(arena_.GetPlayer().m_Stamina, staminaSmelt_);
+    arena_.CloseService();
+}
+
+TEST(DWP1006_ControllerCancelClosesMerchantAndSmelterMenus)
+{
+    ServiceUiState merchant_{};
+    ResetServiceUi(merchant_);
+    ServiceUiInput openPress_{};
+    openPress_.Cancel = true; // same B press that opened the panel
+    CHECK(ApplyServiceUiInput(merchant_, openPress_, ServiceKind::Merchant, 9) == ServiceUiAction::None);
+    CHECK(!merchant_.IgnoreCancel);
+
+    ServiceUiInput nav_{};
+    nav_.Right = true;
+    CHECK(ApplyServiceUiInput(merchant_, nav_, ServiceKind::Merchant, 4) == ServiceUiAction::None);
+    CHECK(merchant_.Tab == 1);
+    CHECK(merchant_.Index == 0);
+    nav_ = {};
+    nav_.Down = true;
+    CHECK(ApplyServiceUiInput(merchant_, nav_, ServiceKind::Merchant, 4) == ServiceUiAction::None);
+    CHECK(merchant_.Index == 1);
+    nav_ = {};
+    nav_.Confirm = true;
+    CHECK(ApplyServiceUiInput(merchant_, nav_, ServiceKind::Merchant, 4) == ServiceUiAction::Confirm);
+
+    merchant_.ConfirmSpill = true;
+    ServiceUiInput cancel_{};
+    cancel_.Cancel = true;
+    CHECK(ApplyServiceUiInput(merchant_, cancel_, ServiceKind::Merchant, 4) ==
+          ServiceUiAction::CancelConfirm);
+    CHECK(!merchant_.ConfirmSpill);
+    CHECK(ApplyServiceUiInput(merchant_, cancel_, ServiceKind::Merchant, 4) == ServiceUiAction::Close);
+
+    ServiceUiState smelter_{};
+    ResetServiceUi(smelter_);
+    CHECK(ApplyServiceUiInput(smelter_, openPress_, ServiceKind::Smelter, 3) == ServiceUiAction::None);
+    nav_ = {};
+    nav_.Right = true;
+    CHECK(ApplyServiceUiInput(smelter_, nav_, ServiceKind::Smelter, 1) == ServiceUiAction::None);
+    CHECK(smelter_.Tab == 1);
+    nav_.Right = true;
+    CHECK(ApplyServiceUiInput(smelter_, nav_, ServiceKind::Smelter, 1) == ServiceUiAction::None);
+    CHECK(smelter_.Tab == 1); // Smelter has only SMELT / CLEANSE
+    CHECK(ApplyServiceUiInput(smelter_, cancel_, ServiceKind::Smelter, 1) == ServiceUiAction::Close);
+
+    Arena arena_;
+    arena_.LoadDungeon(29, {}, true);
+    arena_.DebugSetPlayerPosition(arena_.GetMerchantPosition());
+    arena_.DebugSetPlayerStamina(12.0f);
+    const f32 staminaBefore_ = arena_.GetPlayer().m_Stamina;
+    const ActionPhase phaseBefore_ = arena_.GetPlayer().m_Combat.Phase;
+    PlayerCommand interact_{};
+    interact_.Interact = true;
+    arena_.Step(kFixedStep, interact_);
+    CHECK(arena_.GetOpenService() == ServiceKind::Merchant);
+
+    PlayerCommand cancelClose_{};
+    cancelClose_.Interact = true;
+    cancelClose_.Dodge = true;
+    cancelClose_.LightAttack = true;
+    arena_.Step(kFixedStep, cancelClose_);
+    CHECK(arena_.GetOpenService() == ServiceKind::Merchant);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == phaseBefore_);
+    CHECK_NEAR(arena_.GetPlayer().m_Stamina, staminaBefore_);
+
+    arena_.CloseService();
+    PlayerCommand idle_{};
+    arena_.Step(kFixedStep, idle_);
+    CHECK(!arena_.IsServiceOpen());
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Idle);
+
+    arena_.DebugSetPlayerPosition(arena_.GetSmelterPosition());
+    arena_.Step(kFixedStep, interact_);
+    CHECK(arena_.GetOpenService() == ServiceKind::Smelter);
+    arena_.Step(kFixedStep, cancelClose_);
+    CHECK(arena_.GetOpenService() == ServiceKind::Smelter);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Idle);
     arena_.CloseService();
 }
 

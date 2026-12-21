@@ -162,23 +162,21 @@ bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)
         pack.Alive = false;
         return true;
     }
-    return inventory.TakePackContents(pack.Pack) > 0;
+    DroppedBackpack outgoing_{};
+    if (!inventory.SwapBackpack(pack.Pack, outgoing_))
+        return inventory.TakePackContents(pack.Pack) > 0;
+    pack.Pack = outgoing_;
+    pack.Alive = outgoing_.Dropped;
+    return true;
 }
 
 u32 LootWorld::PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 range,
                             f32 minGreedValue)
 {
     u32 taken_ = 0;
-    for (GroundPack& pack_ : m_Packs) {
-        if (!pack_.Alive)
-            continue;
-        if (PackGreedValue(pack_.Pack) < minGreedValue)
-            continue;
-        if (Emerald::Distance(position, pack_.Position) > range)
-            continue;
-        if (TryPickupPack(inventory, pack_))
-            ++taken_;
-    }
+    GroundPack* nearestPack_ = FindNearestPack(position, range, minGreedValue);
+    if (nearestPack_ != nullptr && TryPickupPack(inventory, *nearestPack_))
+        ++taken_;
     for (GroundItem& item_ : m_Items) {
         if (!item_.Alive)
             continue;

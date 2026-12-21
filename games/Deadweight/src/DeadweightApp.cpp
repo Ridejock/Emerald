@@ -109,6 +109,12 @@ const char* ItemSprite(ItemId item)
     switch (item) {
     case ItemId::Sword:
         return "items/item_sword.png";
+    case ItemId::Dagger:
+        return "items/item_dagger.png";
+    case ItemId::Axe:
+        return "items/item_axe.png";
+    case ItemId::Warhammer:
+        return "items/item_warhammer.png";
     case ItemId::Shield:
         return "items/item_shield_kite.png";
     case ItemId::Draught:
@@ -118,6 +124,12 @@ const char* ItemSprite(ItemId item)
     case ItemId::JeweledCrown:
     case ItemId::RelicCoffer:
         return "items/item_gold_pile.png";
+    case ItemId::CursedIdol:
+    case ItemId::BloodCharm:
+    case ItemId::GreedAmulet:
+        return "items/item_cursed_amulet.png";
+    case ItemId::LightArmor:
+    case ItemId::MediumArmor:
     case ItemId::HeavyArmor:
     case ItemId::None:
         return "";
@@ -128,6 +140,8 @@ const char* ItemSprite(ItemId item)
 const char* PackSprite(Deadweight::BackpackKind kind)
 {
     switch (kind) {
+    case Deadweight::BackpackKind::Pouch:
+        return "backpacks/backpack_pouch.png";
     case Deadweight::BackpackKind::Leather:
         return "backpacks/backpack_leather.png";
     case Deadweight::BackpackKind::Ironbound:
@@ -181,15 +195,17 @@ void DeadweightApp::BindControls()
     input_.BindAction("DropBackpack", {Key::F});
     input_.BindAction("DropBackpack", {GamepadButton::Back, GamepadButton::LeftShoulder});
     input_.BindAction("Inventory", {Key::Tab});
-    input_.BindAction("Inventory", {GamepadButton::DPadDown, GamepadButton::RightShoulder});
+    input_.BindAction("Inventory", {GamepadButton::DPadDown});
     input_.BindAction("Pause", {Key::Escape});
     input_.BindAction("Pause", {GamepadButton::Start});
+    input_.BindAction("SwapWeapon", {Deadweight::kQuickSwapKey});
+    input_.BindAction("SwapWeapon", {Deadweight::kQuickSwapButton});
 
-    // Prototype helpers kept off the locked keymap.
+    // Prototype helpers kept off the locked keymap. R and 1-3 stay arena debug controls.
     input_.BindAction("Drop", {Key::G});
     input_.BindAction("Sword", {Key::Z});
     input_.BindAction("Shield", {Key::X});
-    input_.BindAction("Armor", {Key::C});
+    input_.BindAction("Armor", {Key::V});
     input_.BindAction("LightScenario", {Key::Num1, Key::F1});
     input_.BindAction("HeavyScenario", {Key::Num2, Key::F2});
     input_.BindAction("OverloadedScenario", {Key::Num3, Key::F3});
@@ -399,6 +415,14 @@ void DeadweightApp::SpawnFx(Deadweight::SimEventKind kind, Vec2 position, f32 am
         m_Fx.push_back(burst_);
         break;
     case Deadweight::SimEventKind::Stagger:
+        burst_.Sprite = "fx/fx_hit_spark.png";
+        m_Fx.push_back(burst_);
+        if (amount >= 2.0f) {
+            burst_.Sprite = "fx/fx_shockwave_ring.png";
+            burst_.Life = 0.32f;
+            m_Fx.push_back(burst_);
+        }
+        break;
     case Deadweight::SimEventKind::Brace:
         burst_.Sprite = "fx/fx_shockwave_ring.png";
         burst_.Life = 0.32f;
@@ -532,7 +556,8 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
             DrawSpriteOrFallback(renderer, sprite_, item_.Position, {0.5f, 0.5f}, itemFallback_);
         } else if (draw_.Kind == 2) {
             const Deadweight::GroundPack& pack_ = packs_[draw_.Index];
-            const bool enchanted_ = pack_.Pack.Spec.Kind == Deadweight::BackpackKind::Enchanted;
+            const bool enchanted_ = pack_.Pack.Spec.m_Enchanted ||
+                                    pack_.Pack.Spec.Kind == Deadweight::BackpackKind::Enchanted;
             if (enchanted_)
                 renderer.DrawCircle(pack_.Position, 16.0f, {0.45f, 0.75f, 1.0f, 0.35f}, 16);
             DrawSpriteOrFallback(renderer, PackSprite(pack_.Pack.Spec.Kind), pack_.Position,
@@ -547,7 +572,7 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
             Vec4 fallback_{0.35f, 0.62f, 0.95f, 1.0f};
             if (entity_.m_Kind == EntityKind::Player) {
                 const bool armored_ =
-                    entity_.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::HeavyArmor;
+                    entity_.m_Inventory.GetEquipped(EquipSlot::Armor) != ItemId::None;
                 sprite_ = std::string("characters/") + (armored_ ? "knight_heavy_idle_" : "knight_bare_idle_") +
                           face_.Suffix + ".png";
             } else if (entity_.m_Kind == EntityKind::Skeleton) {
@@ -564,8 +589,19 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                 fallback_ = {0.62f, 0.48f, 0.32f, 1.0f};
             }
             Vec4 tint_{1.0f, 1.0f, 1.0f, entity_.m_Alive ? 1.0f : 0.45f};
-            if (entity_.m_Combat.HitFlash > 0.0f)
+            if (entity_.m_Combat.Phase == ActionPhase::Stagger)
+                tint_ = {1.0f, 0.92f, 0.35f, tint_.w};
+            else if (entity_.m_Combat.HitFlash > 0.0f)
                 tint_ = {1.0f, 0.85f, 0.85f, tint_.w};
+            if (entity_.m_Kind == EntityKind::Player) {
+                const Deadweight::ArmorTier tier_ = entity_.m_Inventory.GetArmorTier();
+                if (tier_ == Deadweight::ArmorTier::Light)
+                    tint_ = {0.82f, 0.92f, 1.0f, tint_.w};
+                else if (tier_ == Deadweight::ArmorTier::Medium)
+                    tint_ = {0.90f, 0.88f, 0.78f, tint_.w};
+                else if (tier_ == Deadweight::ArmorTier::Heavy)
+                    tint_ = {0.78f, 0.80f, 0.86f, tint_.w};
+            }
             DrawSpriteOrFallback(renderer, sprite_, entity_.m_Body.Position, {0.5f, 47.0f / 48.0f},
                                  fallback_, face_.FlipX, 0.0f, tint_);
             if (entity_.m_Alive && entity_.m_Combat.Phase == ActionPhase::Active) {
@@ -600,7 +636,7 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     const Deadweight::WeightStats stats_ = m_Arena.GetPlayerStats();
     const Emerald::Vec2i window_ = GetWindowSize();
 
-    renderer.FillPanel({8.0f, 8.0f}, {520.0f, 140.0f}, {0.05f, 0.05f, 0.06f, 0.82f},
+    renderer.FillPanel({8.0f, 8.0f}, {620.0f, 168.0f}, {0.05f, 0.05f, 0.06f, 0.82f},
                        {0.45f, 0.40f, 0.32f, 1.0f});
     DrawDebugText(renderer, {16.0f, 14.0f}, "HEALTH", {0.90f, 0.45f, 0.40f, 1.0f}, 1);
     renderer.DrawMeter({80.0f, 14.0f}, {200.0f, 10.0f}, player_.m_Health / player_.m_MaxHealth,
@@ -628,14 +664,30 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
         Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Armor)).Name;
     DrawDebugText(renderer, {16.0f, 64.0f}, gearLine_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
 
+    const std::string armorLine_ =
+        std::string("ARMOR ") + Deadweight::ArmorTierName(inventory_.GetArmorTier());
+    DrawDebugText(renderer, {300.0f, 64.0f}, armorLine_, {0.80f, 0.82f, 0.90f, 1.0f}, 1);
+
+    const bool swapping_ = player_.m_Combat.Phase == ActionPhase::Swap;
+    const std::string slotLine_ =
+        std::string("P ") + Deadweight::GetItem(inventory_.GetPrimaryWeapon()).Name + "   S " +
+        Deadweight::GetItem(inventory_.GetSecondaryWeapon()).Name +
+        (swapping_ ? "   SWAPPING" : "   C SWAP");
+    DrawDebugText(renderer, {16.0f, 80.0f}, slotLine_,
+                  swapping_ ? Vec4{0.55f, 0.85f, 1.0f, 1.0f} : Vec4{0.85f, 0.85f, 0.80f, 1.0f}, 1);
+
     const std::string draughtLine_ =
-        "DRAUGHT x" + std::to_string(inventory_.Count(ItemId::Draught)) + "   ESC PAUSE   TAB PACK";
-    DrawDebugText(renderer, {16.0f, 80.0f}, draughtLine_, {0.55f, 0.90f, 0.55f, 1.0f}, 1);
-    DrawDebugText(renderer, {16.0f, 96.0f}, "WASD MOVE  MOUSE AIM  LMB LIGHT  RMB HEAVY  SPACE DODGE",
+        "DRAUGHT x" + std::to_string(inventory_.Count(ItemId::Draught)) +
+        (inventory_.HasCursedArtifact() ? "   CURSED" : "") + "   ESC PAUSE   TAB PACK";
+    DrawDebugText(renderer, {16.0f, 96.0f}, draughtLine_,
+                  inventory_.HasCursedArtifact() ? Vec4{0.85f, 0.40f, 0.85f, 1.0f}
+                                                 : Vec4{0.55f, 0.90f, 0.55f, 1.0f},
+                  1);
+    DrawDebugText(renderer, {16.0f, 112.0f}, "WASD MOVE  MOUSE AIM  LMB LIGHT  RMB HEAVY  SPACE DODGE",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
-    DrawDebugText(renderer, {16.0f, 110.0f}, "SHIFT BLOCK  E USE  Q DRAUGHT  F DROP PACK  TAB  ESC",
+    DrawDebugText(renderer, {16.0f, 128.0f}, "SHIFT BLOCK  E USE  Q DRAUGHT  F DROP PACK  C SWAP",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
-    DrawDebugText(renderer, {16.0f, 124.0f}, "PAD LS/RS  RT LIGHT  LT HEAVY  A DODGE  Y BLOCK  X DRAUGHT",
+    DrawDebugText(renderer, {16.0f, 144.0f}, "PAD LS/RS  RT LIGHT  LT HEAVY  A DODGE  Y BLOCK  RB SWAP",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
 
     if (m_ShowInventory) {
@@ -697,7 +749,7 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 98.0f), "E INTERACT    Q CONSUMABLE    F DROP PACK",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
-        DrawDebugText(renderer, panel_ + Vec2(16.0f, 112.0f), "TAB INVENTORY    ESC RESUME",
+        DrawDebugText(renderer, panel_ + Vec2(16.0f, 112.0f), "C SWAP    TAB INVENTORY    ESC RESUME",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 136.0f), "TWIN-STICK CONTROLLER",
                       {0.85f, 0.85f, 0.80f, 1.0f}, 1);
@@ -709,9 +761,10 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                       "B / CIRCLE INTERACT    X / SQUARE DRAUGHT    Y / TRIANGLE BLOCK",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 192.0f),
-                      "BACK / LB DROP PACK    DPAD DOWN / RB INVENTORY    START PAUSE",
+                      "BACK / LB DROP PACK    DPAD DOWN INVENTORY    RB SWAP    START PAUSE",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
-        DrawDebugText(renderer, panel_ + Vec2(16.0f, 216.0f), "1/2/3 SCENARIOS    R RESET    Z/X/C GEAR",
+        DrawDebugText(renderer, panel_ + Vec2(16.0f, 216.0f),
+                      "C / RB SWAP    1/2/3 SCENARIOS    R RESET    Z/X/V GEAR",
                       {0.60f, 0.60f, 0.58f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 240.0f), "ESC RESUME     ENTER QUIT",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);

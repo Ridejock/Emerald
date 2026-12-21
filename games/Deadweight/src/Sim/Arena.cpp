@@ -87,15 +87,84 @@ void Arena::SetupOrganic()
 {
     m_Player = MakePlayer();
     m_Loot.Clear();
+    m_Loot.Spawn(ItemId::Dagger, {96.0f, 168.0f});
+    m_Loot.Spawn(ItemId::Sword, {128.0f, 168.0f});
+    m_Loot.Spawn(ItemId::Axe, {160.0f, 168.0f});
+    m_Loot.Spawn(ItemId::Warhammer, {192.0f, 168.0f});
     m_Loot.Spawn(ItemId::Shield, {118.0f, 200.0f});
-    m_Loot.Spawn(ItemId::HeavyArmor, {118.0f, 280.0f});
+    m_Loot.Spawn(ItemId::LightArmor, {96.0f, 248.0f});
+    m_Loot.Spawn(ItemId::MediumArmor, {128.0f, 248.0f});
+    m_Loot.Spawn(ItemId::HeavyArmor, {160.0f, 280.0f});
+    m_Loot.Spawn(ItemId::CursedIdol, {200.0f, 300.0f});
+    m_Loot.Spawn(ItemId::BloodCharm, {232.0f, 300.0f});
+    m_Loot.Spawn(ItemId::GreedAmulet, {264.0f, 300.0f});
+
+    DroppedBackpack pouch_{};
+    pouch_.Dropped = true;
+    pouch_.Spec = PouchPack();
+    m_Loot.SpawnPack(pouch_, {96.0f, 340.0f});
+    DroppedBackpack leather_{};
+    leather_.Dropped = true;
+    leather_.Spec = LeatherPack();
+    m_Loot.SpawnPack(leather_, {136.0f, 340.0f});
+    DroppedBackpack expedition_{};
+    expedition_.Dropped = true;
+    expedition_.Spec = EnchantPack(ExpeditionPack());
+    m_Loot.SpawnPack(expedition_, {176.0f, 340.0f});
+    DroppedBackpack iron_{};
+    iron_.Dropped = true;
+    iron_.Spec = IronboundPack();
+    m_Loot.SpawnPack(iron_, {216.0f, 340.0f});
+
     m_FloatingTexts.clear();
     m_Events.clear();
     m_ChestClosed = true;
     m_ChestPosition = {680.0f, 110.0f};
     m_HitStop = 0.0f;
     m_Shake = 0.0f;
+    m_QueuedSwap = false;
+    m_SwapPending = false;
+    m_SwapFrom = ItemId::None;
     SpawnEnemies();
+}
+
+void Arena::BeginWeaponSwap(ItemId incoming)
+{
+    if (incoming == ItemId::None || incoming == m_Player.m_Inventory.GetActiveWeapon())
+        return;
+    if (!TryStartSwap(m_Player.m_Combat, WeaponSwapTicks(incoming)))
+        return;
+    m_SwapPending = true;
+    m_SwapFrom = m_Player.m_Inventory.GetActiveWeapon();
+    m_QueuedSwap = false;
+    PushEvent(SimEventKind::Drop, m_Player.m_Body.Position);
+    PushText(m_Player.m_Body.Position, "SWAP", {0.75f, 0.85f, 1.0f, 1.0f});
+}
+
+void Arena::FinishWeaponSwap()
+{
+    if (!m_SwapPending)
+        return;
+    m_Player.m_Inventory.SwapWeapons();
+    m_SwapPending = false;
+    m_SwapFrom = ItemId::None;
+    m_Player.RefreshWeight();
+}
+
+void Arena::AbortWeaponSwap()
+{
+    if (!m_SwapPending)
+        return;
+    m_SwapPending = false;
+    m_QueuedSwap = false;
+    m_Player.m_Combat.SwapTicksLeft = 0;
+    m_Player.m_Combat.SwapTime = 0.0f;
+    if (m_Player.m_Combat.Phase == ActionPhase::Swap)
+        m_Player.m_Combat.Phase = ActionPhase::Idle;
+    // Original weapon stays equipped; the incoming weapon never became active.
+    if (m_Player.m_Inventory.GetActiveWeapon() != m_SwapFrom && m_SwapFrom != ItemId::None)
+        m_Player.m_Inventory.SwapWeapons();
+    m_SwapFrom = ItemId::None;
 }
 
 void Arena::SpawnEnemies()
@@ -166,6 +235,32 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
         m_Player.m_Inventory.ToggleGear(ItemId::Shield);
     if (command.ToggleArmor)
         m_Player.m_Inventory.ToggleGear(ItemId::HeavyArmor);
+    const bool swapPressed_ = command.SwapWeapon || command.SelectPrimary || command.SelectSecondary;
+    if (swapPressed_ && !m_SwapPending) {
+        const bool onPrimary_ =
+            m_Player.m_Inventory.GetActiveWeapon() == m_Player.m_Inventory.GetPrimaryWeapon();
+        const ItemId incoming_ = command.SelectPrimary
+                                     ? m_Player.m_Inventory.GetPrimaryWeapon()
+                                     : (command.SelectSecondary || onPrimary_
+                                            ? m_Player.m_Inventory.GetSecondaryWeapon()
+                                            : m_Player.m_Inventory.GetPrimaryWeapon());
+        const bool emptyOrSame_ =
+            incoming_ == ItemId::None || incoming_ == m_Player.m_Inventory.GetActiveWeapon();
+        if (!emptyOrSame_) {
+            if (m_Player.m_Combat.Phase == ActionPhase::Idle)
+                BeginWeaponSwap(incoming_);
+            else if (m_Player.m_Combat.Phase == ActionPhase::Recovery)
+                m_QueuedSwap = true; // never cancels recovery; runs after it completes
+        }
+    } else if (m_QueuedSwap && m_Player.m_Combat.Phase == ActionPhase::Idle && !m_SwapPending) {
+        const ItemId incoming_ = m_Player.m_Inventory.GetActiveWeapon() ==
+                                         m_Player.m_Inventory.GetPrimaryWeapon()
+                                     ? m_Player.m_Inventory.GetSecondaryWeapon()
+                                     : m_Player.m_Inventory.GetPrimaryWeapon();
+        m_QueuedSwap = false;
+        if (incoming_ != ItemId::None)
+            BeginWeaponSwap(incoming_);
+    }
     if (command.Drop) {
         const ItemId dropped_ = m_Player.m_Inventory.DropLast();
         if (dropped_ != ItemId::None) {
@@ -209,29 +304,76 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
     RegenStamina(m_Player.m_Combat, m_Player.m_Stamina, m_Player.m_MaxStamina, dt, stats_,
                  m_Player.m_Combat.Blocking, m_Player.m_Combat.Phase);
 
-    const bool canAct_ = m_Player.m_Combat.Phase == ActionPhase::Idle;
-    m_Player.m_Combat.Blocking = command.Block && canAct_;
+    const bool canAct_ = CanStartAttack(m_Player.m_Combat);
+    m_Player.m_Combat.Blocking = command.Block && CanBlockCancel(m_Player.m_Combat);
+
+    if (m_SwapPending && m_Player.m_Combat.Phase == ActionPhase::Stagger)
+        AbortWeaponSwap();
+    if (m_SwapPending && m_Player.m_Combat.Phase == ActionPhase::Idle)
+        FinishWeaponSwap();
 
     if (command.Dodge && CanDodgeCancel(m_Player.m_Combat)) {
         if (TryStartDodge(m_Player.m_Combat, m_Player.m_Stamina, m_Player.m_Body.Facing,
                           m_Player.m_Body.Velocity, command.Move, stats_)) {
+            if (m_SwapPending)
+                AbortWeaponSwap();
             PushEvent(stats_.DodgeIsBrace ? SimEventKind::Brace : SimEventKind::Dodge,
                       m_Player.m_Body.Position);
         }
     } else if (canAct_ && !m_Player.m_Combat.Blocking && command.HeavyAttack) {
         if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.HeavyAttack(), stats_,
-                           m_Player.m_AttackTimingMultiplier))
+                           m_Player.m_AttackTimingMultiplier)) {
+            m_Player.m_Body.Velocity +=
+                m_Player.m_Body.Facing * m_Player.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
+        }
     } else if (canAct_ && !m_Player.m_Combat.Blocking && command.LightAttack) {
         if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.LightAttack(), stats_,
-                           m_Player.m_AttackTimingMultiplier))
+                           m_Player.m_AttackTimingMultiplier)) {
+            m_Player.m_Body.Velocity +=
+                m_Player.m_Body.Facing * m_Player.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
+        }
     }
 
     AdvanceCombat(m_Player.m_Combat, dt);
     if (m_Player.m_Combat.Phase == ActionPhase::Active) {
-        for (Entity& enemy_ : m_Enemies)
-            ResolveAttack(m_Player, enemy_);
+        struct Candidate {
+            usize Index = 0;
+            f32 Angle = 0.0f;
+            f32 Distance = 0.0f;
+            u32 Id = 0;
+        };
+        const AttackDef& attack_ = m_Player.m_Combat.CurrentAttack;
+        const Hitbox hitbox_ =
+            MakeHitbox(m_Player.m_Body.Position, m_Player.m_Body.Facing, attack_);
+        std::vector<Candidate> candidates_;
+        for (usize i_ = 0; i_ < m_Enemies.size(); ++i_) {
+            Entity& enemy_ = m_Enemies[i_];
+            if (!enemy_.m_Alive || AlreadyHitTarget(m_Player.m_Combat, enemy_.m_Id))
+                continue;
+            if (!HitboxHits(hitbox_, enemy_.m_Body.Position, enemy_.m_Body.Radius))
+                continue;
+            Candidate candidate_{};
+            candidate_.Index = i_;
+            candidate_.Angle = HitAngularDeviation(hitbox_, enemy_.m_Body.Position);
+            candidate_.Distance = Distance(m_Player.m_Body.Position, enemy_.m_Body.Position);
+            candidate_.Id = enemy_.m_Id;
+            candidates_.push_back(candidate_);
+        }
+        std::sort(candidates_.begin(), candidates_.end(), [](const Candidate& a, const Candidate& b) {
+            if (a.Angle != b.Angle)
+                return a.Angle < b.Angle;
+            if (a.Distance != b.Distance)
+                return a.Distance < b.Distance;
+            return a.Id < b.Id;
+        });
+        for (const Candidate& candidate_ : candidates_) {
+            if (attack_.MaxTargets > 0 &&
+                m_Player.m_Combat.HitTargets.size() >= static_cast<usize>(attack_.MaxTargets))
+                break;
+            ResolveAttack(m_Player, m_Enemies[candidate_.Index]);
+        }
     }
 
     Vec2 wish_ = ClampWish(command.Move);
@@ -243,8 +385,10 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
     }
     if (m_Player.m_Combat.Blocking)
         wish_ *= 0.45f;
-    if (m_Player.m_Combat.Phase != ActionPhase::Idle && m_Player.m_Combat.Phase != ActionPhase::Dodge)
-        wish_ *= (stats_.Tier == WeightTier::Light) ? 0.35f : 0.12f;
+    if (m_Player.m_Combat.Phase == ActionPhase::Startup ||
+        m_Player.m_Combat.Phase == ActionPhase::Active ||
+        m_Player.m_Combat.Phase == ActionPhase::Recovery)
+        wish_ *= m_Player.m_Combat.CurrentAttack.MoveMul;
     if (m_Player.m_Combat.Phase == ActionPhase::Dodge || m_Player.m_Combat.Phase == ActionPhase::Brace ||
         m_Player.m_Combat.Phase == ActionPhase::Stagger)
         wish_ = {};
@@ -284,6 +428,7 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
             enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
         if (TryStartAttack(enemy.m_Combat, enemy.m_Stamina, swing_, stats_,
                            enemy.m_AttackTimingMultiplier)) {
+            enemy.m_Body.Velocity += enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
         }
@@ -294,6 +439,9 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
         ResolveAttack(enemy, m_Player);
 
     Vec2 wish_{};
+    if (enemy.m_Combat.Phase == ActionPhase::Startup || enemy.m_Combat.Phase == ActionPhase::Active ||
+        enemy.m_Combat.Phase == ActionPhase::Recovery)
+        wish_ = enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.MoveMul;
     if (enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive) {
         if (enemy.m_Kind == EntityKind::Goblin || enemy.m_Kind == EntityKind::Rat) {
             const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
@@ -368,6 +516,9 @@ void Arena::ResolveAttack(Entity& attacker, Entity& defender)
     if (AlreadyHitTarget(attacker.m_Combat, defender.m_Id))
         return;
     const AttackDef& attack_ = attacker.m_Combat.CurrentAttack;
+    if (attack_.MaxTargets > 0 &&
+        attacker.m_Combat.HitTargets.size() >= static_cast<usize>(attack_.MaxTargets))
+        return;
     const Hitbox hitbox_ = MakeHitbox(attacker.m_Body.Position, attacker.m_Body.Facing, attack_);
     if (!HitboxHits(hitbox_, defender.m_Body.Position, defender.m_Body.Radius))
         return;
@@ -385,7 +536,8 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
         ApplyHit(defender.m_Combat, defender.m_Health, defender.m_Stamina, defender.m_Poise, defender.m_MaxPoise,
                  defender.m_Body.Velocity, defender.m_Body.Position, defender.m_Body.Facing,
                  attacker.m_Body.Position, damage_, knock_, poise_, defender.m_StaggerResist,
-                 defender.Stats(), defender.m_Inventory, attack.Heavy);
+                 defender.Stats(), defender.m_Inventory, attack.Heavy, attack.GuardBreak,
+                 attack.GuardStaminaMult);
     if (!outcome_.Landed)
         return;
 
@@ -401,8 +553,12 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
         PushEvent(SimEventKind::Block, defender.m_Body.Position, outcome_.Damage);
     PushEvent(defender.m_Kind == EntityKind::Player ? SimEventKind::Hurt : SimEventKind::Hit,
               defender.m_Body.Position, outcome_.Damage);
-    if (outcome_.Staggered)
-        PushEvent(SimEventKind::Stagger, defender.m_Body.Position);
+    if (outcome_.Staggered) {
+        if (defender.m_Kind == EntityKind::Player && m_SwapPending)
+            AbortWeaponSwap();
+        PushEvent(SimEventKind::Stagger, defender.m_Body.Position,
+                  defender.m_Combat.HeavyStagger ? 2.0f : 1.0f);
+    }
     PushText(defender.m_Body.Position + Vec2(0.0f, -16.0f),
              outcome_.Blocked ? "BLOCK" : std::to_string(static_cast<int>(outcome_.Damage + 0.5f)),
              outcome_.Blocked ? Vec4{0.55f, 0.80f, 1.0f, 1.0f} : Vec4{1.0f, 0.85f, 0.35f, 1.0f});
@@ -510,6 +666,13 @@ void Arena::DebugGivePlayerItem(ItemId item)
     m_Player.RefreshWeight();
 }
 
+void Arena::DebugEquipPlayerItem(ItemId item)
+{
+    m_Player.m_Inventory.AddCarried(item);
+    m_Player.m_Inventory.EquipFromBackpack(item);
+    m_Player.RefreshWeight();
+}
+
 void Arena::DebugSetPlayerStamina(f32 stamina)
 {
     m_Player.m_Stamina = Emerald::Clamp(stamina, 0.0f, m_Player.m_MaxStamina);
@@ -597,6 +760,19 @@ bool Arena::TryLootNearby()
                                            0.0f);
     if (taken_ > 0) {
         looted_ = true;
+        auto tryEquip_ = [this](ItemId item) {
+            if (IsWeapon(item) && (m_Player.m_Inventory.GetPrimaryWeapon() == ItemId::None ||
+                                   m_Player.m_Inventory.GetSecondaryWeapon() == ItemId::None))
+                m_Player.m_Inventory.EquipFromBackpack(item);
+            else if (IsArmor(item) && m_Player.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::None)
+                m_Player.m_Inventory.EquipFromBackpack(item);
+            else if (GetItem(item).Kind == ItemKind::Offhand &&
+                     m_Player.m_Inventory.GetEquipped(EquipSlot::Offhand) == ItemId::None)
+                m_Player.m_Inventory.EquipFromBackpack(item);
+        };
+        const std::vector<ItemId> held_ = m_Player.m_Inventory.GetBackpack();
+        for (ItemId item_ : held_)
+            tryEquip_(item_);
         PushEvent(SimEventKind::Loot, m_Player.m_Body.Position);
     }
     if (looted_)

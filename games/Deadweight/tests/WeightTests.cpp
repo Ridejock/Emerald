@@ -259,7 +259,7 @@ TEST(FrameWeightDoesNotApplyArmorAttackTiming)
     CHECK_NEAR(armored_.m_Weight.ArmorWeight, armorWeight_);
     CHECK(armored_.Stats().AttackWindupMul > 1.0f);
     CHECK_NEAR(armored_.Stats().AttackWindupMul, ArmorAttackMul(armorWeight_));
-    CHECK_NEAR(armored_.Stats().AttackActiveMul, ArmorAttackMul(armorWeight_));
+    CHECK_NEAR(armored_.Stats().AttackActiveMul, 1.0f);
     CHECK_NEAR(armored_.Stats().AttackRecoveryMul, ArmorAttackMul(armorWeight_));
 }
 
@@ -276,7 +276,7 @@ TEST(HeavyArmorSlightlySlowsAttackTiming)
     CHECK(armored_.Stats.MoveSpeed < bare_.Stats.MoveSpeed);
     CHECK(armored_.Stats.StaminaRegenMul < bare_.Stats.StaminaRegenMul);
     CHECK(armored_.Stats.AttackWindupMul > bare_.Stats.AttackWindupMul);
-    CHECK(armored_.Stats.AttackActiveMul > bare_.Stats.AttackActiveMul);
+    CHECK_NEAR(armored_.Stats.AttackActiveMul, 1.0f);
     CHECK(armored_.Stats.AttackRecoveryMul > bare_.Stats.AttackRecoveryMul);
     CHECK_NEAR(armored_.Stats.AttackWindupMul, ArmorAttackMul(52.0f));
     CHECK(armored_.Stats.AttackWindupMul <= kMaxArmorAttackMul);

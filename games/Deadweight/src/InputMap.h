@@ -12,6 +12,10 @@
 namespace Deadweight {
 
 inline constexpr f32 kAimStickDeadzone = 0.25f;
+// Keyboard quick-swap lives here so a later key change is one line. Q stays Draught, R stays
+// arena reset, and 1-3 stay test loadouts.
+inline constexpr Emerald::Key kQuickSwapKey = Emerald::Key::C;
+inline constexpr Emerald::GamepadButton kQuickSwapButton = Emerald::GamepadButton::RightShoulder;
 
 enum class AimDevice : u8 { Move, Mouse, Stick };
 

@@ -1,4 +1,4 @@
-# Deadweight — Phase 0
+# Deadweight — Phase 1.1 / 1.2
 
 A single-arena prototype of Deadweight's weight-driven combat. Everything you carry makes you
 stronger and heavier. This build exists to prove that Light, Heavy Armor, and Overloaded fights
@@ -36,8 +36,9 @@ Escape / Start opens a pause overlay with this same help.
 | Inventory | Tab | D-pad Down or RB |
 | Pause | Escape | Start |
 
-Prototype helpers: `1`/`2`/`3` load Light / Heavy / Overloaded, `R` resets, `Z`/`X`/`C` toggle
-sword / shield / armor, `G` drops the last item, Enter quits from pause.
+Weapon swap: `C` on keyboard or `RB` on controller. `Q` stays Draught, `R` stays arena reset, and
+`1`/`2`/`3` stay Light / Heavy / Overloaded. `Z`/`X`/`V` toggle sword / shield / armor, `G` drops
+the last item, Enter quits from pause.
 
 ## Validation scenarios
 

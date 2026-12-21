@@ -212,7 +212,7 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DodgeDistance = kBaseDodgeDistance * 1.30f;
         stats_.IncomingPoiseMul = 1.10f;
         stats_.KnockbackResist = 0.85f;
-        stats_.StaggerSeconds = 0.28f;
+        stats_.StaggerSeconds = kStaggerStunSeconds;
         stats_.DodgeIsBrace = false;
         break;
     case WeightTier::Medium:
@@ -231,7 +231,7 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DodgeDistance = kBaseDodgeDistance;
         stats_.IncomingPoiseMul = 1.00f;
         stats_.KnockbackResist = 1.00f;
-        stats_.StaggerSeconds = 0.38f;
+        stats_.StaggerSeconds = kStaggerStunSeconds;
         stats_.DodgeIsBrace = false;
         break;
     case WeightTier::Heavy:
@@ -250,7 +250,7 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DodgeDistance = kBaseDodgeDistance * 0.70f;
         stats_.IncomingPoiseMul = 0.72f;
         stats_.KnockbackResist = 1.35f;
-        stats_.StaggerSeconds = 0.48f;
+        stats_.StaggerSeconds = kStaggerStunSeconds;
         stats_.DodgeIsBrace = false;
         break;
     case WeightTier::Overloaded:
@@ -269,7 +269,7 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DodgeDistance = 0.0f;
         stats_.IncomingPoiseMul = 0.60f;
         stats_.KnockbackResist = 1.55f;
-        stats_.StaggerSeconds = 0.72f;
+        stats_.StaggerSeconds = kStaggerStunSeconds;
         stats_.DodgeIsBrace = true;
         break;
     }
@@ -304,7 +304,7 @@ void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight)
 {
     const f32 mul_ = ArmorAttackMul(armorWeight);
     stats.AttackWindupMul = mul_;
-    stats.AttackActiveMul = mul_;
+    stats.AttackActiveMul = 1.0f; // activeSec is never stretched by armor
     stats.AttackRecoveryMul = mul_;
 }
 

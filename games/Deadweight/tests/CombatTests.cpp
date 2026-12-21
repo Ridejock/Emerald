@@ -364,9 +364,9 @@ TEST(StaminaCostsMatchErvinTuning)
     CHECK_NEAR(GetAttack(AttackId::AxeLight).StaminaCost, 9.0f);
     CHECK_NEAR(GetAttack(AttackId::HammerLight).StaminaCost, 12.0f);
     CHECK_NEAR(GetAttack(AttackId::UnarmedHeavy).StaminaCost, 18.0f);
-    CHECK_NEAR(GetAttack(AttackId::SwordOverhead).StaminaCost, 22.0f);
-    CHECK_NEAR(GetAttack(AttackId::AxeHeavy).StaminaCost, 26.0f);
-    CHECK_NEAR(GetAttack(AttackId::HammerHeavy).StaminaCost, 30.0f);
+    CHECK_NEAR(GetAttack(AttackId::SwordOverhead).StaminaCost, 18.0f);
+    CHECK_NEAR(GetAttack(AttackId::AxeHeavy).StaminaCost, 22.0f);
+    CHECK_NEAR(GetAttack(AttackId::HammerHeavy).StaminaCost, 28.0f);
     CHECK(GetAttack(AttackId::UnarmedHeavy).StaminaCost < GetAttack(AttackId::HammerHeavy).StaminaCost);
     CHECK_NEAR(kDodgeStaminaCost, 18.0f);
     CHECK_NEAR(kBlockStaminaCost, 8.0f);
@@ -381,7 +381,7 @@ TEST(StaminaCostsMatchErvinTuning)
     CHECK_NEAR(medium_.DodgeIFrames, 0.12f);
     CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), medium_).StaminaCost, 9.0f);
     CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerLight), medium_).StaminaCost, 12.0f);
-    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerHeavy), medium_).StaminaCost, 30.0f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerHeavy), medium_).StaminaCost, 28.0f);
 }
 
 TEST(TierDodgeAndStaminaProfilesMatchErvinValues)
@@ -750,7 +750,7 @@ TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
         ScaleAttack(armored_.GetPlayer().LightAttack(), armored_.GetPlayerStats());
 
     CHECK(armoredAttack_.Windup > bareAttack_.Windup);
-    CHECK(armoredAttack_.Active > bareAttack_.Active);
+    CHECK_NEAR(armoredAttack_.Active, bareAttack_.Active);
     CHECK(armoredAttack_.Recovery > bareAttack_.Recovery);
     CHECK(armoredAttack_.Windup < bareAttack_.Windup * 1.20f);
     CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight));

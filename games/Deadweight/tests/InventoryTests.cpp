@@ -20,8 +20,8 @@ TEST(InventoryEquipUnequipChangesWeight)
     CHECK(inventory_.EquipFromBackpack(ItemId::HeavyArmor));
     const f32 packBase_ = ExpeditionPack().BaseWeight;
     CHECK_NEAR(inventory_.BackpackWeight(), packBase_);
-    CHECK_NEAR(inventory_.EquippedWeight(), 76.0f);
-    CHECK_NEAR(inventory_.TotalWeight(), 76.0f + packBase_);
+    CHECK_NEAR(inventory_.EquippedWeight(), 74.0f);
+    CHECK_NEAR(inventory_.TotalWeight(), 74.0f + packBase_);
     CHECK(inventory_.DamageBonus() > 0.0f);
 
     CHECK(inventory_.Unequip(EquipSlot::Weapon));

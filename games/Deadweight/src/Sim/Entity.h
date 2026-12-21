@@ -25,6 +25,7 @@ struct CreatureDef {
     f32 WeightTolerance = 1.0f;
     f32 SpeedScale = 1.0f;
     f32 AttackTimingMultiplier = 1.0f; // creature swing speed; independent of FrameWeight
+    f32 BasePoise = kBaseMaxPoise;
 };
 
 inline constexpr f32 kRatCapacity = 5.0f;
@@ -46,8 +47,9 @@ struct Entity {
     f32 m_MaxHealth = 100.0f;
     f32 m_Stamina = 100.0f;
     f32 m_MaxStamina = 100.0f;
-    f32 m_Poise = 36.0f;
-    f32 m_MaxPoise = 36.0f;
+    f32 m_Poise = kBaseMaxPoise;
+    f32 m_MaxPoise = kBaseMaxPoise;
+    f32 m_BasePoise = kBaseMaxPoise;
     f32 m_SpeedScale = 1.0f;
     f32 m_AttackTimingMultiplier = 1.0f;
     f32 m_StaggerResist = 16.0f;

@@ -81,18 +81,6 @@ f32 StaminaRegenMulForEncumbrance(f32 encumbrance)
     return Emerald::Max(kMinStaminaRegenMul, PiecewiseLerp(e_, 1.00f, 0.45f, 1.25f, kMinStaminaRegenMul));
 }
 
-f32 StaminaCostMulForEncumbrance(f32 encumbrance)
-{
-    const f32 e_ = Emerald::Max(0.0f, encumbrance);
-    if (e_ <= 0.50f)
-        return PiecewiseLerp(e_, 0.00f, 0.90f, 0.50f, 1.00f);
-    if (e_ <= 0.80f)
-        return PiecewiseLerp(e_, 0.50f, 1.00f, 0.80f, 1.15f);
-    if (e_ <= 1.00f)
-        return PiecewiseLerp(e_, 0.80f, 1.15f, 1.00f, 1.35f);
-    return PiecewiseLerp(e_, 1.00f, 1.35f, 1.25f, 1.45f);
-}
-
 void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
 {
     stats.Encumbrance = Emerald::Max(0.0f, encumbrance);
@@ -104,26 +92,51 @@ void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
     stats.Accel = kBaseAccel * stats.AccelMul;
     stats.Decel = kBaseDecel * stats.DecelMul;
 
-    // Total encumbrance also drives stamina and dodge. Attack timing is applied separately
-    // from armor weight so backpack gold cannot rewrite a weapon's AttackDef.
+    // Movement and stamina regen stay continuous. Dodge distance, i-frames, and stamina
+    // costs come from the named tier profile so Combat reads one WeightStats snapshot.
     stats.StaminaRegenMul = StaminaRegenMulForEncumbrance(stats.Encumbrance);
-    stats.StaminaCostMul = StaminaCostMulForEncumbrance(stats.Encumbrance);
-    stats.DodgeIFrames = kDodgeIFrames;
-    stats.DodgeStaminaCost = kDodgeStaminaCost * stats.StaminaCostMul;
-    stats.BlockStaminaCost = kBlockStaminaCost;
     stats.DodgeDuration = PiecewiseLerp(stats.Encumbrance, 0.00f, 0.18f, 0.50f, kBaseDodgeDuration);
-    stats.DodgeDistance =
-        PiecewiseLerp(stats.Encumbrance, 0.00f, kBaseDodgeDistance * 1.30f, 0.50f, kBaseDodgeDistance);
-    if (stats.Encumbrance > 0.50f) {
-        stats.DodgeDistance = PiecewiseLerp(stats.Encumbrance, 0.50f, kBaseDodgeDistance, 0.95f,
-                                            kBaseDodgeDistance * 0.70f);
-    }
     stats.AttackWindupMul = 1.00f;
     stats.AttackActiveMul = 1.00f;
     stats.AttackRecoveryMul = 1.00f;
-    if (stats.DodgeIsBrace) {
+}
+
+void ApplyTierCombatProfile(WeightStats& stats)
+{
+    switch (stats.Tier) {
+    case WeightTier::Light:
+        stats.StaminaCostMul = kLightStaminaCostMul;
+        stats.DodgeDistance = kLightDodgeDistance;
+        stats.DodgeIFrames = kLightDodgeIFrames;
+        stats.DodgeStaminaCost = kLightDodgeStaminaCost;
+        stats.BlockStaminaCost = kLightBlockStaminaCost;
+        stats.DodgeIsBrace = false;
+        break;
+    case WeightTier::Medium:
+        stats.StaminaCostMul = kMediumStaminaCostMul;
+        stats.DodgeDistance = kMediumDodgeDistance;
+        stats.DodgeIFrames = kMediumDodgeIFrames;
+        stats.DodgeStaminaCost = kMediumDodgeStaminaCost;
+        stats.BlockStaminaCost = kMediumBlockStaminaCost;
+        stats.DodgeIsBrace = false;
+        break;
+    case WeightTier::Heavy:
+        stats.StaminaCostMul = kHeavyStaminaCostMul;
+        stats.DodgeDistance = kHeavyDodgeDistance;
+        stats.DodgeIFrames = kHeavyDodgeIFrames;
+        stats.DodgeStaminaCost = kHeavyDodgeStaminaCost;
+        stats.BlockStaminaCost = kHeavyBlockStaminaCost;
+        stats.DodgeIsBrace = false;
+        break;
+    case WeightTier::Overloaded:
+        stats.StaminaCostMul = kOverloadedStaminaCostMul;
         stats.DodgeDistance = 0.0f;
+        stats.DodgeIFrames = 0.0f; // braced guard reduces damage; it does not grant i-frames
+        stats.DodgeStaminaCost = kOverloadedDodgeStaminaCost;
+        stats.BlockStaminaCost = kOverloadedBlockStaminaCost;
+        stats.DodgeIsBrace = true;
         stats.DodgeDuration = 0.28f;
+        break;
     }
 }
 
@@ -261,6 +274,7 @@ WeightStats StatsForTier(WeightTier tier)
         break;
     }
     ApplyContinuousMovement(stats_, RepresentativeEncumbrance(tier));
+    ApplyTierCombatProfile(stats_);
     stats_.LoadPercent = stats_.Encumbrance * 100.0f;
     return stats_;
 }
@@ -271,6 +285,7 @@ WeightStats StatsForEncumbrance(f32 encumbrance)
     WeightStats stats_ = StatsForTier(TierFromPercent(e_ * 100.0f));
     stats_.LoadPercent = e_ * 100.0f;
     ApplyContinuousMovement(stats_, e_);
+    ApplyTierCombatProfile(stats_);
     return stats_;
 }
 

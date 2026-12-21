@@ -1,5 +1,7 @@
 #include "Test.h"
 
+#include <Emerald/Math/Math.h>
+
 #include "Sim/Arena.h"
 #include "Sim/Attacks.h"
 #include "Sim/Combat.h"
@@ -382,6 +384,75 @@ TEST(StaminaCostsMatchErvinTuning)
     CHECK_NEAR(ScaleAttack(GetAttack(AttackId::HammerHeavy), medium_).StaminaCost, 30.0f);
 }
 
+TEST(TierDodgeAndStaminaProfilesMatchErvinValues)
+{
+    const WeightStats light_ = StatsForTier(WeightTier::Light);
+    const WeightStats medium_ = StatsForTier(WeightTier::Medium);
+    const WeightStats heavy_ = StatsForTier(WeightTier::Heavy);
+    const WeightStats overloaded_ = StatsForTier(WeightTier::Overloaded);
+
+    CHECK_NEAR(light_.DodgeDistance, 125.0f);
+    CHECK_NEAR(medium_.DodgeDistance, 100.0f);
+    CHECK_NEAR(heavy_.DodgeDistance, 70.0f);
+    CHECK_NEAR(overloaded_.DodgeDistance, 0.0f);
+    CHECK_NEAR(light_.DodgeIFrames, 0.14f);
+    CHECK_NEAR(medium_.DodgeIFrames, 0.12f);
+    CHECK_NEAR(heavy_.DodgeIFrames, 0.09f);
+    CHECK_NEAR(overloaded_.DodgeIFrames, 0.0f);
+    CHECK(overloaded_.DodgeIsBrace);
+    CHECK(!light_.DodgeIsBrace && !medium_.DodgeIsBrace && !heavy_.DodgeIsBrace);
+
+    CHECK_NEAR(light_.DodgeStaminaCost, 14.0f);
+    CHECK_NEAR(medium_.DodgeStaminaCost, 18.0f);
+    CHECK_NEAR(heavy_.DodgeStaminaCost, 24.0f);
+    CHECK_NEAR(overloaded_.DodgeStaminaCost, 16.0f);
+    CHECK_NEAR(light_.BlockStaminaCost, 10.0f);
+    CHECK_NEAR(medium_.BlockStaminaCost, 8.0f);
+    CHECK_NEAR(heavy_.BlockStaminaCost, 6.0f);
+    CHECK_NEAR(overloaded_.BlockStaminaCost, 8.0f);
+
+    CHECK_NEAR(light_.StaminaCostMul, 0.90f);
+    CHECK_NEAR(medium_.StaminaCostMul, 1.00f);
+    CHECK_NEAR(heavy_.StaminaCostMul, 1.15f);
+    CHECK_NEAR(overloaded_.StaminaCostMul, 1.35f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), light_).StaminaCost, 9.0f * 0.90f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), medium_).StaminaCost, 9.0f * 1.00f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), heavy_).StaminaCost, 9.0f * 1.15f);
+    CHECK_NEAR(ScaleAttack(GetAttack(AttackId::AxeLight), overloaded_).StaminaCost, 9.0f * 1.35f);
+
+    auto spendDodge_ = [](const WeightStats& stats) {
+        CombatState combat_{};
+        f32 stamina_ = 100.0f;
+        Emerald::Vec2 facing_{1.0f, 0.0f};
+        Emerald::Vec2 velocity_{};
+        CHECK(TryStartDodge(combat_, stamina_, facing_, velocity_, {1.0f, 0.0f}, stats));
+        return 100.0f - stamina_;
+    };
+    CHECK_NEAR(spendDodge_(light_), 14.0f);
+    CHECK_NEAR(spendDodge_(medium_), 18.0f);
+    CHECK_NEAR(spendDodge_(heavy_), 24.0f);
+    CHECK_NEAR(spendDodge_(overloaded_), 16.0f);
+
+    CombatState braceCombat_{};
+    f32 braceStamina_ = 100.0f;
+    Emerald::Vec2 braceFacing_{1.0f, 0.0f};
+    Emerald::Vec2 braceVelocity_{1.0f, 0.0f};
+    CHECK(TryStartDodge(braceCombat_, braceStamina_, braceFacing_, braceVelocity_, {1.0f, 0.0f},
+                        overloaded_));
+    CHECK(braceCombat_.Phase == ActionPhase::Brace);
+    CHECK_NEAR(braceCombat_.IFrames, 0.0f);
+    CHECK_NEAR(Emerald::Length(braceVelocity_), 0.0f);
+
+    CombatState exhaustedCombat_{};
+    f32 exhaustedStamina_ = 0.0f;
+    exhaustedCombat_.Exhausted = true;
+    Emerald::Vec2 exhaustedFacing_{1.0f, 0.0f};
+    Emerald::Vec2 exhaustedVelocity_{};
+    CHECK(!TryStartDodge(exhaustedCombat_, exhaustedStamina_, exhaustedFacing_, exhaustedVelocity_,
+                         {1.0f, 0.0f}, overloaded_));
+    CHECK(exhaustedCombat_.Phase == ActionPhase::Idle);
+}
+
 TEST(StaminaRegenWaitsAfterSpendAndSlowsWithEncumbrance)
 {
     Arena light_;
@@ -494,6 +565,7 @@ TEST(ExhaustedBlockLetsMoreDamageThrough)
 TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
 {
     CHECK_NEAR(kDodgeIFrames, 0.12f);
+    CHECK_NEAR(kLightDodgeIFrames, 0.14f);
 
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
@@ -501,7 +573,7 @@ TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
     dodge_.Dodge = true;
     arena_.Step(kFixedStep, dodge_);
     CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Dodge);
-    CHECK_NEAR(arena_.GetPlayerStats().DodgeIFrames, 0.12f);
+    CHECK_NEAR(arena_.GetPlayerStats().DodgeIFrames, kLightDodgeIFrames);
     CHECK_NEAR(arena_.GetPlayer().m_Combat.IFrames, arena_.GetPlayerStats().DodgeIFrames);
 
     const f32 healthBefore_ = arena_.GetPlayer().m_Health;
@@ -509,10 +581,32 @@ TEST(DodgeIFramesAvoidDamageForTwelveHundredths)
     CHECK_NEAR(arena_.GetPlayer().m_Health, healthBefore_);
 
     PlayerCommand idle_{};
-    StepFor(arena_, 0.13f, idle_);
+    StepFor(arena_, 0.15f, idle_);
     CHECK(arena_.GetPlayer().m_Combat.IFrames <= 0.0f);
     arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
     CHECK(arena_.GetPlayer().m_Health < healthBefore_);
+}
+
+TEST(OverloadedBraceReducesDamageWithoutIFrames)
+{
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Overloaded);
+    CHECK(arena_.GetPlayerStats().DodgeIsBrace);
+    CHECK_NEAR(arena_.GetPlayerStats().DodgeDistance, 0.0f);
+
+    PlayerCommand dodge_{};
+    dodge_.Dodge = true;
+    arena_.Step(kFixedStep, dodge_);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Brace);
+    CHECK_NEAR(arena_.GetPlayer().m_Combat.IFrames, 0.0f);
+    CHECK_NEAR(Emerald::Length(arena_.GetPlayer().m_Body.Velocity), 0.0f);
+
+    const f32 healthBefore_ = arena_.GetPlayer().m_Health;
+    arena_.DebugSetPlayerFacing({1.0f, 0.0f});
+    arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 lost_ = healthBefore_ - arena_.GetPlayer().m_Health;
+    CHECK(lost_ > 0.0f);
+    CHECK(lost_ < 20.0f * (1.0f - kBlockMitigation));
 }
 
 TEST(BlockReducesIncomingDamageBySeventyPercent)
@@ -538,7 +632,7 @@ TEST(BlockReducesIncomingDamageBySeventyPercent)
     const f32 guardedLost_ = guardedHealth_ - guarded_.GetPlayer().m_Health;
     CHECK_NEAR(guardedLost_, 20.0f * (1.0f - kBlockMitigation));
     CHECK_NEAR(staminaBefore_ - guarded_.GetPlayer().m_Stamina, guarded_.GetPlayerStats().BlockStaminaCost);
-    CHECK_NEAR(guarded_.GetPlayerStats().BlockStaminaCost, 8.0f);
+    CHECK_NEAR(guarded_.GetPlayerStats().BlockStaminaCost, kLightBlockStaminaCost);
     CHECK(guardedLost_ < openLost_);
 }
 
@@ -550,7 +644,7 @@ TEST(BlockBreaksWhenStaminaDepletes)
     block_.Block = true;
     arena_.Step(kFixedStep, block_);
     CHECK(arena_.GetPlayer().m_Combat.Blocking);
-    arena_.DebugSetPlayerStamina(kBlockStaminaCost);
+    arena_.DebugSetPlayerStamina(arena_.GetPlayerStats().BlockStaminaCost);
 
     arena_.DebugHurtPlayer(20.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
     CHECK(arena_.GetPlayer().m_Stamina <= 0.0f);

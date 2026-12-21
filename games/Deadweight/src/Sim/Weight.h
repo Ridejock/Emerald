@@ -31,11 +31,29 @@ inline constexpr f32 kBaseMaxHealth = 100.0f;
 inline constexpr f32 kBaseMaxStamina = 100.0f;
 inline constexpr f32 kBaseMaxPoise = 36.0f;
 
-// Ervin's Phase 0 combat baselines. WeightStats copies these (dodge cost scaled by
-// StaminaCostMul) so Combat reads one computed struct instead of a second constant set.
+// Medium-tier combat baselines. Live WeightStats values are tier profiles anchored here.
 inline constexpr f32 kDodgeStaminaCost = 18.0f;
 inline constexpr f32 kBlockStaminaCost = 8.0f;
 inline constexpr f32 kDodgeIFrames = 0.12f;
+
+inline constexpr f32 kLightDodgeDistance = 125.0f;
+inline constexpr f32 kMediumDodgeDistance = 100.0f;
+inline constexpr f32 kHeavyDodgeDistance = 70.0f;
+inline constexpr f32 kLightDodgeIFrames = 0.14f;
+inline constexpr f32 kMediumDodgeIFrames = 0.12f;
+inline constexpr f32 kHeavyDodgeIFrames = 0.09f;
+inline constexpr f32 kLightDodgeStaminaCost = 14.0f;
+inline constexpr f32 kMediumDodgeStaminaCost = 18.0f;
+inline constexpr f32 kHeavyDodgeStaminaCost = 24.0f;
+inline constexpr f32 kOverloadedDodgeStaminaCost = 16.0f;
+inline constexpr f32 kLightBlockStaminaCost = 10.0f;
+inline constexpr f32 kMediumBlockStaminaCost = 8.0f;
+inline constexpr f32 kHeavyBlockStaminaCost = 6.0f;
+inline constexpr f32 kOverloadedBlockStaminaCost = 8.0f;
+inline constexpr f32 kLightStaminaCostMul = 0.90f;
+inline constexpr f32 kMediumStaminaCostMul = 1.00f;
+inline constexpr f32 kHeavyStaminaCostMul = 1.15f;
+inline constexpr f32 kOverloadedStaminaCostMul = 1.35f;
 
 // Ervin's continuous movement anchors. Live multipliers come from piecewise-linear
 // interpolation of E = W / C. Accel / Decel follow the same encumbrance knots.

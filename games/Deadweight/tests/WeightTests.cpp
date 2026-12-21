@@ -50,7 +50,10 @@ TEST(WeightStatScalingAcrossTiers)
 
     CHECK(light_.DodgeDistance > medium_.DodgeDistance);
     CHECK(medium_.DodgeDistance > heavy_.DodgeDistance);
-    CHECK_NEAR(StatsForEncumbrance(0.50f).DodgeDistance, kBaseDodgeDistance);
+    CHECK_NEAR(light_.DodgeDistance, kLightDodgeDistance);
+    CHECK_NEAR(medium_.DodgeDistance, kMediumDodgeDistance);
+    CHECK_NEAR(heavy_.DodgeDistance, kHeavyDodgeDistance);
+    CHECK_NEAR(StatsForEncumbrance(0.50f).DodgeDistance, kMediumDodgeDistance);
     CHECK_NEAR(StatsForEncumbrance(0.50f).DodgeDuration, kBaseDodgeDuration);
     CHECK(light_.DodgeDuration < medium_.DodgeDuration);
     CHECK(!light_.DodgeIsBrace);

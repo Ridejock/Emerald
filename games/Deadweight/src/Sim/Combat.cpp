@@ -168,12 +168,13 @@ bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& veloci
     combat.AttackConnected = false;
     const Vec2 dir_ = LengthSquared(move) > 0.01f ? Normalize(move) : SafeFacing(facing);
     facing = dir_;
-    combat.IFrames = stats.DodgeIFrames;
     combat.PhaseTime = stats.DodgeDuration;
     if (stats.DodgeIsBrace) {
         combat.Phase = ActionPhase::Brace;
+        combat.IFrames = 0.0f; // brace reduces chip damage; it is not a roll
         velocity = {};
     } else {
+        combat.IFrames = stats.DodgeIFrames;
         combat.Phase = ActionPhase::Dodge;
         const f32 speed_ = stats.DodgeDistance / Max(0.05f, stats.DodgeDuration);
         velocity = dir_ * speed_;

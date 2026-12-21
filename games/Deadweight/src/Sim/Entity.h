@@ -69,7 +69,8 @@ struct Entity {
     bool m_Dormant = false;
     bool m_HasFleeTarget = false;
     Emerald::Vec2 m_FleeTarget{};
-    std::vector<ItemId> m_PlayerOwnedLoot;
+    std::vector<ItemInstance> m_PlayerOwnedLoot;
+    std::vector<ItemInstance> m_DeathLoot;
     EnemyAiState m_AiState = EnemyAiState::Idle;
     Emerald::Vec2 m_HomePosition{};
     Emerald::Vec2 m_LastKnownPlayer{};
@@ -119,6 +120,8 @@ struct StatPreview {
 [[nodiscard]] Entity MakeGoblin(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeRat(Emerald::Vec2 position);
 void EquipCreatureArmor(Entity& entity, ItemId armor);
+void EquipCreatureArmor(Entity& entity, ItemInstance armor);
+void EquipCreatureGear(Entity& entity, ItemInstance weapon, ItemInstance offhand, ItemInstance armor);
 [[nodiscard]] Entity MakeEncounterEnemy(EntityKind kind, Emerald::Vec2 position, ItemId armor);
 
 } // namespace Deadweight

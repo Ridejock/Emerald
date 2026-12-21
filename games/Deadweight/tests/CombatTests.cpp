@@ -687,8 +687,8 @@ TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
 
     Inventory packOwner_;
     packOwner_.WearBackpack(ExpeditionPack());
-    CHECK(packOwner_.AddToBackpack(ItemId::GoldIdol));
-    CHECK(packOwner_.AddToBackpack(ItemId::RelicCoffer)); // 30W, goblin capacity 30, eligible
+    CHECK(packOwner_.AddToBackpack(ItemId::CoinSack));
+    CHECK(packOwner_.AddToBackpack(ItemId::RelicCoffer)); // 35W exceeds goblin capacity 30
     const DroppedBackpack dropped_ = packOwner_.DropBackpack();
     arena_.SpawnGroundPack(dropped_, goblin_->m_Body.Position);
     arena_.DebugSetPlayerPosition({80.0f, 80.0f});
@@ -701,7 +701,7 @@ TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
     goblin_ = arena_.DebugEnemy(2);
     CHECK(goblin_ != nullptr);
     CHECK(!goblin_->m_Inventory.GetOtherCarried().empty());
-    CHECK(goblin_->m_Inventory.GetOtherCarried().front() == ItemId::RelicCoffer);
+    CHECK(goblin_->m_Inventory.GetOtherCarried().front() == ItemId::CoinSack);
     CHECK(goblin_->m_Weight.OtherCarriedWeight > 0.0f);
     CHECK(goblin_->Stats().MoveSpeedMul < speedBefore_);
     CHECK_NEAR(goblin_->m_Weight.TotalWeight(), goblin_->m_Weight.EquippedWeight +
@@ -713,7 +713,7 @@ TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
         if (!pack_.Alive)
             continue;
         for (ItemId item_ : pack_.Pack.Contents) {
-            if (item_ == ItemId::RelicCoffer)
+            if (item_ == ItemId::CoinSack)
                 packStillHasRelic_ = true;
         }
     }
@@ -728,7 +728,7 @@ TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
     arena_.DebugKillEnemy(2);
     bool droppedRelic_ = false;
     for (const GroundItem& item_ : arena_.GetGroundItems()) {
-        if (item_.Alive && item_.Id == ItemId::RelicCoffer)
+        if (item_.Alive && item_.Id == ItemId::CoinSack)
             droppedRelic_ = true;
     }
     CHECK(droppedRelic_);

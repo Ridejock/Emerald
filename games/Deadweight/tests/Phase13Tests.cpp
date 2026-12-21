@@ -230,7 +230,7 @@ TEST(DWP1003_DroppedBackpackPersistsAcrossMultiRoomTraversal)
     CHECK(!arena_.GetInventory().HasBackpack());
     CHECK(!arena_.GetGroundPacks().empty());
     const Emerald::Vec2 packPos_ = arena_.GetGroundPacks().front().Position;
-    const std::vector<ItemId> contents_ = arena_.GetGroundPacks().front().Pack.Contents;
+    const std::vector<ItemInstance> contents_ = arena_.GetGroundPacks().front().Pack.Contents;
     CHECK(!contents_.empty());
 
     const DungeonFloor& floor_ = arena_.GetDungeon();

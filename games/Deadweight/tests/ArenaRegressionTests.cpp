@@ -437,14 +437,14 @@ TEST(ArenaIronboundBlocksRatButNotGoblin)
 
     Inventory owner_;
     owner_.WearBackpack(IronboundPack());
-    CHECK(owner_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(owner_.AddToBackpack(ItemId::CoinSack));
     const DroppedBackpack iron_ = owner_.DropBackpack();
     const Emerald::Vec2 packPos_{300.0f, 240.0f};
     arena_.SpawnGroundPack(iron_, packPos_);
 
     const usize ratIndex_ = arena_.DebugSpawnRat(packPos_);
     StepIdle(arena_, 30);
-    CHECK(PackHasItem(arena_, ItemId::GoldIdol));
+    CHECK(PackHasItem(arena_, ItemId::CoinSack));
     const Entity& rat_ = arena_.GetEnemies()[ratIndex_];
     CHECK(rat_.m_Inventory.GetOtherCarried().empty());
 
@@ -459,5 +459,5 @@ TEST(ArenaIronboundBlocksRatButNotGoblin)
         }
     }
     CHECK(goblinStole_);
-    CHECK(!PackHasItem(arena_, ItemId::GoldIdol));
+    CHECK(!PackHasItem(arena_, ItemId::CoinSack));
 }

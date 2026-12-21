@@ -409,7 +409,7 @@ TEST(BackpackVariantsEnchantmentAndIronboundTheft)
     ParkEnemies(arena_);
     Inventory owner_;
     owner_.WearBackpack(IronboundPack());
-    CHECK(owner_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(owner_.AddToBackpack(ItemId::CoinSack));
     arena_.SpawnGroundPack(owner_.DropBackpack(), {300.0f, 240.0f});
     const usize rat_ = arena_.DebugSpawnRat({300.0f, 240.0f});
     StepIdle(arena_, 30);

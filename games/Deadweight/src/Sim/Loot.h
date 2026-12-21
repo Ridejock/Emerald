@@ -15,7 +15,8 @@ inline constexpr f32 kPlayerLootRange = 36.0f;
 inline constexpr f32 kCreatureLootRange = 18.0f;
 
 struct GroundItem {
-    ItemId Id = ItemId::None;
+    ItemId Id = ItemId::None; // mirrors Item.Id so older ItemId checks stay valid
+    ItemInstance Item{};
     Emerald::Vec2 Position{};
     bool Alive = true;
     bool PlayerOwned = false;
@@ -43,9 +44,13 @@ class LootWorld {
 public:
     void Clear();
     void Spawn(ItemId item, Emerald::Vec2 position, bool playerOwned = false);
+    void Spawn(ItemInstance item, Emerald::Vec2 position, bool playerOwned = false);
     void SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position, bool playerOwned = false);
+    void SpawnMany(const std::vector<ItemInstance>& items, Emerald::Vec2 position,
+                   bool playerOwned = false);
     void SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position, bool playerOwned = false);
 
+    [[nodiscard]] std::vector<GroundItem>& GetItems() { return m_Items; }
     [[nodiscard]] const std::vector<GroundItem>& GetItems() const { return m_Items; }
     [[nodiscard]] const std::vector<GroundPack>& GetPacks() const { return m_Packs; }
     [[nodiscard]] GroundItem* FindNearest(Emerald::Vec2 position, f32 range, f32 minGreedValue);
@@ -61,10 +66,14 @@ public:
     bool TryPickupOne(Inventory& inventory, GroundItem& item);
     bool TryPickupPack(Inventory& inventory, GroundPack& pack);
     // Steals one eligible item from an abandoned pack. Prefers highest greed / equipment.
-    ItemId StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity, ThiefKind thief);
+    ItemInstance StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity,
+                                   ThiefKind thief);
     bool TryTakePack(Inventory& inventory, GroundPack& pack, ThiefKind thief);
     void ClampPositions(Emerald::Vec2 (*clampPoint)(Emerald::Vec2, f32, void*), void* context,
                         f32 radius);
+    // Overflow from a smaller replacement pack is left on the ground beside the swapped pack.
+    void SpillItems(const std::vector<ItemInstance>& items, Emerald::Vec2 position,
+                    bool playerOwned = false);
 
 private:
     std::vector<GroundItem> m_Items;

@@ -11,6 +11,7 @@
 #include "Sim/Dungeon.h"
 #include "Sim/Encounters.h"
 #include "Sim/Entity.h"
+#include "Sim/Weight.h"
 
 namespace Deadweight {
 
@@ -132,12 +133,18 @@ public:
     [[nodiscard]] bool CanEditEquipment() const;
     void SetInventoryOpen(bool open);
     bool TryInventoryEquip(ItemId item);
+    bool TryInventoryEquip(ItemInstance item);
     bool TryInventoryUnequip(EquipSlot slot);
     bool TryInventoryTransfer(ItemId item);
+    bool TryInventoryTransfer(ItemInstance item);
     bool TryInventoryDrop(ItemId item);
+    bool TryInventoryDrop(ItemInstance item);
     [[nodiscard]] StatPreview PreviewCurrentStats() const;
     [[nodiscard]] StatPreview PreviewEquip(ItemId item) const;
+    [[nodiscard]] StatPreview PreviewEquip(ItemInstance item) const;
     [[nodiscard]] StatPreview PreviewUnequip(EquipSlot slot) const;
+    [[nodiscard]] StatPreview PreviewPickup(ItemInstance item) const;
+    [[nodiscard]] f32 DiscardWeightToAvoidOverloaded(f32 afterWeight, f32 capacity) const;
     [[nodiscard]] bool CanAccessWornBackpackContents() const;
 
     void DebugSetPlayerPosition(Emerald::Vec2 position);
@@ -146,7 +153,10 @@ public:
     void DebugHurtPlayer(f32 damage, Emerald::Vec2 from);
     bool DebugForcePlayerHit(usize enemyIndex);
     void DebugGivePlayerItem(ItemId item);
+    void DebugGivePlayerItem(ItemInstance item);
     void DebugEquipPlayerItem(ItemId item);
+    void DebugEquipPlayerItem(ItemInstance item);
+    void SpawnGroundItem(ItemInstance item, Emerald::Vec2 position);
     void DebugSetPlayerStamina(f32 stamina);
     [[nodiscard]] bool IsPlayerSwapping() const
     {
@@ -191,7 +201,7 @@ private:
     [[nodiscard]] bool EnemyIsCarryingLoot(const Entity& enemy) const;
     [[nodiscard]] Emerald::Vec2 SteerEnemy(const Entity& enemy, Emerald::Vec2 target) const;
     [[nodiscard]] Emerald::Vec2 ChooseFleeTarget(const Entity& enemy) const;
-    void RememberStolenItem(Entity& enemy, ItemId item, bool playerOwned);
+    void RememberStolenItem(Entity& enemy, ItemInstance item, bool playerOwned);
     void KeepEnemyOutOfSanctuary(Entity& enemy);
     [[nodiscard]] Emerald::Vec2 SanctuaryHoldPosition() const;
     [[nodiscard]] bool AttackCrossesSanctuary(const Entity& attacker, const Entity& defender) const;

@@ -44,6 +44,7 @@ void Arena::EnterSandbox()
     m_PlayMode = PlayMode::Sandbox;
     m_Dungeon = {};
     m_PopulateEncounters = false;
+    ClearBossState();
     m_Chests.clear();
     m_Population = {};
     m_RoomStates.clear();
@@ -169,6 +170,8 @@ void Arena::SetupDungeon()
     m_InventoryTimeBank = 0.0f;
     m_Player.RefreshWeight();
     ResetFloorProgress();
+    ClearBossState();
+    CacheBossEntrance();
     PopulateDungeonFloor();
 }
 
@@ -406,6 +409,11 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
 
     m_CombatNoiseActive = false;
     HandleInventoryCommands(command);
+    const Vec2 playerBefore_ = m_Player.m_Body.Position;
+    std::vector<Vec2> enemyBefore_;
+    enemyBefore_.reserve(m_Enemies.size());
+    for (const Entity& enemy_ : m_Enemies)
+        enemyBefore_.push_back(enemy_.m_Body.Position);
     UpdatePlayer(dt, command);
     UpdateEnemies(dt);
     SeparateEntities();
@@ -414,6 +422,7 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
         FinishMove(enemy_);
         KeepEnemyOutOfSanctuary(enemy_);
     }
+    UpdateBossChamber(playerBefore_, enemyBefore_);
     ConstrainLoot();
     RefreshAllWeights();
     UpdateFloorProgress();
@@ -758,8 +767,12 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
 
 void Arena::UpdateEnemies(f32 dt)
 {
-    for (Entity& enemy_ : m_Enemies)
-        UpdateEnemy(dt, enemy_);
+    for (Entity& enemy_ : m_Enemies) {
+        if (enemy_.m_Kind == EntityKind::Warden)
+            UpdateWarden(dt, enemy_);
+        else
+            UpdateEnemy(dt, enemy_);
+    }
 }
 
 void Arena::UpdateEnemy(f32 dt, Entity& enemy)
@@ -904,6 +917,9 @@ void Arena::ResolveAttack(Entity& attacker, Entity& defender)
         return;
     if (AttackCrossesSanctuary(attacker, defender))
         return;
+    if (AttackCrossesBossGate(attacker.m_Body.Position, attacker.m_Body.Radius, defender.m_Body.Position,
+                              defender.m_Body.Radius))
+        return;
     ApplyAttackHit(attacker, defender, attack_);
     RememberHitTarget(attacker.m_Combat, defender.m_Id);
     attacker.m_Combat.AttackConnected = true;
@@ -958,8 +974,14 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
              outcome_.Blocked ? Vec4{0.55f, 0.80f, 1.0f, 1.0f} : Vec4{1.0f, 0.85f, 0.35f, 1.0f});
 
     if (outcome_.Killed) {
-        PushEvent(SimEventKind::Death, defender.m_Body.Position);
-        DropEntityLoot(defender);
+        if (defender.m_Kind == EntityKind::Warden) {
+            ResolveWardenDefeat(defender);
+        } else {
+            PushEvent(SimEventKind::Death, defender.m_Body.Position);
+            DropEntityLoot(defender);
+        }
+    } else if (defender.m_Kind == EntityKind::Warden) {
+        QueueWardenSheds(defender);
     }
 }
 
@@ -1184,6 +1206,11 @@ void Arena::DebugKillEnemy(usize index)
     Entity* enemy_ = DebugEnemy(index);
     if (enemy_ == nullptr || !enemy_->m_Alive)
         return;
+    if (enemy_->m_Kind == EntityKind::Warden) {
+        enemy_->m_Health = 0.0f;
+        ResolveWardenDefeat(*enemy_);
+        return;
+    }
     enemy_->m_Alive = false;
     enemy_->m_Health = 0.0f;
     enemy_->m_Combat.Phase = ActionPhase::Dead;
@@ -1780,6 +1807,498 @@ void Arena::KeepEnemyOutOfSanctuary(Entity& enemy)
         enemy.m_Body.Position = m_Dungeon.GetRooms()[static_cast<usize>(enemy.m_HomeRoom)].Spawn;
         m_Dungeon.ResolveBody(enemy.m_Body);
     }
+}
+
+void Arena::ClearBossState()
+{
+    m_BossEngaged = false;
+    m_BossSealed = false;
+    m_BossResolved = false;
+    m_WardenRecovering = false;
+    m_WardenShedding = false;
+    m_WardenShedTime = 0.0f;
+    m_WardenStageCommitted = 0;
+    m_WardenIntended = WardenMove::None;
+    m_WardenShedQueue.clear();
+    m_WardenAppliedSheds.clear();
+    m_ShedPlates.clear();
+    m_BossDoorAabbs.clear();
+    m_BossGates.clear();
+    m_BossLog.clear();
+}
+
+void Arena::CacheBossEntrance()
+{
+    m_BossDoorAabbs.clear();
+    if (m_PlayMode != PlayMode::Dungeon)
+        return;
+    const i32 boss_ = m_Dungeon.GetBossRoom();
+    if (boss_ < 0)
+        return;
+    const f32 tile_ = m_Dungeon.GetTileSize();
+    constexpr i32 kDirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (i32 y_ = 0; y_ < m_Dungeon.GetHeight(); ++y_) {
+        for (i32 x_ = 0; x_ < m_Dungeon.GetWidth(); ++x_) {
+            if (m_Dungeon.TileAt(x_, y_) != TileKind::Doorway)
+                continue;
+            bool entrance_ = m_Dungeon.RoomIdAt(x_, y_) == boss_;
+            if (!entrance_) {
+                for (const auto& dir_ : kDirs) {
+                    const i32 nx_ = x_ + dir_[0];
+                    const i32 ny_ = y_ + dir_[1];
+                    if (!m_Dungeon.InBounds(nx_, ny_))
+                        continue;
+                    if (m_Dungeon.RoomIdAt(nx_, ny_) == boss_)
+                        entrance_ = true;
+                }
+            }
+            if (!entrance_)
+                continue;
+            Emerald::Aabb box_{};
+            box_.Min = {static_cast<f32>(x_) * tile_, static_cast<f32>(y_) * tile_};
+            box_.Max = {static_cast<f32>(x_ + 1) * tile_, static_cast<f32>(y_ + 1) * tile_};
+            m_BossDoorAabbs.push_back(box_);
+        }
+    }
+}
+
+void Arena::PushBossEvent(BossEventKind kind, Vec2 position, ItemId item, Craftsmanship quality,
+                          ArmorTier armor, f32 amount)
+{
+    BossEvent event_{};
+    event_.Kind = kind;
+    event_.Position = position;
+    event_.Item = item;
+    event_.Quality = quality;
+    event_.Armor = armor;
+    event_.Amount = amount;
+    m_BossLog.push_back(event_);
+}
+
+const Entity* Arena::FindWarden() const
+{
+    for (const Entity& enemy_ : m_Enemies) {
+        if (enemy_.m_Kind == EntityKind::Warden)
+            return &enemy_;
+    }
+    return nullptr;
+}
+
+Entity* Arena::FindWarden()
+{
+    return const_cast<Entity*>(static_cast<const Arena*>(this)->FindWarden());
+}
+
+const Entity* Arena::GetWarden() const
+{
+    return FindWarden();
+}
+
+Entity* Arena::DebugWarden()
+{
+    return FindWarden();
+}
+
+bool Arena::IsFullyInsideBoss(Vec2 position, f32 radius) const
+{
+    if (m_PlayMode != PlayMode::Dungeon)
+        return false;
+    if (m_Dungeon.FindRoomAt(position) != m_Dungeon.GetBossRoom())
+        return false;
+    return CircleClearsDoor(position, radius, m_BossDoorAabbs);
+}
+
+bool Arena::AttackCrossesBossGate(Vec2 attacker, f32 attackerRadius, Vec2 defender,
+                                  f32 defenderRadius) const
+{
+    if (!m_BossSealed)
+        return false;
+    return IsFullyInsideBoss(attacker, attackerRadius) != IsFullyInsideBoss(defender, defenderRadius);
+}
+
+bool Arena::IsBossEntranceTile(i32 x, i32 y) const
+{
+    if (m_PlayMode != PlayMode::Dungeon || !m_Dungeon.InBounds(x, y))
+        return false;
+    const Vec2 center_ = m_Dungeon.TileCenter(x, y);
+    for (const Emerald::Aabb& door_ : m_BossDoorAabbs) {
+        if (Distance(center_, door_.GetCenter()) < 1.0f)
+            return true;
+    }
+    return false;
+}
+
+bool Arena::ShouldWarnBossSeal() const
+{
+    if (m_PlayMode != PlayMode::Dungeon || !m_PopulateEncounters || m_BossEngaged || m_BossResolved)
+        return false;
+    const i32 boss_ = m_Dungeon.GetBossRoom();
+    const i32 room_ = FindRoomAt(m_Player.m_Body.Position);
+    if (room_ >= 0 && room_ != boss_ && m_Dungeon.AreRoomsAdjacent(room_, boss_))
+        return true;
+    const f32 near_ = m_Dungeon.GetTileSize() * 3.0f;
+    for (const Emerald::Aabb& door_ : m_BossDoorAabbs) {
+        if (Distance(m_Player.m_Body.Position, door_.GetCenter()) <= near_)
+            return true;
+    }
+    return false;
+}
+
+BossHudState Arena::GetBossHud() const
+{
+    BossHudState hud_{};
+    hud_.WarnSeal = ShouldWarnBossSeal();
+    hud_.Sealed = m_BossSealed;
+    hud_.Shedding = m_WardenShedding;
+    hud_.Recovering = m_WardenRecovering;
+    const Entity* warden_ = FindWarden();
+    if (warden_ == nullptr || !m_BossEngaged || !warden_->m_Alive)
+        return hud_;
+    hud_.Visible = true;
+    hud_.Health = warden_->m_Health;
+    hud_.MaxHealth = warden_->m_MaxHealth;
+    hud_.Stamina = warden_->m_Stamina;
+    hud_.MaxStamina = warden_->m_MaxStamina;
+    hud_.Armor = warden_->m_Inventory.GetArmorTier();
+    return hud_;
+}
+
+WardenTelegraph Arena::GetWardenTelegraph() const
+{
+    const Entity* warden_ = FindWarden();
+    if (warden_ == nullptr)
+        return {};
+    return MakeWardenTelegraph(*warden_);
+}
+
+void Arena::EngageBoss()
+{
+    if (m_BossEngaged || m_BossResolved || m_PlayMode != PlayMode::Dungeon)
+        return;
+    m_BossEngaged = true;
+    m_BossSealed = true;
+    m_BossGates = m_BossDoorAabbs;
+
+    Entity warden_ = MakeWarden(m_Dungeon.GetBossSpawn());
+    if (Distance(warden_.m_Body.Position, m_Player.m_Body.Position) <
+        warden_.m_Body.Radius + m_Player.m_Body.Radius + 4.0f) {
+        const Vec2 away_ = SafeFacing(warden_.m_Body.Position - m_Player.m_Body.Position);
+        warden_.m_Body.Position += away_ * 40.0f;
+        m_Dungeon.ResolveBody(warden_.m_Body);
+    }
+    warden_.m_Body.Facing = SafeFacing(m_Player.m_Body.Position - warden_.m_Body.Position);
+    u32 nextId_ = 1;
+    for (const Entity& enemy_ : m_Enemies)
+        nextId_ = Max(nextId_, enemy_.m_Id + 1);
+    warden_.m_Id = nextId_;
+    warden_.m_HomeRoom = m_Dungeon.GetBossRoom();
+    warden_.m_HomePosition = warden_.m_Body.Position;
+    warden_.m_Dormant = false;
+    warden_.m_AiState = EnemyAiState::Attack;
+    m_Enemies.push_back(std::move(warden_));
+    PushBossEvent(BossEventKind::Seal, m_Player.m_Body.Position);
+    PushText(m_Player.m_Body.Position + Vec2(0.0f, -28.0f), "THE GATE SEALS",
+             {0.85f, 0.78f, 0.55f, 1.0f});
+}
+
+void Arena::DebugEngageBoss()
+{
+    if (m_PlayMode != PlayMode::Dungeon || !m_PopulateEncounters || m_BossResolved)
+        return;
+    if (m_BossDoorAabbs.empty())
+        CacheBossEntrance();
+    if (!m_BossEngaged)
+        EngageBoss();
+}
+
+void Arena::QueueWardenSheds(Entity& warden)
+{
+    if (!warden.m_Alive || m_BossResolved || warden.m_Health <= 0.0f)
+        return;
+    const int target_ = WardenStageIndexForHealth(warden.m_Health, warden.m_MaxHealth);
+    while (m_WardenStageCommitted < target_) {
+        ++m_WardenStageCommitted;
+        m_WardenShedQueue.push_back(m_WardenStageCommitted);
+    }
+}
+
+void Arena::ApplyWardenShed(Entity& warden)
+{
+    if (m_WardenShedQueue.empty() || !warden.m_Alive)
+        return;
+    const int stage_ = m_WardenShedQueue.front();
+    m_WardenShedQueue.erase(m_WardenShedQueue.begin());
+    const ArmorTier shedFrom_ = warden.m_Inventory.GetArmorTier();
+    const f32 health_ = warden.m_Health;
+    const f32 stamina_ = warden.m_Stamina;
+    const f32 delay_ = warden.m_Combat.StaminaRegenDelay;
+    const bool exhausted_ = warden.m_Combat.Exhausted;
+    const f32 poise_ = warden.m_Poise;
+    warden.m_Inventory.OverwriteEquipped(EquipSlot::Armor,
+                                         ItemInstance{WardenArmorForStage(stage_)});
+    warden.RefreshWeight();
+    warden.m_Health = health_;
+    warden.m_Stamina = stamina_;
+    warden.m_Combat.StaminaRegenDelay = delay_;
+    warden.m_Combat.Exhausted = exhausted_;
+    warden.m_Poise = poise_;
+    if (warden.m_Poise > warden.m_MaxPoise)
+        warden.m_Poise = warden.m_MaxPoise;
+
+    ShedPlate plate_{};
+    plate_.Armor = shedFrom_;
+    const Vec2 side_{-warden.m_Body.Facing.y, warden.m_Body.Facing.x};
+    plate_.Position =
+        warden.m_Body.Position + side_ * (18.0f + static_cast<f32>(m_ShedPlates.size()) * 14.0f);
+    m_ShedPlates.push_back(plate_);
+    const ArmorTier now_ = WardenArmorTierForStage(stage_);
+    m_WardenAppliedSheds.push_back(now_);
+    PushBossEvent(BossEventKind::Shed, plate_.Position, ItemId::None, Craftsmanship::Standard, now_);
+    PushText(warden.m_Body.Position + Vec2(0.0f, -24.0f), "ARMOR SHED", {0.75f, 0.78f, 0.85f, 1.0f});
+}
+
+void Arena::SpawnWardenRewards(const Entity& warden)
+{
+    std::vector<Vec2> spots_;
+    const i32 boss_ = m_Dungeon.GetBossRoom();
+    for (i32 y_ = 0; y_ < m_Dungeon.GetHeight(); ++y_) {
+        for (i32 x_ = 0; x_ < m_Dungeon.GetWidth(); ++x_) {
+            if (m_Dungeon.RoomIdAt(x_, y_) != boss_ || m_Dungeon.TileAt(x_, y_) != TileKind::Floor)
+                continue;
+            const Vec2 center_ = m_Dungeon.TileCenter(x_, y_);
+            if (!m_Dungeon.CircleFits(center_, 10.0f))
+                continue;
+            if (!CircleClearsDoor(center_, 10.0f, m_BossDoorAabbs))
+                continue;
+            if (Distance(center_, m_Player.m_Body.Position) < 28.0f)
+                continue;
+            if (Distance(center_, warden.m_Body.Position) < 28.0f)
+                continue;
+            spots_.push_back(center_);
+        }
+    }
+
+    Vec2 hammerAt_ = warden.m_Body.Position + Vec2{28.0f, 0.0f};
+    Vec2 relicAt_ = warden.m_Body.Position + Vec2{-28.0f, 0.0f};
+    if (!spots_.empty())
+        hammerAt_ = spots_.front();
+    if (spots_.size() >= 2) {
+        relicAt_ = spots_[1];
+        for (usize i_ = 1; i_ < spots_.size(); ++i_) {
+            if (Distance(spots_[i_], hammerAt_) >= 36.0f) {
+                relicAt_ = spots_[i_];
+                break;
+            }
+        }
+    }
+    hammerAt_ = m_Dungeon.ClampPoint(hammerAt_, 8.0f);
+    relicAt_ = m_Dungeon.ClampPoint(relicAt_, 8.0f);
+
+    const ItemInstance hammer_{ItemId::Warhammer, Craftsmanship::Masterwork};
+    const ItemInstance relic_{ItemId::WardenReliquary};
+    m_Loot.Spawn(hammer_, hammerAt_, false);
+    m_Loot.Spawn(relic_, relicAt_, false);
+    PushBossEvent(BossEventKind::Reward, hammerAt_, hammer_.Id, hammer_.Quality);
+    PushBossEvent(BossEventKind::Reward, relicAt_, relic_.Id, relic_.Quality, ArmorTier::None,
+                  InstanceSaleValue(relic_));
+}
+
+void Arena::ResolveWardenDefeat(Entity& warden)
+{
+    warden.m_Alive = false;
+    warden.m_Health = 0.0f;
+    warden.m_Combat.Phase = ActionPhase::Dead;
+    warden.m_Combat.PhaseTime = 0.0f;
+    warden.m_Combat.HitTargets.clear();
+    warden.m_Body.Velocity = {};
+    m_WardenShedQueue.clear();
+    m_WardenShedding = false;
+    m_WardenShedTime = 0.0f;
+    m_WardenRecovering = false;
+    warden.m_AiState = EnemyAiState::Idle;
+    if (m_BossResolved)
+        return;
+    m_BossResolved = true;
+    m_BossSealed = false;
+    m_BossGates.clear();
+    PushEvent(SimEventKind::Death, warden.m_Body.Position);
+    PushBossEvent(BossEventKind::Defeat, warden.m_Body.Position);
+    PushBossEvent(BossEventKind::Unseal, warden.m_Body.Position);
+    SpawnWardenRewards(warden);
+}
+
+void Arena::DebugResolveWardenDamage(f32 amount)
+{
+    Entity* warden_ = FindWarden();
+    if (warden_ == nullptr || !warden_->m_Alive)
+        return;
+    warden_->m_Health = Max(0.0f, warden_->m_Health - Max(0.0f, amount));
+    if (warden_->m_Health <= 0.0f)
+        ResolveWardenDefeat(*warden_);
+    else
+        QueueWardenSheds(*warden_);
+}
+
+void Arena::DebugSetWardenStamina(f32 stamina)
+{
+    Entity* warden_ = FindWarden();
+    if (warden_ == nullptr)
+        return;
+    warden_->m_Stamina = Emerald::Clamp(stamina, 0.0f, warden_->m_MaxStamina);
+    RefreshExhaustion(warden_->m_Combat, warden_->m_Stamina);
+}
+
+void Arena::ResolveGateContainment(Entity& entity, Vec2 before)
+{
+    if (!m_BossSealed || !entity.m_Alive)
+        return;
+    const f32 radius_ = entity.m_Body.Radius;
+    auto pushOut_ = [&](Vec2& position) {
+        for (i32 iter_ = 0; iter_ < 4; ++iter_) {
+            bool hitAny_ = false;
+            for (const Emerald::Aabb& gate_ : m_BossGates) {
+                const auto hit_ = Emerald::Collide(Emerald::Circle{position, radius_}, gate_);
+                if (!hit_)
+                    continue;
+                position -= hit_->Normal * hit_->Depth;
+                hitAny_ = true;
+            }
+            if (!hitAny_)
+                break;
+        }
+    };
+    pushOut_(entity.m_Body.Position);
+    const bool wasInside_ = IsFullyInsideBoss(before, radius_);
+    const bool nowInside_ = IsFullyInsideBoss(entity.m_Body.Position, radius_);
+    if (wasInside_ != nowInside_) {
+        entity.m_Body.Position = before;
+        entity.m_Body.Velocity = {};
+        pushOut_(entity.m_Body.Position);
+        return;
+    }
+    for (const Emerald::Aabb& gate_ : m_BossGates) {
+        const auto hit_ = Emerald::Collide(Emerald::Circle{entity.m_Body.Position, radius_}, gate_);
+        if (!hit_)
+            continue;
+        const f32 into_ = Emerald::Dot(entity.m_Body.Velocity, hit_->Normal);
+        if (into_ > 0.0f)
+            entity.m_Body.Velocity -= hit_->Normal * into_;
+    }
+}
+
+void Arena::UpdateBossChamber(Vec2 playerBefore, const std::vector<Vec2>& enemyBefore)
+{
+    if (m_PlayMode != PlayMode::Dungeon || !m_PopulateEncounters)
+        return;
+    const bool wasInside_ = IsFullyInsideBoss(playerBefore, m_Player.m_Body.Radius);
+    const bool nowInside_ = IsFullyInsideBoss(m_Player.m_Body.Position, m_Player.m_Body.Radius);
+    bool justEngaged_ = false;
+    if (!m_BossEngaged && !m_BossResolved && m_Player.m_Alive && !wasInside_ && nowInside_) {
+        EngageBoss();
+        justEngaged_ = true;
+    }
+    if (!m_BossSealed)
+        return;
+    if (!justEngaged_)
+        ResolveGateContainment(m_Player, playerBefore);
+    const usize tracked_ = enemyBefore.size() < m_Enemies.size() ? enemyBefore.size() : m_Enemies.size();
+    for (usize i_ = 0; i_ < tracked_; ++i_)
+        ResolveGateContainment(m_Enemies[i_], enemyBefore[i_]);
+}
+
+void Arena::UpdateWarden(f32 dt, Entity& warden)
+{
+    TickCombatTimers(warden.m_Combat, dt, warden.m_Poise, warden.m_MaxPoise, 6.0f);
+    if (!warden.m_Alive || m_BossResolved) {
+        if (!warden.m_Alive && !m_BossResolved)
+            ResolveWardenDefeat(warden);
+        return;
+    }
+
+    warden.RefreshWeight();
+    const WeightStats stats_ = warden.Stats();
+    RegenStamina(warden.m_Combat, warden.m_Stamina, warden.m_MaxStamina, dt, stats_, false,
+                 warden.m_Combat.Phase);
+    QueueWardenSheds(warden);
+    if (warden.m_Health <= 0.0f) {
+        ResolveWardenDefeat(warden);
+        return;
+    }
+
+    bool shedFinishedThisStep_ = false;
+    if (m_WardenShedding) {
+        m_WardenShedTime -= dt;
+        if (m_WardenShedTime <= 0.0f) {
+            ApplyWardenShed(warden);
+            shedFinishedThisStep_ = true;
+            if (!m_WardenShedQueue.empty() && warden.m_Alive) {
+                m_WardenShedding = true;
+                m_WardenShedTime = kWardenShedSeconds;
+            } else {
+                m_WardenShedding = false;
+                m_WardenShedTime = 0.0f;
+            }
+        }
+    }
+
+    const Vec2 toPlayer_ = m_Player.m_Body.Position - warden.m_Body.Position;
+    const f32 dist_ = Length(toPlayer_);
+    if (warden.m_Combat.Phase == ActionPhase::Idle && dist_ > 0.001f)
+        warden.m_Body.Facing = Normalize(toPlayer_);
+    m_WardenIntended = m_Player.m_Alive
+                           ? ChooseWardenMove(warden.m_Body.Position, m_Player.m_Body.Position)
+                           : WardenMove::None;
+
+    AdvanceCombat(warden.m_Combat, dt);
+    if (warden.m_Alive && warden.m_Combat.Phase == ActionPhase::Active)
+        ResolveAttack(warden, m_Player);
+
+    const ActionPhase phase_ = warden.m_Combat.Phase;
+    const bool attackBusy_ = phase_ == ActionPhase::Startup || phase_ == ActionPhase::Active ||
+                             phase_ == ActionPhase::Recovery;
+    if (!m_WardenShedding && !m_WardenShedQueue.empty() && !attackBusy_ &&
+        (phase_ == ActionPhase::Idle || phase_ == ActionPhase::Brace)) {
+        m_WardenShedding = true;
+        m_WardenShedTime = kWardenShedSeconds;
+    }
+
+    const bool shedBlocksAttack_ =
+        m_WardenShedding || !m_WardenShedQueue.empty() || shedFinishedThisStep_;
+    const bool canCommit_ = phase_ == ActionPhase::Idle && m_Player.m_Alive && !shedBlocksAttack_;
+    if (m_WardenRecovering && canCommit_ && WardenReadyToResume(warden, m_WardenIntended))
+        m_WardenRecovering = false;
+
+    if (canCommit_ && !m_WardenRecovering && m_WardenIntended != WardenMove::None) {
+        if (!WardenCanAfford(warden, m_WardenIntended)) {
+            m_WardenRecovering = true;
+        } else if (TryStartAttack(warden.m_Combat, warden.m_Stamina, WardenMoveAttack(m_WardenIntended),
+                                  warden.Stats(), warden.m_AttackTimingMultiplier)) {
+            PushEvent(SimEventKind::Swing, warden.m_Body.Position);
+            BroadcastCombatNoise(warden.m_Body.Position);
+            warden.m_AiState = EnemyAiState::Attack;
+        } else {
+            m_WardenRecovering = true;
+        }
+    }
+
+    Vec2 wish_{};
+    const ActionPhase moving_ = warden.m_Combat.Phase;
+    if (moving_ == ActionPhase::Startup || moving_ == ActionPhase::Active ||
+        moving_ == ActionPhase::Recovery) {
+        f32 mul_ = warden.m_Combat.CurrentAttack.MoveMul;
+        if (warden.m_Combat.CurrentAttack.Id == AttackId::WardenLunge &&
+            moving_ == ActionPhase::Startup)
+            mul_ = kWardenLungeMoveMul;
+        wish_ = warden.m_Body.Facing * mul_;
+        warden.m_AiState = EnemyAiState::Attack;
+    } else if (m_WardenRecovering || m_WardenShedding || !m_WardenShedQueue.empty()) {
+        warden.m_AiState = m_WardenRecovering ? EnemyAiState::Idle : EnemyAiState::Attack;
+    } else if (moving_ == ActionPhase::Idle && m_Player.m_Alive && m_WardenIntended == WardenMove::None &&
+               dist_ > 0.001f) {
+        wish_ = Normalize(toPlayer_);
+        warden.m_AiState = EnemyAiState::Pursue;
+    }
+    MoveEntity(warden, dt, ClampWish(wish_));
 }
 
 } // namespace Deadweight

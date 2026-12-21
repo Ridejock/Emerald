@@ -226,6 +226,7 @@ const char* ItemSprite(ItemId item)
     case ItemId::TombRing:
     case ItemId::GildedSignet:
     case ItemId::GoldenGoblet:
+    case ItemId::WardenReliquary:
         return "items/item_gold_pile.png";
     case ItemId::CursedIdol:
     case ItemId::BloodCharm:
@@ -696,6 +697,8 @@ void DeadweightApp::DrawDungeon(Emerald::Renderer2D& renderer)
             }
             if (kind_ == Deadweight::TileKind::Doorway)
                 tint_ = {0.85f, 0.72f, 0.38f, 0.28f};
+            if (m_Arena.IsBossEntranceTile(x_, y_) && !m_Arena.IsBossSealed())
+                tint_ = {0.72f, 0.18f, 0.16f, 0.55f};
             if (tint_.w > 0.0f)
                 renderer.FillRect(at_, {tile_, tile_}, tint_);
         }
@@ -704,6 +707,17 @@ void DeadweightApp::DrawDungeon(Emerald::Renderer2D& renderer)
     const Vec2 marker_ = m_Arena.GetDungeon().GetStartSpawn();
     renderer.DrawCircle(marker_, 14.0f, {0.45f, 0.70f, 0.50f, 0.45f}, 16);
     DrawDebugText(renderer, marker_ + Vec2(-12.0f, -28.0f), "SAFE", {0.70f, 0.95f, 0.75f, 1.0f}, 1);
+
+    if (m_Arena.IsBossSealed()) {
+        for (const Emerald::Aabb& gate_ : m_Arena.GetBossGates()) {
+            renderer.FillRect(gate_.Min, gate_.Max - gate_.Min, {0.35f, 0.38f, 0.46f, 0.92f});
+            renderer.DrawLine(gate_.Min, {gate_.Max.x, gate_.Min.y}, {0.75f, 0.78f, 0.86f, 1.0f});
+            renderer.DrawLine({gate_.Min.x, gate_.Max.y}, gate_.Max, {0.75f, 0.78f, 0.86f, 1.0f});
+        }
+    }
+    for (const Deadweight::ShedPlate& plate_ : m_Arena.GetShedPlates())
+        renderer.FillRect(plate_.Position - Vec2(7.0f, 5.0f), {14.0f, 10.0f},
+                          {0.55f, 0.58f, 0.64f, 1.0f});
 }
 
 void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
@@ -853,6 +867,11 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
             } else if (entity_.m_Kind == EntityKind::Skeleton) {
                 sprite_ = std::string("enemies/skeleton_idle_") + face_.Suffix + ".png";
                 fallback_ = {0.82f, 0.82f, 0.78f, 1.0f};
+            } else if (entity_.m_Kind == EntityKind::Warden) {
+                const bool plated_ = entity_.m_Inventory.GetArmorTier() != Deadweight::ArmorTier::Light;
+                sprite_ = std::string("characters/") +
+                          (plated_ ? "knight_heavy_idle_" : "knight_bare_idle_") + face_.Suffix + ".png";
+                fallback_ = {0.62f, 0.66f, 0.72f, 1.0f};
             } else if (entity_.m_Kind == EntityKind::Goblin) {
                 const bool loot_ = entity_.m_Inventory.HasBackpack() ||
                                    !entity_.m_Inventory.GetOtherCarried().empty();
@@ -895,6 +914,35 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                 renderer.DrawMeter(entity_.m_Body.Position + Vec2(-12.0f, -36.0f), {24.0f, 4.0f},
                                    entity_.m_Health / entity_.m_MaxHealth, {0.85f, 0.25f, 0.22f, 1.0f});
             }
+        }
+    }
+
+    const Deadweight::WardenTelegraph telegraph_ = m_Arena.GetWardenTelegraph();
+    if (telegraph_.Visible) {
+        const Vec4 color_ = telegraph_.Phase == ActionPhase::Active ? Vec4{1.0f, 0.32f, 0.18f, 0.55f}
+                                                                    : Vec4{1.0f, 0.72f, 0.22f, 0.35f};
+        if (telegraph_.Shape == Deadweight::AttackShape::ImpactCircle) {
+            const Vec2 center_ = telegraph_.Origin + telegraph_.Facing * telegraph_.ImpactOffset;
+            renderer.DrawCircle(center_, telegraph_.ImpactRadius, color_, 24);
+        } else if (telegraph_.Shape == Deadweight::AttackShape::ArcSector) {
+            const f32 aim_ = std::atan2(telegraph_.Facing.y, telegraph_.Facing.x);
+            const f32 half_ = telegraph_.ArcDeg * 0.5f * 0.01745329252f;
+            constexpr i32 kSteps = 10;
+            Vec2 prev_ = telegraph_.Origin +
+                         Vec2{std::cos(aim_ - half_), std::sin(aim_ - half_)} * telegraph_.Reach;
+            renderer.DrawLine(telegraph_.Origin, prev_, color_);
+            for (i32 i_ = 1; i_ <= kSteps; ++i_) {
+                const f32 angle_ = aim_ - half_ + (half_ * 2.0f) * (static_cast<f32>(i_) / kSteps);
+                const Vec2 next_ =
+                    telegraph_.Origin + Vec2{std::cos(angle_), std::sin(angle_)} * telegraph_.Reach;
+                renderer.DrawLine(prev_, next_, color_);
+                prev_ = next_;
+            }
+            renderer.DrawLine(telegraph_.Origin, prev_, color_);
+        } else {
+            const Vec2 tip_ = telegraph_.Origin + telegraph_.Facing * telegraph_.Reach;
+            renderer.DrawLine(telegraph_.Origin, tip_, color_);
+            renderer.DrawCircle(tip_, telegraph_.CapsuleWidth * 0.5f, color_, 12);
         }
     }
 
@@ -980,8 +1028,13 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
             if (here_.Type == Deadweight::RoomType::Start)
                 roomLine_ = "START  SANCTUARY  " +
                             std::string(Deadweight::RoomStateName(m_Arena.GetRoomState(room_)));
-            if (here_.Type == Deadweight::RoomType::Boss)
-                roomLine_ = "BOSS CHAMBER  RESERVED FOR PHASE 1.7";
+            if (here_.Type == Deadweight::RoomType::Boss) {
+                roomLine_ = "BOSS CHAMBER";
+                if (m_Arena.IsBossSealed())
+                    roomLine_ += "  SEALED";
+                else if (m_Arena.ShouldWarnBossSeal())
+                    roomLine_ += "  THE GATE WILL SEAL";
+            }
             DrawDebugText(renderer, {16.0f, 160.0f}, roomLine_, {0.85f, 0.82f, 0.70f, 1.0f}, 1);
         }
         if (m_RevealMinimapRoles)
@@ -990,6 +1043,29 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
 
     if (m_Arena.IsDungeonMode())
         DrawMinimap(renderer);
+
+    const Deadweight::BossHudState bossHud_ = m_Arena.GetBossHud();
+    if (bossHud_.WarnSeal) {
+        DrawDebugText(renderer, {16.0f, static_cast<f32>(window_.y) - 28.0f},
+                      "THE CHAMBER SEALS BEHIND YOU", {0.95f, 0.55f, 0.32f, 1.0f}, 1);
+    }
+    if (bossHud_.Visible && bossHud_.MaxHealth > 0.0f && bossHud_.MaxStamina > 0.0f) {
+        const Vec2 panel_{static_cast<f32>(window_.x) - 292.0f, 8.0f};
+        renderer.FillPanel(panel_, {280.0f, 78.0f}, {0.05f, 0.05f, 0.07f, 0.86f},
+                           {0.55f, 0.50f, 0.46f, 1.0f});
+        DrawDebugText(renderer, panel_ + Vec2(12.0f, 8.0f), "IRON WARDEN", {0.90f, 0.84f, 0.70f, 1.0f},
+                      1);
+        renderer.DrawMeter(panel_ + Vec2(108.0f, 10.0f), {156.0f, 8.0f},
+                           bossHud_.Health / bossHud_.MaxHealth, {0.80f, 0.22f, 0.18f, 1.0f});
+        renderer.DrawMeter(panel_ + Vec2(108.0f, 26.0f), {156.0f, 8.0f},
+                           bossHud_.Stamina / bossHud_.MaxStamina, {0.35f, 0.75f, 0.38f, 1.0f});
+        std::string stage_ = std::string("ARMOR ") + Deadweight::ArmorTierName(bossHud_.Armor);
+        if (bossHud_.Shedding)
+            stage_ += "  SHEDDING";
+        else if (bossHud_.Recovering)
+            stage_ += "  RECOVERING";
+        DrawDebugText(renderer, panel_ + Vec2(12.0f, 48.0f), stage_, {0.78f, 0.82f, 0.90f, 1.0f}, 1);
+    }
 
     if (m_ShowInventory)
         DrawInventoryPanel(renderer);

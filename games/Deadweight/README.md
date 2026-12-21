@@ -11,7 +11,10 @@ caches, and enemy death drops roll from the floor seed and a stable spawn identi
 or kill order never changes the result. Cursed artifacts show benefits, drawbacks, and the
 `Bound` flag before pickup, and they still activate only when equipped.
 
-Phase 1.5 does not include merchant buying or selling, boss-unique drops, crafting, dynamic
+The first floor's boss room holds the Iron Warden. The entrance is marked, and the gate seals
+once the player is fully inside. The Warden sheds Heavy, then Medium, then Light armor as its
+health crosses 66% and 33%, and the defeat drops a Masterwork Warhammer and the Warden's Reliquary
+on the floor. Phase 1.5 still does not include merchant buying or selling, crafting, dynamic
 difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still opens the original
 combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with
 encounters enabled.

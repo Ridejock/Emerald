@@ -23,7 +23,10 @@ enum class AttackId : u8 {
     SkeletonCleave,
     GoblinStab,
     DaggerStab,
-    DaggerDouble
+    DaggerDouble,
+    WardenOverhead,
+    WardenCleave,
+    WardenLunge
 };
 
 enum class AttackShape : u8 { ThrustCapsule, ArcSector, ImpactCircle };

@@ -120,6 +120,9 @@ public:
     bool EquipFromBackpack(ItemInstance item);
     bool EquipToSlot(ItemId item, EquipSlot slot);
     bool EquipToSlot(ItemInstance item, EquipSlot slot);
+    // Replaces the slot and discards whatever was there. Shed plates and boss weapons use this
+    // so the previous piece does not become carried weight or a drop.
+    bool OverwriteEquipped(EquipSlot slot, ItemInstance item);
     bool Unequip(EquipSlot slot);
     bool ToggleGear(ItemId item);
     bool ToggleGear(ItemInstance item);

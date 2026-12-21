@@ -14,8 +14,8 @@
 
 namespace Deadweight {
 
-enum class EntityKind : u8 { Player, Skeleton, Goblin, Rat };
-enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre };
+enum class EntityKind : u8 { Player, Skeleton, Goblin, Rat, Warden };
+enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre, IronWarden };
 enum class EnemyAiState : u8 { Idle, Alert, Pursue, Attack, Scavenge, Escape, Return };
 
 inline constexpr i32 kDetectTiles = 5;
@@ -119,6 +119,7 @@ struct StatPreview {
 [[nodiscard]] Entity MakeSkeleton(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeGoblin(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeRat(Emerald::Vec2 position);
+[[nodiscard]] Entity MakeWarden(Emerald::Vec2 position);
 void EquipCreatureArmor(Entity& entity, ItemId armor);
 void EquipCreatureArmor(Entity& entity, ItemInstance armor);
 void EquipCreatureGear(Entity& entity, ItemInstance weapon, ItemInstance offhand, ItemInstance armor);

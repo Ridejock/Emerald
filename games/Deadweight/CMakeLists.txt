@@ -13,6 +13,7 @@ add_library(DeadweightCore STATIC
     src/Sim/Loot.cpp
     src/Sim/LootTables.cpp
     src/Sim/Movement.cpp
+    src/Sim/Warden.cpp
     src/Sim/Weight.cpp
 )
 target_include_directories(DeadweightCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -48,6 +49,7 @@ if(EMERALD_BUILD_TESTS)
         tests/Phase13Tests.cpp
         tests/Phase14Tests.cpp
         tests/Phase15Tests.cpp
+        tests/WardenTests.cpp
         tests/WeightTests.cpp
     )
     target_include_directories(DeadweightTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)

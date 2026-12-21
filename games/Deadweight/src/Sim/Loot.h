@@ -18,12 +18,14 @@ struct GroundItem {
     ItemId Id = ItemId::None;
     Emerald::Vec2 Position{};
     bool Alive = true;
+    bool PlayerOwned = false;
 };
 
 struct GroundPack {
     DroppedBackpack Pack{};
     Emerald::Vec2 Position{};
     bool Alive = true;
+    bool PlayerOwned = false;
 };
 
 // Who is allowed to take which ground item. Phase 0 goblins take anything above MinGreedValue.
@@ -40,9 +42,9 @@ struct GreedProfile {
 class LootWorld {
 public:
     void Clear();
-    void Spawn(ItemId item, Emerald::Vec2 position);
-    void SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position);
-    void SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position);
+    void Spawn(ItemId item, Emerald::Vec2 position, bool playerOwned = false);
+    void SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position, bool playerOwned = false);
+    void SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position, bool playerOwned = false);
 
     [[nodiscard]] const std::vector<GroundItem>& GetItems() const { return m_Items; }
     [[nodiscard]] const std::vector<GroundPack>& GetPacks() const { return m_Packs; }

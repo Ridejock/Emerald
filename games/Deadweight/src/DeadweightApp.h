@@ -49,6 +49,7 @@ private:
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
     bool m_ShowInventory = false;
     bool m_Paused = false;
+    bool m_RevealMinimapRoles = false;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;
     std::vector<Deadweight::ItemId> m_InventoryRows;

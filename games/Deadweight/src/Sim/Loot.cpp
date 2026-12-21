@@ -18,7 +18,7 @@ void LootWorld::Clear()
     m_Packs.clear();
 }
 
-void LootWorld::Spawn(ItemId item, Emerald::Vec2 position)
+void LootWorld::Spawn(ItemId item, Emerald::Vec2 position, bool playerOwned)
 {
     if (item == ItemId::None)
         return;
@@ -26,19 +26,20 @@ void LootWorld::Spawn(ItemId item, Emerald::Vec2 position)
     ground_.Id = item;
     ground_.Position = position;
     ground_.Alive = true;
+    ground_.PlayerOwned = playerOwned;
     m_Items.push_back(ground_);
 }
 
-void LootWorld::SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position)
+void LootWorld::SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position, bool playerOwned)
 {
     f32 offset_ = 0.0f;
     for (ItemId item_ : items) {
-        Spawn(item_, position + Emerald::Vec2(offset_, 10.0f));
+        Spawn(item_, position + Emerald::Vec2(offset_, 10.0f), playerOwned);
         offset_ += 14.0f;
     }
 }
 
-void LootWorld::SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position)
+void LootWorld::SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position, bool playerOwned)
 {
     if (!pack.Dropped)
         return;
@@ -46,6 +47,7 @@ void LootWorld::SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position)
     ground_.Pack = pack;
     ground_.Position = position;
     ground_.Alive = true;
+    ground_.PlayerOwned = playerOwned;
     m_Packs.push_back(ground_);
 }
 

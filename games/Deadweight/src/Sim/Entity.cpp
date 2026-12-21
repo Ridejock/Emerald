@@ -223,4 +223,26 @@ Entity MakeRat(Emerald::Vec2 position)
     return enemy_;
 }
 
+void EquipCreatureArmor(Entity& entity, ItemId armor)
+{
+    if (!IsArmor(armor))
+        return;
+    if (!entity.m_Inventory.AddOtherCarried(armor))
+        return;
+    if (!entity.m_Inventory.EquipToSlot(armor, EquipSlot::Armor))
+        return;
+    entity.RefreshWeight();
+    entity.m_MaxPoise = entity.m_BasePoise + entity.m_Inventory.PoiseBonus();
+    entity.m_Poise = entity.m_MaxPoise;
+}
+
+Entity MakeEncounterEnemy(EntityKind kind, Emerald::Vec2 position, ItemId armor)
+{
+    Entity enemy_ = kind == EntityKind::Skeleton ? MakeSkeleton(position)
+                    : kind == EntityKind::Goblin ? MakeGoblin(position)
+                                                 : MakeRat(position);
+    EquipCreatureArmor(enemy_, armor);
+    return enemy_;
+}
+
 } // namespace Deadweight

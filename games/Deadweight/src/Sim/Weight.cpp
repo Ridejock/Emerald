@@ -300,9 +300,10 @@ f32 ArmorAttackMul(f32 armorWeight)
     return Emerald::Min(kMaxArmorAttackMul, mul_);
 }
 
-void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight)
+void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight, f32 armorAttackTimingMul)
 {
-    const f32 mul_ = ArmorAttackMul(armorWeight);
+    const f32 mul_ =
+        armorAttackTimingMul > 0.0f ? armorAttackTimingMul : ArmorAttackMul(armorWeight);
     stats.AttackWindupMul = mul_;
     stats.AttackActiveMul = 1.0f; // activeSec is never stretched by armor
     stats.AttackRecoveryMul = mul_;
@@ -314,7 +315,7 @@ f32 WeightComponent::EffectiveCapacity() const
 }
 
 void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
-                              f32 armorWeight)
+                              f32 armorWeight, f32 armorAttackTimingMul)
 {
     EquippedWeight = FrameWeight + equippedWeight;
     ArmorWeight = Emerald::Max(0.0f, armorWeight);
@@ -325,7 +326,7 @@ void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherC
     Stats.MoveSpeed *= speedScale_;
     Stats.Accel *= speedScale_;
     Stats.Decel *= speedScale_;
-    ApplyArmorAttackTiming(Stats, ArmorWeight);
+    ApplyArmorAttackTiming(Stats, ArmorWeight, armorAttackTimingMul);
 }
 
 } // namespace Deadweight

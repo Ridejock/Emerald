@@ -66,6 +66,10 @@ struct WeaponDef {
     f32 SwapSeconds = 0.24f;
     AttackDef Light{};
     AttackDef Heavy{};
+    bool TwoHanded = false;
+    u8 Pad0 = 0;
+    u8 Pad1 = 0;
+    u8 Pad2 = 0;
 };
 
 [[nodiscard]] const AttackDef& GetAttack(AttackId id);

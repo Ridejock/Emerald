@@ -1,4 +1,4 @@
-# Deadweight — Phase 1.1 / 1.2
+# Deadweight — Phase 1.2b
 
 A single-arena prototype of Deadweight's weight-driven combat. Everything you carry makes you
 stronger and heavier. This build exists to prove that Light, Heavy Armor, and Overloaded fights
@@ -40,6 +40,11 @@ Weapon swap: `C` on keyboard or `RB` on controller. `Q` stays Draught, `R` stays
 `1`/`2`/`3` stay Light / Heavy / Overloaded. `Z`/`X`/`V` toggle sword / shield / armor, `G` drops
 the last item, Enter quits from pause.
 
+Tab / D-pad Down opens the interactive inventory. The dungeon keeps running. WASD / arrows /
+D-pad move the selection, Enter / A / E confirm, left/right pick Equip, Unequip, Transfer, Drop,
+or Close, and mouse clicks select rows and actions. Movement and attacks are locked while the
+panel is open. Taking a hit closes it.
+
 ## Validation scenarios
 
 1. **Light** (`1`): almost nothing carried. Fast movement, long dodge, quick swings, fast stamina.
@@ -63,7 +68,9 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   only a slight attack-speed penalty, while backpack weight and treasure do not rewrite swings.
 - `Inventory` / backpack spec — Leather / Ironbound / Expedition / Enchanted packs with capacity,
   base weight, rat-proofing, and contents weight multiplier. Dropped packs stay in the world with
-  contents intact; recovering one restores `Wb`.
+  contents intact; recovering one restores `Wb`. Light / Medium / Heavy armor are data-driven
+  (weight, defense, poise, timing, knockback resist, block-chip resist). Cursed artifacts apply
+  only from the dedicated Artifact slot.
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight.
   Creature presets set capacity (Rat 5, Skeleton 20, Goblin 30, Armored Knight 60, Ogre 120)

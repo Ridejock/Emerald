@@ -59,6 +59,7 @@ struct PlayerCommand {
     bool SwapWeapon = false;
     bool SelectPrimary = false;
     bool SelectSecondary = false;
+    bool InventoryOpen = false;
 };
 
 struct FloatingText {
@@ -103,6 +104,17 @@ public:
     [[nodiscard]] f32 GetHitStop() const { return m_HitStop; }
     [[nodiscard]] f32 GetShake() const { return m_Shake; }
     [[nodiscard]] Scenario GetScenario() const { return m_Scenario; }
+    [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
+    [[nodiscard]] bool CanEditEquipment() const;
+    void SetInventoryOpen(bool open);
+    bool TryInventoryEquip(ItemId item);
+    bool TryInventoryUnequip(EquipSlot slot);
+    bool TryInventoryTransfer(ItemId item);
+    bool TryInventoryDrop(ItemId item);
+    [[nodiscard]] StatPreview PreviewCurrentStats() const;
+    [[nodiscard]] StatPreview PreviewEquip(ItemId item) const;
+    [[nodiscard]] StatPreview PreviewUnequip(EquipSlot slot) const;
+    [[nodiscard]] bool CanAccessWornBackpackContents() const;
 
     void DebugSetPlayerPosition(Emerald::Vec2 position);
     void DebugSetEnemyPosition(usize index, Emerald::Vec2 position);
@@ -155,6 +167,7 @@ private:
     Scenario m_Scenario = Scenario::Organic;
     bool m_QueuedSwap = false;
     bool m_SwapPending = false;
+    bool m_InventoryOpen = false;
     ItemId m_SwapFrom = ItemId::None;
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();

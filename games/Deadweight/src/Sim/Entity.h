@@ -53,6 +53,7 @@ struct Entity {
     f32 m_SpeedScale = 1.0f;
     f32 m_AttackTimingMultiplier = 1.0f;
     f32 m_StaggerResist = 16.0f;
+    f32 m_BaseCarryCapacity = kPlayerCapacity;
     u32 m_Id = 0;
     bool m_Alive = true;
 
@@ -64,12 +65,32 @@ struct Entity {
     }
     [[nodiscard]] f32 CurrentWeight() const { return m_Weight.TotalWeight(); }
     [[nodiscard]] f32 CarryCapacity() const { return m_Weight.Capacity; }
+    [[nodiscard]] f32 BaseCarryCapacity() const { return m_BaseCarryCapacity; }
     [[nodiscard]] f32 WeightTolerance() const { return m_Weight.WeightTolerance; }
     [[nodiscard]] bool CanCarry(f32 itemWeight) const;
     [[nodiscard]] bool IsExhausted() const { return m_Combat.Exhausted || m_Stamina <= 0.0f; }
     [[nodiscard]] const AttackDef& LightAttack() const;
     [[nodiscard]] const AttackDef& HeavyAttack() const;
 };
+
+struct StatPreview {
+    f32 TotalWeight = 0.0f;
+    f32 CarryCapacity = 0.0f;
+    f32 LoadPercent = 0.0f;
+    WeightTier Tier = WeightTier::Light;
+    f32 Defense = 0.0f;
+    f32 Mitigation = 0.0f;
+    f32 Poise = 0.0f;
+    f32 Damage = 0.0f;
+    f32 AttackTiming = 1.0f;
+    f32 MoveSpeed = 0.0f;
+    f32 StaminaRegen = 0.0f;
+    f32 StaminaCostMul = 1.0f;
+    f32 PackCapacity = 0.0f;
+};
+
+[[nodiscard]] StatPreview CaptureStatPreview(const Entity& entity);
+[[nodiscard]] Entity PreviewInventoryCopy(const Entity& entity);
 
 [[nodiscard]] Entity MakePlayer();
 [[nodiscard]] Entity MakeSkeleton(Emerald::Vec2 position);

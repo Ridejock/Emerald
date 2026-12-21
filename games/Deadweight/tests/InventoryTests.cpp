@@ -20,8 +20,8 @@ TEST(InventoryEquipUnequipChangesWeight)
     CHECK(inventory_.EquipFromBackpack(ItemId::HeavyArmor));
     const f32 packBase_ = ExpeditionPack().BaseWeight;
     CHECK_NEAR(inventory_.BackpackWeight(), packBase_);
-    CHECK_NEAR(inventory_.EquippedWeight(), 74.0f);
-    CHECK_NEAR(inventory_.TotalWeight(), 74.0f + packBase_);
+    CHECK_NEAR(inventory_.EquippedWeight(), 62.0f);
+    CHECK_NEAR(inventory_.TotalWeight(), 62.0f + packBase_);
     CHECK(inventory_.DamageBonus() > 0.0f);
 
     CHECK(inventory_.Unequip(EquipSlot::Weapon));
@@ -50,7 +50,7 @@ TEST(ChestLootPushesOverloadedAndDropRelieves)
     PlayerCommand escape_{};
     escape_.DesperateEscape = true;
     arena_.Step(kFixedStep, escape_);
-    CHECK(arena_.GetPlayerStats().Tier == WeightTier::Heavy);
+    CHECK(arena_.GetPlayerStats().Tier == WeightTier::Medium);
     CHECK(!arena_.GetInventory().HasBackpack());
     CHECK(arena_.GetInventory().GetBackpack().empty());
     CHECK_NEAR(arena_.GetPlayer().m_Weight.BackpackWeight, 0.0f);
@@ -337,7 +337,7 @@ TEST(CanAcceptHonorsBackpackWeightCapacity)
     CHECK(expedition_.BackpackContentsWeight() <= ExpeditionPack().Capacity);
 
     Inventory leather_;
-    CHECK(!leather_.CanAccept(ItemId::HeavyArmor)); // 52W armor exceeds Leather 30
+    CHECK(!leather_.CanAccept(ItemId::HeavyArmor)); // 40W armor exceeds Leather 30
     CHECK(!leather_.AddToBackpack(ItemId::HeavyArmor));
 }
 

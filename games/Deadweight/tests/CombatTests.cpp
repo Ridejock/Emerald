@@ -753,7 +753,7 @@ TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
     CHECK_NEAR(armoredAttack_.Active, bareAttack_.Active);
     CHECK(armoredAttack_.Recovery > bareAttack_.Recovery);
     CHECK(armoredAttack_.Windup < bareAttack_.Windup * 1.20f);
-    CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight));
+    CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, GetItem(ItemId::HeavyArmor).AttackTimingMul);
 }
 
 TEST(CreatureAttackTimingIgnoresFrameWeight)
@@ -811,7 +811,7 @@ TEST(ArmorTimingComposesWithCreatureMultiplierNotBackpack)
     CHECK(armored_.m_Inventory.AddToBackpack(ItemId::HeavyArmor));
     CHECK(armored_.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor));
     armored_.RefreshWeight();
-    const f32 armorScale_ = ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight);
+    const f32 armorScale_ = GetItem(ItemId::HeavyArmor).AttackTimingMul;
     CHECK_NEAR(armored_.EffectiveAttackTimingScale(),
                armored_.m_AttackTimingMultiplier * armorScale_);
 

@@ -52,9 +52,16 @@ struct ItemDef {
     f32 StaminaRestore = 0.0f;
     u8 Flags = 0;
     ArmorTier Tier = ArmorTier::None;
+    bool TwoHanded = false;
+    u8 Pad = 0;
     f32 StaminaRegenMul = 1.0f;
     f32 StaminaCostMul = 1.0f;
     f32 DamageMul = 1.0f;
+    f32 AttackTimingMul = 1.0f;
+    f32 KnockbackResist = 0.0f;
+    f32 BlockChipResist = 0.0f;
+    f32 CarryCapacityMul = 1.0f;
+    f32 TreasureSaleMul = 1.0f;
 };
 
 [[nodiscard]] const ItemDef& GetItem(ItemId id);
@@ -63,9 +70,12 @@ struct ItemDef {
 [[nodiscard]] bool IsWeapon(ItemId id);
 [[nodiscard]] bool IsArmor(ItemId id);
 [[nodiscard]] bool IsCursed(ItemId id);
+[[nodiscard]] bool IsArtifact(ItemId id);
+[[nodiscard]] bool IsTwoHanded(ItemId id);
 [[nodiscard]] bool HasItemFlag(ItemId id, ItemFlag flag);
 [[nodiscard]] ArmorTier ArmorTierOf(ItemId id);
 [[nodiscard]] const char* ArmorTierName(ArmorTier tier);
+[[nodiscard]] f32 BaseSaleValue(ItemId id);
 
 // Chest contents: enough treasure to push a geared or ungeared player into Overloaded.
 inline constexpr ItemId kChestLoot[] = {ItemId::GoldIdol, ItemId::CoinSack, ItemId::JeweledCrown,

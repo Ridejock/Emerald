@@ -421,18 +421,27 @@ TEST(CursedArtifactsChangeWeightAndCombat)
     Inventory inventory_;
     inventory_.WearBackpack(ExpeditionPack());
     CHECK(inventory_.AddToBackpack(ItemId::CursedIdol));
+    CHECK(!inventory_.HasCursedArtifact());
+    CHECK_NEAR(inventory_.CursedStaminaRegenMul(), 1.0f);
+    CHECK(inventory_.EquipFromBackpack(ItemId::CursedIdol));
     CHECK(inventory_.HasCursedArtifact());
     CHECK(inventory_.CursedStaminaRegenMul() < 1.0f);
 
+    CHECK(inventory_.Unequip(EquipSlot::Artifact));
     CHECK(inventory_.AddToBackpack(ItemId::BloodCharm));
+    CHECK(inventory_.EquipFromBackpack(ItemId::BloodCharm));
     CHECK(inventory_.CursedDamageMul() > 1.0f);
     CHECK(inventory_.CursedStaminaCostMul() > 1.0f);
 
     Entity player_ = MakePlayer();
-    const f32 regenBefore_ = player_.Stats().StaminaRegenMul;
     CHECK(player_.m_Inventory.AddToBackpack(ItemId::CursedIdol));
     player_.RefreshWeight();
-    CHECK(player_.Stats().StaminaRegenMul < regenBefore_);
+    CHECK_NEAR(player_.m_Inventory.CursedStaminaRegenMul(), 1.0f);
+    CHECK_NEAR(player_.CarryCapacity(), kPlayerCapacity);
+    const f32 regenPacked_ = player_.Stats().StaminaRegenMul;
+    CHECK(player_.m_Inventory.EquipFromBackpack(ItemId::CursedIdol));
+    player_.RefreshWeight();
+    CHECK(player_.Stats().StaminaRegenMul < regenPacked_);
     CHECK(player_.CurrentWeight() > MakePlayer().CurrentWeight());
 }
 

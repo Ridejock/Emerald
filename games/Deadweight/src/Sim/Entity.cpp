@@ -1,6 +1,37 @@
 #include "Sim/Entity.h"
 
+#include "Sim/Combat.h"
+
 namespace Deadweight {
+
+StatPreview CaptureStatPreview(const Entity& entity)
+{
+    StatPreview preview_{};
+    preview_.TotalWeight = entity.CurrentWeight();
+    preview_.CarryCapacity = entity.CarryCapacity();
+    preview_.LoadPercent = entity.Stats().LoadPercent;
+    preview_.Tier = entity.Stats().Tier;
+    preview_.Defense = entity.m_Inventory.ArmorRating();
+    preview_.Mitigation = ArmorMitigation(preview_.Defense);
+    preview_.Poise = entity.m_MaxPoise;
+    const AttackDef scaled_ =
+        ScaleAttack(entity.LightAttack(), entity.Stats(), entity.m_AttackTimingMultiplier);
+    preview_.Damage = scaled_.Damage;
+    preview_.AttackTiming = entity.EffectiveAttackTimingScale();
+    preview_.MoveSpeed = entity.Stats().MoveSpeed;
+    preview_.StaminaRegen = entity.Stats().StaminaRegenMul;
+    preview_.StaminaCostMul = entity.Stats().StaminaCostMul;
+    preview_.PackCapacity =
+        entity.m_Inventory.HasBackpack() ? entity.m_Inventory.GetBackpackSpec().Capacity : 0.0f;
+    return preview_;
+}
+
+Entity PreviewInventoryCopy(const Entity& entity)
+{
+    Entity copy_ = entity;
+    copy_.RefreshWeight();
+    return copy_;
+}
 
 const CreatureDef& GetCreatureDef(CreaturePreset preset)
 {
@@ -31,11 +62,17 @@ bool Entity::CanCarry(f32 itemWeight) const
 
 void Entity::RefreshWeight()
 {
+    m_Weight.Capacity = m_BaseCarryCapacity * m_Inventory.CarryCapacityMul();
     m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
-                     m_Inventory.OtherCarriedWeight(), m_Inventory.ArmorWeight());
+                     m_Inventory.OtherCarriedWeight(), m_Inventory.ArmorWeight(),
+                     m_Inventory.ArmorAttackTimingMul());
     m_Weight.Stats.StaminaRegenMul *= m_Inventory.CursedStaminaRegenMul();
     m_Weight.Stats.StaminaCostMul *= m_Inventory.CursedStaminaCostMul();
     m_Weight.Stats.DamageMul *= m_Inventory.CursedDamageMul();
+    const f32 actionCost_ = m_Inventory.StaminaActionCostMul();
+    m_Weight.Stats.StaminaCostMul *= actionCost_;
+    m_Weight.Stats.DodgeStaminaCost *= actionCost_;
+    m_Weight.Stats.BlockStaminaCost *= actionCost_;
     m_MaxPoise = m_BasePoise + m_Inventory.PoiseBonus();
     if (m_Poise > m_MaxPoise)
         m_Poise = m_MaxPoise;
@@ -73,6 +110,7 @@ Entity MakePlayer()
     const CreatureDef& playerDef_ = GetCreatureDef(CreaturePreset::Player);
     player_.m_Weight.FrameWeight = playerDef_.FrameWeight;
     player_.m_Weight.Capacity = playerDef_.Capacity;
+    player_.m_BaseCarryCapacity = playerDef_.Capacity;
     player_.m_Weight.BaseMoveSpeed = playerDef_.BaseMoveSpeed;
     player_.m_Weight.WeightTolerance = playerDef_.WeightTolerance;
     player_.m_SpeedScale = playerDef_.SpeedScale;
@@ -104,6 +142,7 @@ Entity MakeSkeleton(Emerald::Vec2 position)
     const CreatureDef& skeletonDef_ = GetCreatureDef(CreaturePreset::Skeleton);
     enemy_.m_Weight.FrameWeight = skeletonDef_.FrameWeight;
     enemy_.m_Weight.Capacity = skeletonDef_.Capacity;
+    enemy_.m_BaseCarryCapacity = skeletonDef_.Capacity;
     enemy_.m_Weight.BaseMoveSpeed = skeletonDef_.BaseMoveSpeed;
     enemy_.m_Weight.WeightTolerance = skeletonDef_.WeightTolerance;
     enemy_.m_Inventory.LeaveWithoutBackpack();
@@ -132,6 +171,7 @@ Entity MakeGoblin(Emerald::Vec2 position)
     const CreatureDef& goblinDef_ = GetCreatureDef(CreaturePreset::Goblin);
     enemy_.m_Weight.FrameWeight = goblinDef_.FrameWeight;
     enemy_.m_Weight.Capacity = goblinDef_.Capacity;
+    enemy_.m_BaseCarryCapacity = goblinDef_.Capacity;
     enemy_.m_Weight.BaseMoveSpeed = goblinDef_.BaseMoveSpeed;
     enemy_.m_Weight.WeightTolerance = goblinDef_.WeightTolerance;
     enemy_.m_Inventory.LeaveWithoutBackpack();
@@ -164,6 +204,7 @@ Entity MakeRat(Emerald::Vec2 position)
     const CreatureDef& ratDef_ = GetCreatureDef(CreaturePreset::Rat);
     enemy_.m_Weight.FrameWeight = ratDef_.FrameWeight;
     enemy_.m_Weight.Capacity = ratDef_.Capacity;
+    enemy_.m_BaseCarryCapacity = ratDef_.Capacity;
     enemy_.m_Weight.BaseMoveSpeed = ratDef_.BaseMoveSpeed;
     enemy_.m_Weight.WeightTolerance = ratDef_.WeightTolerance;
     enemy_.m_Inventory.LeaveWithoutBackpack();

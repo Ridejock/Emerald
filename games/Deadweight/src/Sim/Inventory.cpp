@@ -4,22 +4,70 @@
 
 namespace Deadweight {
 
-BackpackSpec DefaultBackpack()
+bool PackAllowsTheft(const BackpackSpec& spec, ThiefKind thief)
 {
-    return BackpackSpec{};
+    if (spec.TheftResist >= 1.0f)
+        return false;
+    if (thief == ThiefKind::Rat && spec.m_RatProof)
+        return false;
+    return true;
 }
 
 BackpackSpec LeatherPack()
 {
     BackpackSpec spec_{};
-    spec_.Kind = BackpackKind::LeatherPack;
+    spec_.Kind = BackpackKind::Leather;
     spec_.Name = "LEATHER PACK";
-    spec_.BaseWeight = 8.0f;
-    spec_.TheftResist = 0.25f;
-    spec_.DamageProtection = 0.10f;
-    spec_.ContentsWeightMul = 0.95f;
-    spec_.SlotLimit = 20;
+    spec_.Capacity = 30.0f;
+    spec_.BaseWeight = 4.0f;
+    spec_.m_ContentsWeightMultiplier = 1.0f;
+    spec_.m_RatProof = false;
+    spec_.SlotLimit = 30;
     return spec_;
+}
+
+BackpackSpec IronboundPack()
+{
+    BackpackSpec spec_{};
+    spec_.Kind = BackpackKind::Ironbound;
+    spec_.Name = "IRONBOUND PACK";
+    spec_.Capacity = 25.0f;
+    spec_.BaseWeight = 12.0f;
+    spec_.m_ContentsWeightMultiplier = 1.0f;
+    spec_.m_RatProof = true;
+    spec_.SlotLimit = 25;
+    return spec_;
+}
+
+BackpackSpec ExpeditionPack()
+{
+    BackpackSpec spec_{};
+    spec_.Kind = BackpackKind::Expedition;
+    spec_.Name = "EXPEDITION PACK";
+    spec_.Capacity = 60.0f;
+    spec_.BaseWeight = 10.0f;
+    spec_.m_ContentsWeightMultiplier = 1.0f;
+    spec_.m_RatProof = false;
+    spec_.SlotLimit = 60;
+    return spec_;
+}
+
+BackpackSpec EnchantedPack()
+{
+    BackpackSpec spec_{};
+    spec_.Kind = BackpackKind::Enchanted;
+    spec_.Name = "ENCHANTED PACK";
+    spec_.Capacity = 40.0f;
+    spec_.BaseWeight = 6.0f;
+    spec_.m_ContentsWeightMultiplier = 0.5f;
+    spec_.m_RatProof = false;
+    spec_.SlotLimit = 40;
+    return spec_;
+}
+
+BackpackSpec DefaultBackpack()
+{
+    return LeatherPack();
 }
 
 void Inventory::Clear()
@@ -83,7 +131,8 @@ f32 Inventory::BackpackWeight() const
 {
     if (!m_HasBackpack)
         return 0.0f;
-    return m_BackpackSpec.BaseWeight + SumItemWeight(m_Backpack) * m_BackpackSpec.ContentsWeightMul;
+    return m_BackpackSpec.BaseWeight +
+           SumItemWeight(m_Backpack) * m_BackpackSpec.m_ContentsWeightMultiplier;
 }
 
 f32 Inventory::OtherCarriedWeight() const
@@ -334,9 +383,9 @@ u32 Inventory::TakePackContents(DroppedBackpack& pack)
     return taken_;
 }
 
-ItemId Inventory::StealOne()
+ItemId Inventory::StealOne(ThiefKind thief)
 {
-    if (!AllowsTheft())
+    if (!AllowsTheftBy(thief))
         return ItemId::None;
     for (usize i_ = m_Backpack.size(); i_ > 0; --i_) {
         const ItemId item_ = m_Backpack[i_ - 1];

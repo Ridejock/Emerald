@@ -104,9 +104,12 @@ bool LootWorld::TryPickupOne(Inventory& inventory, GroundItem& item)
     return true;
 }
 
-ItemId LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity)
+ItemId LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity,
+                                  ThiefKind thief)
 {
     if (!pack.Alive || !pack.Pack.Dropped)
+        return ItemId::None;
+    if (!PackAllowsTheft(pack.Pack.Spec, thief))
         return ItemId::None;
 
     isize bestIndex_ = -1;
@@ -133,6 +136,20 @@ ItemId LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 
         return ItemId::None;
     pack.Pack.Contents.erase(pack.Pack.Contents.begin() + bestIndex_);
     return stolen_;
+}
+
+bool LootWorld::TryTakePack(Inventory& inventory, GroundPack& pack, ThiefKind thief)
+{
+    if (!pack.Alive || !pack.Pack.Dropped)
+        return false;
+    if (thief == ThiefKind::Rat && pack.Pack.Spec.m_RatProof)
+        return false;
+    if (inventory.HasBackpack())
+        return false;
+    if (!inventory.RecoverBackpack(pack.Pack))
+        return false;
+    pack.Alive = false;
+    return true;
 }
 
 bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)

@@ -333,8 +333,8 @@ void Arena::UpdateGreed(Entity& enemy)
     if (lootDist_ <= enemy.m_Body.Radius + enemy.m_Greed.PickupRange) {
         if (takePack_) {
             // 1 detect pack, 2 capacity check, 3 select best item, 4 take it, 5 refresh weight.
-            const ItemId stolen_ =
-                m_Loot.StealBestFromPack(enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity());
+            const ItemId stolen_ = m_Loot.StealBestFromPack(
+                enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity(), ThiefKind::Goblin);
             if (stolen_ != ItemId::None) {
                 enemy.RefreshWeight();
                 PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(stolen_).Weight);

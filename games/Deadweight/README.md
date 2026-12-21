@@ -60,7 +60,9 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   0.75 / 0.55 / 0.35), and accel / decel follow the same curve. Total `E` also drives stamina
   and dodge. Weapon windup / active / recovery stay on the `AttackDef`; equipped armor adds
   only a slight attack-speed penalty, while backpack weight and treasure do not rewrite swings.
-- `Inventory` / backpack spec — pack `BaseWeight`, theft resist, damage protection, and materials as data
+- `Inventory` / backpack spec — Leather / Ironbound / Expedition / Enchanted packs with capacity,
+  base weight, rat-proofing, and contents weight multiplier. Dropped packs stay in the world with
+  contents intact; recovering one restores `Wb`.
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight.
   Creature presets set capacity (Rat 5, Skeleton 20, Goblin 30, Armored Knight 60, Ogre 120)

@@ -59,7 +59,8 @@ public:
     bool TryPickupOne(Inventory& inventory, GroundItem& item);
     bool TryPickupPack(Inventory& inventory, GroundPack& pack);
     // Steals one eligible item from an abandoned pack. Prefers highest greed / equipment.
-    ItemId StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity);
+    ItemId StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity, ThiefKind thief);
+    bool TryTakePack(Inventory& inventory, GroundPack& pack, ThiefKind thief);
 
 private:
     std::vector<GroundItem> m_Items;

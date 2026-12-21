@@ -16,17 +16,22 @@ namespace Deadweight {
 
 enum class EquipSlot : u8 { Weapon, Offhand, Armor };
 
-enum class BackpackKind : u8 { ClothSack, LeatherPack };
+enum class BackpackKind : u8 { Leather, Ironbound, Expedition, Enchanted };
+enum class ThiefKind : u8 { Rat, Goblin, Other };
 
 struct BackpackSpec {
-    BackpackKind Kind = BackpackKind::ClothSack;
-    const char* Name = "CLOTH SACK";
-    f32 BaseWeight = 4.0f;        // empty pack weight; tune per pack type later
-    f32 TheftResist = 0.0f;       // 0 = contents can be stolen; 1 = immune. Phase 0 unused.
-    f32 DamageProtection = 0.0f;  // later: fraction of pack contents that survive a hit
-    f32 ContentsWeightMul = 1.0f; // later: material changes how heavy the contents feel
-    u32 SlotLimit = 16;
+    BackpackKind Kind = BackpackKind::Leather;
+    const char* Name = "LEATHER PACK";
+    f32 Capacity = 30.0f;                   // pack carry capacity
+    f32 BaseWeight = 4.0f;                  // empty pack weight
+    f32 TheftResist = 0.0f;                 // 0 = contents can be stolen; 1 = immune
+    f32 DamageProtection = 0.0f;            // later: fraction of pack contents that survive a hit
+    f32 m_ContentsWeightMultiplier = 1.0f;  // Enchanted packs make contents weigh less
+    bool m_RatProof = false;                // Ironbound: rats cannot steal through the pack
+    u32 SlotLimit = 30;
 };
+
+[[nodiscard]] bool PackAllowsTheft(const BackpackSpec& spec, ThiefKind thief);
 
 struct DroppedBackpack {
     bool Dropped = false;
@@ -36,6 +41,9 @@ struct DroppedBackpack {
 
 [[nodiscard]] BackpackSpec DefaultBackpack();
 [[nodiscard]] BackpackSpec LeatherPack();
+[[nodiscard]] BackpackSpec IronboundPack();
+[[nodiscard]] BackpackSpec ExpeditionPack();
+[[nodiscard]] BackpackSpec EnchantedPack();
 
 class Inventory {
 public:
@@ -62,7 +70,11 @@ public:
     [[nodiscard]] f32 PoiseBonus() const;
     [[nodiscard]] bool HasShield() const { return m_Offhand == ItemId::Shield; }
     // Later theft checks consult this; Phase 0 packs have TheftResist 0.
-    [[nodiscard]] bool AllowsTheft() const { return m_BackpackSpec.TheftResist < 1.0f; }
+    [[nodiscard]] bool AllowsTheft() const { return PackAllowsTheft(m_BackpackSpec, ThiefKind::Other); }
+    [[nodiscard]] bool AllowsTheftBy(ThiefKind thief) const
+    {
+        return m_HasBackpack && PackAllowsTheft(m_BackpackSpec, thief);
+    }
 
     bool AddToBackpack(ItemId item);
     bool AddOtherCarried(ItemId item);
@@ -86,7 +98,7 @@ public:
     // Moves as many ground-pack contents as will fit into this inventory.
     u32 TakePackContents(DroppedBackpack& pack);
     // Removes one backpack item if theft is allowed. Returns None when the pack refuses.
-    ItemId StealOne();
+    ItemId StealOne(ThiefKind thief = ThiefKind::Other);
 
 private:
     ItemId* SlotRef(EquipSlot slot);

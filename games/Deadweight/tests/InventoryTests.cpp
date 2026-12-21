@@ -160,7 +160,109 @@ TEST(EmptyPackIncludesBaseWeight)
     CHECK_NEAR(inventory_.BackpackWeight(), DefaultBackpack().BaseWeight);
     CHECK_NEAR(inventory_.OtherCarriedWeight(), 0.0f);
     CHECK_NEAR(inventory_.TotalWeight(), DefaultBackpack().BaseWeight);
-    CHECK(LeatherPack().BaseWeight > DefaultBackpack().BaseWeight);
+    CHECK_NEAR(LeatherPack().BaseWeight, DefaultBackpack().BaseWeight);
+}
+
+TEST(BackpackDefinitionsMatchErvinStats)
+{
+    CHECK_NEAR(LeatherPack().Capacity, 30.0f);
+    CHECK_NEAR(LeatherPack().BaseWeight, 4.0f);
+    CHECK(!LeatherPack().m_RatProof);
+    CHECK_NEAR(LeatherPack().m_ContentsWeightMultiplier, 1.0f);
+
+    CHECK_NEAR(IronboundPack().Capacity, 25.0f);
+    CHECK_NEAR(IronboundPack().BaseWeight, 12.0f);
+    CHECK(IronboundPack().m_RatProof);
+    CHECK_NEAR(IronboundPack().m_ContentsWeightMultiplier, 1.0f);
+
+    CHECK_NEAR(ExpeditionPack().Capacity, 60.0f);
+    CHECK_NEAR(ExpeditionPack().BaseWeight, 10.0f);
+    CHECK(!ExpeditionPack().m_RatProof);
+    CHECK_NEAR(ExpeditionPack().m_ContentsWeightMultiplier, 1.0f);
+
+    CHECK_NEAR(EnchantedPack().Capacity, 40.0f);
+    CHECK_NEAR(EnchantedPack().BaseWeight, 6.0f);
+    CHECK(!EnchantedPack().m_RatProof);
+    CHECK_NEAR(EnchantedPack().m_ContentsWeightMultiplier, 0.5f);
+}
+
+TEST(EnchantedPackHalvesContentsWeight)
+{
+    Inventory leather_;
+    leather_.WearBackpack(LeatherPack());
+    CHECK(leather_.AddToBackpack(ItemId::GoldIdol));
+    CHECK_NEAR(leather_.BackpackWeight(), 4.0f + GetItem(ItemId::GoldIdol).Weight);
+
+    Inventory enchanted_;
+    enchanted_.WearBackpack(EnchantedPack());
+    CHECK(enchanted_.AddToBackpack(ItemId::GoldIdol));
+    CHECK_NEAR(enchanted_.BackpackWeight(),
+               6.0f + GetItem(ItemId::GoldIdol).Weight * 0.5f);
+}
+
+TEST(IronboundPackBlocksRatsButNotGoblins)
+{
+    DroppedBackpack iron_{};
+    iron_.Dropped = true;
+    iron_.Spec = IronboundPack();
+    iron_.Contents.push_back(ItemId::Draught);
+
+    LootWorld loot_;
+    loot_.SpawnPack(iron_, {0.0f, 0.0f});
+    GroundPack* pack_ = loot_.FindNearestPack({0.0f, 0.0f}, 8.0f, 0.0f);
+    CHECK(pack_ != nullptr);
+
+    Inventory rat_;
+    rat_.LeaveWithoutBackpack();
+    CHECK(loot_.StealBestFromPack(rat_, *pack_, kRatCapacity, ThiefKind::Rat) == ItemId::None);
+    CHECK(!loot_.TryTakePack(rat_, *pack_, ThiefKind::Rat));
+    CHECK(pack_->Alive);
+    CHECK(pack_->Pack.Contents.size() == 1);
+
+    Inventory goblin_;
+    goblin_.LeaveWithoutBackpack();
+    CHECK(loot_.StealBestFromPack(goblin_, *pack_, kGoblinCapacity, ThiefKind::Goblin) ==
+          ItemId::Draught);
+    CHECK(goblin_.GetOtherCarried().size() == 1);
+
+    DroppedBackpack ironAgain_{};
+    ironAgain_.Dropped = true;
+    ironAgain_.Spec = IronboundPack();
+    ironAgain_.Contents.push_back(ItemId::CoinSack);
+    loot_.SpawnPack(ironAgain_, {2.0f, 0.0f});
+    GroundPack* second_ = loot_.FindNearestPack({2.0f, 0.0f}, 4.0f, 0.0f);
+    CHECK(second_ != nullptr);
+    Inventory goblinPack_;
+    goblinPack_.LeaveWithoutBackpack();
+    CHECK(loot_.TryTakePack(goblinPack_, *second_, ThiefKind::Goblin));
+    CHECK(goblinPack_.HasBackpack());
+    CHECK(goblinPack_.HasInBackpack(ItemId::CoinSack));
+}
+
+TEST(DropAndRecoverKeepsEquippedWeightAndPackContents)
+{
+    Inventory inventory_;
+    CHECK(inventory_.AddToBackpack(ItemId::Sword));
+    CHECK(inventory_.EquipFromBackpack(ItemId::Sword));
+    CHECK(inventory_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(inventory_.AddToBackpack(ItemId::Draught));
+    const f32 equipped_ = inventory_.EquippedWeight();
+    CHECK_NEAR(equipped_, GetItem(ItemId::Sword).Weight);
+
+    const DroppedBackpack dropped_ = inventory_.DropBackpack();
+    CHECK(dropped_.Dropped);
+    CHECK(!inventory_.HasBackpack());
+    CHECK_NEAR(inventory_.BackpackWeight(), 0.0f);
+    CHECK_NEAR(inventory_.EquippedWeight(), equipped_);
+    CHECK(inventory_.GetEquipped(EquipSlot::Weapon) == ItemId::Sword);
+    CHECK(dropped_.Contents.size() == 2);
+
+    CHECK(inventory_.RecoverBackpack(dropped_));
+    CHECK(inventory_.HasBackpack());
+    CHECK(inventory_.HasInBackpack(ItemId::GoldIdol));
+    CHECK(inventory_.HasInBackpack(ItemId::Draught));
+    CHECK_NEAR(inventory_.EquippedWeight(), equipped_);
+    CHECK(inventory_.BackpackWeight() > dropped_.Spec.BaseWeight);
 }
 
 TEST(InventoryWeightIsEquippedPlusPackPlusOther)

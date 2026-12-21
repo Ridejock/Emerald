@@ -48,6 +48,11 @@ const CreatureDef& GetCreatureDef(CreaturePreset preset)
          kBaseMoveSpeed * 0.85f, 1.0f, 0.80f, 1.10f, kHeavyBruiserMaxPoise},
         {CreaturePreset::Ogre, "OGRE", kOgreCapacity, 70.0f, kBaseMoveSpeed * 0.70f, 1.0f, 0.65f,
          1.30f, kHeavyBruiserMaxPoise},
+        // Frame 20 and capacity 80 are tuned against Warhammer 20 plus the armor presets
+        // (40 / 26 / 14). Effective load falls at each shed, so shared speed and regen rise
+        // without a phase-specific movement override. Light armor still lands in Heavy.
+        {CreaturePreset::IronWarden, "IRON WARDEN", 80.0f, 20.0f, kBaseMoveSpeed, 1.0f, 1.0f, 1.0f,
+         40.0f},
     };
     const usize index_ = static_cast<usize>(preset);
     if (index_ >= sizeof(kCreatures) / sizeof(kCreatures[0]))
@@ -80,6 +85,8 @@ void Entity::RefreshWeight()
 
 const AttackDef& Entity::LightAttack() const
 {
+    if (m_Kind == EntityKind::Warden)
+        return GetAttack(AttackId::WardenCleave);
     if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
         return GetAttack(AttackId::GoblinStab);
     if (m_Kind == EntityKind::Skeleton)
@@ -89,6 +96,8 @@ const AttackDef& Entity::LightAttack() const
 
 const AttackDef& Entity::HeavyAttack() const
 {
+    if (m_Kind == EntityKind::Warden)
+        return GetAttack(AttackId::WardenOverhead);
     if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
         return GetAttack(AttackId::GoblinStab);
     if (m_Kind == EntityKind::Skeleton)
@@ -221,6 +230,37 @@ Entity MakeRat(Emerald::Vec2 position)
     enemy_.m_Greed.CautionPlayerRange = 48.0f;
     enemy_.RefreshWeight();
     return enemy_;
+}
+
+Entity MakeWarden(Emerald::Vec2 position)
+{
+    Entity warden_{};
+    warden_.m_Kind = EntityKind::Warden;
+    warden_.m_Body.Position = position;
+    warden_.m_Body.Facing = {-1.0f, 0.0f};
+    warden_.m_Body.Radius = 16.0f;
+    warden_.m_MaxHealth = 300.0f;
+    warden_.m_Health = 300.0f;
+    warden_.m_MaxStamina = 100.0f;
+    warden_.m_Stamina = 100.0f;
+    const CreatureDef& def_ = GetCreatureDef(CreaturePreset::IronWarden);
+    warden_.m_Weight.FrameWeight = def_.FrameWeight;
+    warden_.m_Weight.Capacity = def_.Capacity;
+    warden_.m_BaseCarryCapacity = def_.Capacity;
+    warden_.m_Weight.BaseMoveSpeed = def_.BaseMoveSpeed;
+    warden_.m_Weight.WeightTolerance = def_.WeightTolerance;
+    warden_.m_Inventory.LeaveWithoutBackpack();
+    warden_.m_Inventory.OverwriteEquipped(EquipSlot::Weapon, ItemInstance{ItemId::Warhammer});
+    warden_.m_Inventory.OverwriteEquipped(EquipSlot::Armor, ItemInstance{ItemId::HeavyArmor});
+    warden_.m_BasePoise = def_.BasePoise;
+    warden_.m_SpeedScale = def_.SpeedScale;
+    warden_.m_AttackTimingMultiplier = def_.AttackTimingMultiplier;
+    warden_.m_StaggerResist = 36.0f;
+    warden_.m_Greed.SeeksLoot = false;
+    warden_.RefreshWeight();
+    warden_.m_MaxPoise = warden_.m_BasePoise + warden_.m_Inventory.PoiseBonus();
+    warden_.m_Poise = warden_.m_MaxPoise;
+    return warden_;
 }
 
 void EquipCreatureArmor(Entity& entity, ItemId armor)

@@ -13,6 +13,7 @@
 #include "Sim/Encounters.h"
 #include "Sim/Entity.h"
 #include "Sim/Merchant.h"
+#include "Sim/Warden.h"
 #include "Sim/Weight.h"
 
 namespace Deadweight {
@@ -204,6 +205,32 @@ public:
     void DebugSetGold(f32 gold);
     void DebugSetPlayerHealth(f32 health);
 
+    [[nodiscard]] bool IsBossEngaged() const { return m_BossEngaged; }
+    [[nodiscard]] bool IsBossSealed() const { return m_BossSealed; }
+    [[nodiscard]] bool IsBossResolved() const { return m_BossResolved; }
+    [[nodiscard]] bool IsWardenRecovering() const { return m_WardenRecovering; }
+    [[nodiscard]] bool IsWardenShedding() const { return m_WardenShedding; }
+    [[nodiscard]] f32 WardenShedTimeLeft() const { return m_WardenShedTime; }
+    [[nodiscard]] int WardenShedsQueued() const { return static_cast<int>(m_WardenShedQueue.size()); }
+    [[nodiscard]] WardenMove GetWardenIntendedMove() const { return m_WardenIntended; }
+    [[nodiscard]] const std::vector<ArmorTier>& GetAppliedSheds() const { return m_WardenAppliedSheds; }
+    [[nodiscard]] const std::vector<ShedPlate>& GetShedPlates() const { return m_ShedPlates; }
+    [[nodiscard]] const std::vector<Emerald::Aabb>& GetBossGates() const { return m_BossGates; }
+    [[nodiscard]] const std::vector<Emerald::Aabb>& GetBossEntrance() const { return m_BossDoorAabbs; }
+    [[nodiscard]] const std::vector<BossEvent>& GetBossEvents() const { return m_BossLog; }
+    [[nodiscard]] BossHudState GetBossHud() const;
+    [[nodiscard]] WardenTelegraph GetWardenTelegraph() const;
+    [[nodiscard]] bool ShouldWarnBossSeal() const;
+    [[nodiscard]] bool IsBossEntranceTile(i32 x, i32 y) const;
+    [[nodiscard]] bool IsFullyInsideBoss(Emerald::Vec2 position, f32 radius) const;
+    [[nodiscard]] bool AttackCrossesBossGate(Emerald::Vec2 attacker, f32 attackerRadius,
+                                             Emerald::Vec2 defender, f32 defenderRadius) const;
+    void DebugEngageBoss();
+    void DebugResolveWardenDamage(f32 amount);
+    void DebugSetWardenStamina(f32 stamina);
+    [[nodiscard]] Entity* DebugWarden();
+    [[nodiscard]] const Entity* GetWarden() const;
+
 private:
     void SetupOrganic();
     void SetupDungeon();
@@ -276,9 +303,39 @@ private:
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();
     void AbortWeaponSwap();
+    void ClearBossState();
+    void CacheBossEntrance();
+    void UpdateBossChamber(Emerald::Vec2 playerBefore, const std::vector<Emerald::Vec2>& enemyBefore);
+    void EngageBoss();
+    void ResolveWardenDefeat(Entity& warden);
+    void QueueWardenSheds(Entity& warden);
+    void UpdateWarden(f32 dt, Entity& warden);
+    void ApplyWardenShed(Entity& warden);
+    void SpawnWardenRewards(const Entity& warden);
+    void ResolveGateContainment(Entity& entity, Emerald::Vec2 before);
+    void PushBossEvent(BossEventKind kind, Emerald::Vec2 position, ItemId item = ItemId::None,
+                       Craftsmanship quality = Craftsmanship::Standard,
+                       ArmorTier armor = ArmorTier::None, f32 amount = 0.0f);
+    [[nodiscard]] Entity* FindWarden();
+    [[nodiscard]] const Entity* FindWarden() const;
     void PlaceSanctuaryServices();
     TradeResult BuyOffer(MerchantOffer& offer, bool generated, usize index, bool confirmSpill);
     bool ApplyBackpackPurchase(const BackpackSpec& pack, bool confirmSpill, TradeResult& result);
+
+    bool m_BossEngaged = false;
+    bool m_BossSealed = false;
+    bool m_BossResolved = false;
+    bool m_WardenRecovering = false;
+    bool m_WardenShedding = false;
+    f32 m_WardenShedTime = 0.0f;
+    int m_WardenStageCommitted = 0;
+    WardenMove m_WardenIntended = WardenMove::None;
+    std::vector<int> m_WardenShedQueue;
+    std::vector<ArmorTier> m_WardenAppliedSheds;
+    std::vector<ShedPlate> m_ShedPlates;
+    std::vector<Emerald::Aabb> m_BossDoorAabbs;
+    std::vector<Emerald::Aabb> m_BossGates;
+    std::vector<BossEvent> m_BossLog;
     f32 m_Gold = 0.0f;
     ServiceKind m_OpenService = ServiceKind::None;
     Emerald::Vec2 m_MerchantPosition{};

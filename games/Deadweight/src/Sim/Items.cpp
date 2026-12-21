@@ -68,6 +68,9 @@ constexpr ItemDef kItems[] = {
     {ItemId::GoldenGoblet, "GOLDEN GOBLET", ItemKind::Treasure, 8.0f, 48.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f,
      Material::None},
+    {ItemId::WardenReliquary, "WARDEN'S RELIQUARY", ItemKind::Treasure, 35.0f, 250.0f, 0.0f, 0.0f,
+     0.0f, 0.0f, 0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+     1.0f, Material::None},
 };
 
 // Provisional playtest table. Keep every craftsmanship multiplier in this one place.

@@ -20,10 +20,15 @@ Merchant stock is six equipment listings plus three Draughts, generated once per
 The Smelter pays `InstanceWeight * MaterialRate`, capped at 80% of the merchant purchase
 price, and can cleanse a bound cursed artifact for 175 gold without unequipping it.
 
-Phase 1.6 does not include boss-unique drops, crafting, scrap materials, craftsmanship
-improvement, dynamic difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still
-opens the original combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path;
-the game boots with encounters enabled.
+The first floor's boss room holds the Iron Warden. The entrance is marked, and the gate seals
+once the player is fully inside. The Warden sheds Heavy, then Medium, then Light armor as its
+health crosses 66% and 33%, and the defeat drops a Masterwork Warhammer and the Warden's Reliquary
+on the floor.
+
+Phase 1.6 does not include crafting, scrap materials, craftsmanship improvement, dynamic
+difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still opens the original
+combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with
+encounters enabled.
 
 ## Build and run
 

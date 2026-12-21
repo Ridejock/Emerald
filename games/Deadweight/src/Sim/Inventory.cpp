@@ -575,6 +575,25 @@ bool Inventory::EquipToSlot(ItemId item, EquipSlot slot)
     return EquipToSlot(ItemInstance{item}, slot);
 }
 
+bool Inventory::OverwriteEquipped(EquipSlot slot, ItemInstance item)
+{
+    item = Normalize(item);
+    ItemInstance* slotRef_ = SlotRef(slot);
+    if (slotRef_ == nullptr || item.Empty())
+        return false;
+    const ItemDef& def_ = GetItem(item);
+    const bool kindOk_ =
+        (slot == EquipSlot::Weapon || slot == EquipSlot::Secondary) ? def_.Kind == ItemKind::Weapon
+        : slot == EquipSlot::Offhand                               ? def_.Kind == ItemKind::Offhand
+        : slot == EquipSlot::Armor                                 ? def_.Kind == ItemKind::Armor
+        : slot == EquipSlot::Artifact                              ? def_.Kind == ItemKind::Cursed
+                                                                   : false;
+    if (!kindOk_)
+        return false;
+    *slotRef_ = item;
+    return true;
+}
+
 bool Inventory::EquipToSlot(ItemInstance item, EquipSlot slot)
 {
     const Inventory snapshot_ = *this;

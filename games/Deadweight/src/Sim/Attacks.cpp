@@ -102,12 +102,38 @@ const AttackDef kDaggerHeavy =
                14.0f, 16.0f, 22.0f, 110.0f, 46.0f, 0.0f, 16.0f, 0.0f, 0.0f, 1, 0.65f, 105.0f, 0.50f,
                0.50f, 1.0f, true, false);
 
+// Boss moves. Stamina costs are fractions of the Warden's 100 max stamina, before weight modifiers.
+// Active windows are the impact itself; armor scales windup and recovery only.
+AttackDef MakeWardenAttack(AttackId id, const char* name, AttackShape shape, f32 windup, f32 active,
+                           f32 recovery, f32 stamina, f32 damage, f32 stagger, f32 knockback,
+                           f32 reach, f32 arcDeg, f32 impactRadius, f32 impactOffset, f32 moveMul,
+                           bool heavy)
+{
+    AttackDef attack_ = MakeAttack(id, name, shape, windup, active, recovery, stamina, damage, stagger,
+                                   knockback, reach, arcDeg, 0.0f, impactRadius, impactOffset, 1, moveMul,
+                                   0.0f, 1.0f, 1.0f, 1.0f, heavy, false);
+    attack_.WhiffRecoveryMul = 1.0f;
+    attack_.GuardBreak = 0.0f;
+    return attack_;
+}
+
+const AttackDef kWardenOverhead =
+    MakeWardenAttack(AttackId::WardenOverhead, "OVERHEAD SLAM", AttackShape::ImpactCircle, 1.00f, 0.18f,
+                     1.20f, 45.0f, 45.0f, 48.0f, 260.0f, 36.0f, 0.0f, 16.0f, 72.0f, 0.04f, true);
+const AttackDef kWardenCleave =
+    MakeWardenAttack(AttackId::WardenCleave, "WIDE CLEAVE", AttackShape::ArcSector, 0.65f, 0.14f, 0.85f,
+                     25.0f, 28.0f, 22.0f, 160.0f, 48.0f, 170.0f, 0.0f, 0.0f, 0.15f, false);
+const AttackDef kWardenLunge =
+    MakeWardenAttack(AttackId::WardenLunge, "LUNGING CRUSH", AttackShape::ImpactCircle, 0.80f, 0.12f,
+                     1.00f, 35.0f, 30.0f, 26.0f, 180.0f, 32.0f, 0.0f, 18.0f, 32.0f, 0.10f, false);
+
 const AttackDef* AttackTable()
 {
     static const AttackDef kAttacks[] = {
-        kUnarmedLight, kUnarmedHeavy, kSwordLight,    kSwordHeavy,   kAxeLight,
-        kAxeHeavy,     kHammerLight,  kHammerHeavy,   kSkeletonSlash, kSkeletonCleave,
-        kGoblinStab,   kDaggerLight,  kDaggerHeavy,
+        kUnarmedLight, kUnarmedHeavy, kSwordLight,     kSwordHeavy,    kAxeLight,
+        kAxeHeavy,     kHammerLight,  kHammerHeavy,    kSkeletonSlash, kSkeletonCleave,
+        kGoblinStab,   kDaggerLight,  kDaggerHeavy,    kWardenOverhead, kWardenCleave,
+        kWardenLunge,
     };
     return kAttacks;
 }
@@ -140,7 +166,8 @@ const AttackDef& GetAttack(AttackId id)
 {
     const AttackDef* table_ = AttackTable();
     const usize index_ = static_cast<usize>(id);
-    if (index_ >= 13)
+    constexpr usize kAttackCount = static_cast<usize>(AttackId::WardenLunge) + 1;
+    if (index_ >= kAttackCount)
         return table_[0];
     return table_[index_];
 }

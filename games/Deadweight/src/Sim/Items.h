@@ -31,7 +31,8 @@ enum class ItemId : u8 {
     SmallGem,
     TombRing,
     GildedSignet,
-    GoldenGoblet
+    GoldenGoblet,
+    WardenReliquary
 };
 
 enum class ItemKind : u8 { None, Weapon, Offhand, Armor, Treasure, Consumable, Cursed };

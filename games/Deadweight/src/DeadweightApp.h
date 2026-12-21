@@ -26,6 +26,11 @@ private:
     void PlayEvents();
     void DrawWorld(Emerald::Renderer2D& renderer);
     void DrawHud(Emerald::Renderer2D& renderer);
+    void HandleInventoryUi();
+    void DrawInventoryPanel(Emerald::Renderer2D& renderer);
+    void RebuildInventoryRows();
+    [[nodiscard]] Deadweight::ItemId SelectedInventoryItem() const;
+    void ConfirmInventorySelection();
     void MakeSounds();
     void LoadArt();
     void SpawnFx(Deadweight::SimEventKind kind, Emerald::Vec2 position, f32 amount);
@@ -41,6 +46,10 @@ private:
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
     bool m_ShowInventory = false;
     bool m_Paused = false;
+    int m_InventoryIndex = 0;
+    int m_InventoryAction = 0;
+    std::vector<Deadweight::ItemId> m_InventoryRows;
+    std::vector<int> m_InventoryRowSlots;
     bool m_RanFixedStep = false;
     bool m_LightAttackLatch = false;
     bool m_HeavyAttackLatch = false;

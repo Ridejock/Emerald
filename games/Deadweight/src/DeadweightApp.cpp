@@ -2,10 +2,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "InputMap.h"
 
@@ -78,6 +91,56 @@ FacingSprite PickFacing(Vec2 facing)
     default:
         return {"ne", false};
     }
+}
+
+f32 CleanDisplayValue(f32 value)
+{
+    return std::fabs(value) < 0.0005f ? 0.0f : value;
+}
+
+std::string FormatOneDecimal(f32 value)
+{
+    char text_[32] = {};
+    std::snprintf(text_, sizeof(text_), "%.1f", CleanDisplayValue(value));
+    if (std::strcmp(text_, "-0.0") == 0)
+        return "0.0";
+    return text_;
+}
+
+std::string FormatWhole(f32 value)
+{
+    const int whole_ = static_cast<int>(std::lround(CleanDisplayValue(value)));
+    return std::to_string(whole_ == 0 ? 0 : whole_);
+}
+
+std::string FormatMitigationPercent(f32 mitigation)
+{
+    return FormatOneDecimal(CleanDisplayValue(mitigation) * 100.0f) + "%";
+}
+
+std::string FormatSignedPercent(f32 multiplier)
+{
+    const int percent_ = static_cast<int>(std::lround(CleanDisplayValue((multiplier - 1.0f) * 100.0f)));
+    if (percent_ > 0)
+        return "+" + std::to_string(percent_) + "%";
+    if (percent_ < 0)
+        return std::to_string(percent_) + "%";
+    return "+0%";
+}
+
+bool EnvFlagEnabled(const char* name)
+{
+#if defined(_WIN32)
+    char value_[32] = {};
+    const DWORD length_ =
+        GetEnvironmentVariableA(name, value_, static_cast<DWORD>(sizeof(value_)));
+    if (length_ == 0 || length_ >= sizeof(value_))
+        return false;
+    return value_[0] != '\0' && std::strcmp(value_, "0") != 0;
+#else
+    const char* value_ = std::getenv(name);
+    return value_ != nullptr && value_[0] != '\0' && value_[0] != '0';
+#endif
 }
 
 std::filesystem::path FindPhase0Root()
@@ -167,6 +230,13 @@ void DeadweightApp::OnStart()
     m_Camera.SetBounds({{0.0f, 0.0f}, {Deadweight::kArenaWidth, Deadweight::kArenaHeight}});
     m_Camera.SetPosition({Deadweight::kArenaWidth * 0.5f, Deadweight::kArenaHeight * 0.5f});
     m_Camera.Snap();
+    if (EnvFlagEnabled("DEADWEIGHT_SHOW_INVENTORY")) {
+        m_Arena.LoadScenario(Deadweight::Scenario::Skirmisher);
+        m_ShowInventory = true;
+        m_Arena.SetInventoryOpen(true);
+        m_InventoryIndex = 4;
+        RebuildInventoryRows();
+    }
 }
 
 void DeadweightApp::BindControls()
@@ -253,8 +323,19 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
     command_.HeavyAttack = command_.HeavyAttack || m_HeavyAttackLatch;
     m_LightAttackLatch = false;
     m_HeavyAttackLatch = false;
+    if (m_ShowInventory) {
+        command_.InventoryOpen = true;
+        command_.Move = {};
+        command_.LightAttack = false;
+        command_.HeavyAttack = false;
+        command_.Dodge = false;
+        command_.Block = false;
+        command_.SwapWeapon = false;
+    }
     m_RanFixedStep = true;
     m_Arena.Step(dt, command_);
+    if (m_ShowInventory && !m_Arena.IsInventoryOpen())
+        m_ShowInventory = false;
     PlayEvents();
     UpdateFx(dt);
     m_DustCooldown = std::max(0.0f, m_DustCooldown - dt);
@@ -283,8 +364,21 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
         m_Paused = !m_Paused;
     if (m_Paused && GetInput().WasActionPressed("Quit"))
         Quit();
-    if (!m_Paused && GetInput().WasActionPressed("Inventory"))
-        m_ShowInventory = !m_ShowInventory;
+    if (!m_Paused && GetInput().WasActionPressed("Inventory")) {
+        const bool padToggle_ =
+            GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
+        if (!m_ShowInventory) {
+            m_ShowInventory = true;
+            m_Arena.SetInventoryOpen(true);
+            m_InventoryIndex = 0;
+            RebuildInventoryRows();
+        } else if (!padToggle_) {
+            m_ShowInventory = false;
+            m_Arena.SetInventoryOpen(false);
+        }
+    }
+    if (!m_Paused && m_ShowInventory)
+        HandleInventoryUi();
 }
 
 void DeadweightApp::OnRender2D(Emerald::Renderer2D& renderer)
@@ -654,9 +748,9 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                        exhausted_ ? Vec4{0.78f, 0.48f, 0.22f, 1.0f} : Vec4{0.35f, 0.80f, 0.38f, 1.0f});
 
     const std::string weightLine_ =
-        "WEIGHT " + std::to_string(static_cast<int>(m_Arena.GetPlayerWeight() + 0.5f)) + " / " +
-        std::to_string(static_cast<int>(player_.m_Weight.Capacity + 0.5f)) + "  " +
-        std::to_string(static_cast<int>(stats_.LoadPercent + 0.5f)) + "%  " + TierName(stats_.Tier);
+        "WEIGHT " + FormatOneDecimal(m_Arena.GetPlayerWeight()) + " / " +
+        FormatOneDecimal(player_.m_Weight.Capacity) + "  " + FormatOneDecimal(stats_.LoadPercent) +
+        "%  " + TierName(stats_.Tier);
     DrawDebugText(renderer, {16.0f, 48.0f}, weightLine_, TierColor(stats_.Tier), 1);
     const std::string partsLine_ =
         "We " + std::to_string(static_cast<int>(player_.m_Weight.EquippedWeight + 0.5f)) + "  Wb " +
@@ -667,7 +761,8 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     const std::string gearLine_ =
         std::string("GEAR  ") + Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Weapon)).Name +
         "  " + Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Offhand)).Name + "  " +
-        Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Armor)).Name;
+        Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Armor)).Name + "  " +
+        Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Artifact)).Name;
     DrawDebugText(renderer, {16.0f, 64.0f}, gearLine_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
 
     const std::string armorLine_ =
@@ -696,37 +791,8 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     DrawDebugText(renderer, {16.0f, 144.0f}, "PAD LS/RS  RT LIGHT  LT HEAVY  A DODGE  Y BLOCK  RB SWAP",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
 
-    if (m_ShowInventory) {
-        renderer.FillPanel({8.0f, 148.0f}, {280.0f, 150.0f}, {0.05f, 0.05f, 0.06f, 0.88f},
-                           {0.45f, 0.40f, 0.32f, 1.0f});
-        DrawDebugText(renderer, {16.0f, 156.0f},
-                      inventory_.HasBackpack() ? inventory_.GetBackpackSpec().Name : "NO PACK",
-                      {0.95f, 0.86f, 0.45f, 1.0f}, 1);
-        f32 y_ = 172.0f;
-        if (!inventory_.HasBackpack()) {
-            DrawDebugText(renderer, {16.0f, y_}, "PACK DROPPED  E TO RECOVER",
-                          {0.60f, 0.60f, 0.58f, 1.0f}, 1);
-            y_ += 14.0f;
-        } else if (inventory_.GetBackpack().empty()) {
-            DrawDebugText(renderer, {16.0f, y_}, "(EMPTY)", {0.60f, 0.60f, 0.58f, 1.0f}, 1);
-            y_ += 14.0f;
-        } else {
-            for (ItemId item_ : inventory_.GetBackpack()) {
-                const std::string line_ =
-                    std::string(Deadweight::GetItem(item_).Name) + "  " +
-                    std::to_string(static_cast<int>(Deadweight::GetItem(item_).Weight)) + "W";
-                DrawDebugText(renderer, {16.0f, y_}, line_, {0.88f, 0.88f, 0.82f, 1.0f}, 1);
-                y_ += 14.0f;
-            }
-        }
-        for (ItemId item_ : inventory_.GetOtherCarried()) {
-            const std::string line_ =
-                std::string("LOOSE ") + Deadweight::GetItem(item_).Name + "  " +
-                std::to_string(static_cast<int>(Deadweight::GetItem(item_).Weight)) + "W";
-            DrawDebugText(renderer, {16.0f, y_}, line_, {0.80f, 0.78f, 0.55f, 1.0f}, 1);
-            y_ += 14.0f;
-        }
-    }
+    if (m_ShowInventory)
+        DrawInventoryPanel(renderer);
 
     if (m_Arena.IsPlayerDead()) {
         DrawDebugText(renderer, {static_cast<f32>(window_.x) * 0.5f - 70.0f, 200.0f},
@@ -775,6 +841,250 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 240.0f), "ESC RESUME     ENTER QUIT",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);
     }
+}
+
+void DeadweightApp::RebuildInventoryRows()
+{
+    m_InventoryRows.clear();
+    m_InventoryRowSlots.clear();
+    const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+    const Deadweight::EquipSlot slots_[] = {Deadweight::EquipSlot::Weapon, Deadweight::EquipSlot::Secondary,
+                                            Deadweight::EquipSlot::Offhand, Deadweight::EquipSlot::Armor,
+                                            Deadweight::EquipSlot::Artifact};
+    for (Deadweight::EquipSlot slot_ : slots_) {
+        m_InventoryRows.push_back(inventory_.GetEquipped(slot_));
+        m_InventoryRowSlots.push_back(static_cast<int>(slot_));
+    }
+    if (inventory_.CanAccessBackpackContents()) {
+        for (Deadweight::ItemId item_ : inventory_.GetBackpack()) {
+            m_InventoryRows.push_back(item_);
+            m_InventoryRowSlots.push_back(-1);
+        }
+    }
+    for (Deadweight::ItemId item_ : inventory_.GetOtherCarried()) {
+        m_InventoryRows.push_back(item_);
+        m_InventoryRowSlots.push_back(-2);
+    }
+    if (m_InventoryRows.empty())
+        m_InventoryIndex = 0;
+    else if (m_InventoryIndex >= static_cast<int>(m_InventoryRows.size()))
+        m_InventoryIndex = static_cast<int>(m_InventoryRows.size()) - 1;
+    if (m_InventoryIndex < 0)
+        m_InventoryIndex = 0;
+}
+
+Deadweight::ItemId DeadweightApp::SelectedInventoryItem() const
+{
+    if (m_InventoryIndex < 0 || m_InventoryIndex >= static_cast<int>(m_InventoryRows.size()))
+        return Deadweight::ItemId::None;
+    return m_InventoryRows[static_cast<usize>(m_InventoryIndex)];
+}
+
+void DeadweightApp::ConfirmInventorySelection()
+{
+    const Deadweight::ItemId item_ = SelectedInventoryItem();
+    const int slot_ = (m_InventoryIndex >= 0 && m_InventoryIndex < static_cast<int>(m_InventoryRowSlots.size()))
+                          ? m_InventoryRowSlots[static_cast<usize>(m_InventoryIndex)]
+                          : -1;
+    if (m_InventoryAction == 4) {
+        m_ShowInventory = false;
+        m_Arena.SetInventoryOpen(false);
+        return;
+    }
+    if (m_InventoryAction == 0) {
+        if (item_ != Deadweight::ItemId::None)
+            m_Arena.TryInventoryEquip(item_);
+    } else if (m_InventoryAction == 1) {
+        if (slot_ >= 0)
+            m_Arena.TryInventoryUnequip(static_cast<Deadweight::EquipSlot>(slot_));
+        else if (item_ != Deadweight::ItemId::None) {
+            if (m_Arena.GetInventory().GetPrimaryWeapon() == item_)
+                m_Arena.TryInventoryUnequip(Deadweight::EquipSlot::Weapon);
+        }
+    } else if (m_InventoryAction == 2) {
+        if (item_ != Deadweight::ItemId::None)
+            m_Arena.TryInventoryTransfer(item_);
+    } else if (m_InventoryAction == 3) {
+        if (item_ != Deadweight::ItemId::None)
+            m_Arena.TryInventoryDrop(item_);
+    }
+    RebuildInventoryRows();
+}
+
+void DeadweightApp::HandleInventoryUi()
+{
+    RebuildInventoryRows();
+    Emerald::Input& input_ = GetInput();
+    const Emerald::Keyboard& keys_ = input_.GetKeyboard();
+    const Emerald::Gamepads& pads_ = input_.GetGamepads();
+    const Emerald::Mouse& mouse_ = input_.GetMouse();
+
+    const bool up_ = keys_.WasKeyPressed(Key::Up) || keys_.WasKeyPressed(Key::W) ||
+                     pads_.WasButtonPressed(GamepadButton::DPadUp);
+    const bool down_ = keys_.WasKeyPressed(Key::Down) || keys_.WasKeyPressed(Key::S) ||
+                       pads_.WasButtonPressed(GamepadButton::DPadDown);
+    const bool left_ = keys_.WasKeyPressed(Key::Left) || keys_.WasKeyPressed(Key::A) ||
+                       pads_.WasButtonPressed(GamepadButton::DPadLeft);
+    const bool right_ = keys_.WasKeyPressed(Key::Right) || keys_.WasKeyPressed(Key::D) ||
+                        pads_.WasButtonPressed(GamepadButton::DPadRight);
+    if (up_ && m_InventoryIndex > 0)
+        --m_InventoryIndex;
+    if (down_ && m_InventoryIndex + 1 < static_cast<int>(m_InventoryRows.size()))
+        ++m_InventoryIndex;
+    if (left_ && m_InventoryAction > 0)
+        --m_InventoryAction;
+    if (right_ && m_InventoryAction < 4)
+        ++m_InventoryAction;
+
+    const Emerald::Vec2i window_ = GetWindowSize();
+    const f32 scaleX_ = window_.x > 0 ? static_cast<f32>(window_.x) / 1280.0f : 1.0f;
+    const f32 scaleY_ = window_.y > 0 ? static_cast<f32>(window_.y) / 720.0f : 1.0f;
+    if (mouse_.WasButtonPressed(MouseButton::Left)) {
+        const Vec2 mouse_pos_ = mouse_.GetPosition();
+        const f32 panelX_ = 40.0f * scaleX_;
+        const f32 panelY_ = 184.0f * scaleY_;
+        const f32 rowH_ = 18.0f * scaleY_;
+        for (usize i_ = 0; i_ < m_InventoryRows.size(); ++i_) {
+            const f32 y_ = panelY_ + (46.0f + static_cast<f32>(i_) * 18.0f) * scaleY_;
+            if (mouse_pos_.x >= panelX_ + 16.0f * scaleX_ && mouse_pos_.x <= panelX_ + 420.0f * scaleX_ &&
+                mouse_pos_.y >= y_ && mouse_pos_.y <= y_ + rowH_) {
+                m_InventoryIndex = static_cast<int>(i_);
+                ConfirmInventorySelection();
+                return;
+            }
+        }
+        const f32 actionY_ = panelY_ + 470.0f * scaleY_;
+        for (int action_ = 0; action_ < 5; ++action_) {
+            const f32 x_ = panelX_ + (16.0f + static_cast<f32>(action_) * 150.0f) * scaleX_;
+            if (mouse_pos_.x >= x_ && mouse_pos_.x <= x_ + 140.0f * scaleX_ && mouse_pos_.y >= actionY_ &&
+                mouse_pos_.y <= actionY_ + 28.0f * scaleY_) {
+                m_InventoryAction = action_;
+                ConfirmInventorySelection();
+                return;
+            }
+        }
+    }
+
+    if (keys_.WasKeyPressed(Key::Enter) || keys_.WasKeyPressed(Key::E) ||
+        pads_.WasButtonPressed(GamepadButton::South))
+        ConfirmInventorySelection();
+    if (pads_.WasButtonPressed(GamepadButton::East) || pads_.WasButtonPressed(GamepadButton::Back)) {
+        m_ShowInventory = false;
+        m_Arena.SetInventoryOpen(false);
+    }
+}
+
+void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
+{
+    RebuildInventoryRows();
+    const Emerald::Vec2i window_ = GetWindowSize();
+    const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+    const Deadweight::ItemId selected_ = SelectedInventoryItem();
+    Deadweight::StatPreview preview_ = m_Arena.PreviewCurrentStats();
+    const int slot_ = (m_InventoryIndex >= 0 && m_InventoryIndex < static_cast<int>(m_InventoryRowSlots.size()))
+                          ? m_InventoryRowSlots[static_cast<usize>(m_InventoryIndex)]
+                          : -1;
+    if (slot_ >= 0 && selected_ != Deadweight::ItemId::None)
+        preview_ = m_Arena.PreviewUnequip(static_cast<Deadweight::EquipSlot>(slot_));
+    else if (selected_ != Deadweight::ItemId::None &&
+             (Deadweight::IsGear(selected_) || Deadweight::IsArtifact(selected_)))
+        preview_ = m_Arena.PreviewEquip(selected_);
+
+    renderer.FillPanel({40.0f, 184.0f}, {1200.0f, 520.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
+                       {0.70f, 0.62f, 0.40f, 1.0f});
+    DrawDebugText(renderer, {56.0f, 196.0f}, "INVENTORY  (50% SPEED)",
+                  {0.95f, 0.86f, 0.45f, 1.0f}, 2);
+
+    f32 y_ = 230.0f;
+    for (usize i_ = 0; i_ < m_InventoryRows.size(); ++i_) {
+        const bool selectedRow_ = static_cast<int>(i_) == m_InventoryIndex;
+        const int rowSlot_ = m_InventoryRowSlots[i_];
+        std::string label_;
+        if (rowSlot_ == static_cast<int>(Deadweight::EquipSlot::Weapon))
+            label_ = "PRIMARY  ";
+        else if (rowSlot_ == static_cast<int>(Deadweight::EquipSlot::Secondary))
+            label_ = "SECONDARY  ";
+        else if (rowSlot_ == static_cast<int>(Deadweight::EquipSlot::Offhand))
+            label_ = "OFFHAND  ";
+        else if (rowSlot_ == static_cast<int>(Deadweight::EquipSlot::Armor))
+            label_ = "ARMOR  ";
+        else if (rowSlot_ == static_cast<int>(Deadweight::EquipSlot::Artifact))
+            label_ = "ARTIFACT  ";
+        else if (rowSlot_ == -1)
+            label_ = "PACK  ";
+        else
+            label_ = "LOOSE  ";
+        label_ += m_InventoryRows[i_] == Deadweight::ItemId::None
+                      ? "(EMPTY)"
+                      : Deadweight::GetItem(m_InventoryRows[i_]).Name;
+        if (m_InventoryRows[i_] != Deadweight::ItemId::None) {
+            label_ += "  ";
+            label_ += FormatOneDecimal(Deadweight::GetItem(m_InventoryRows[i_]).Weight);
+            label_ += "W";
+        }
+        DrawDebugText(renderer, {56.0f, y_}, label_,
+                      selectedRow_ ? Vec4{0.95f, 0.86f, 0.45f, 1.0f} : Vec4{0.85f, 0.85f, 0.80f, 1.0f},
+                      1);
+        y_ += 18.0f;
+    }
+
+    const std::string packLine_ =
+        inventory_.HasBackpack()
+            ? std::string(inventory_.GetBackpackSpec().Name) + "  CAP " +
+                  FormatOneDecimal(inventory_.GetBackpackSpec().Capacity) + "  USED " +
+                  FormatOneDecimal(inventory_.BackpackContentsWeight())
+            : "NO PACK  CONTENTS LOCKED";
+    DrawDebugText(renderer, {500.0f, 230.0f}, packLine_, {0.95f, 0.86f, 0.45f, 1.0f}, 1);
+
+    DrawDebugText(renderer, {500.0f, 258.0f}, "SELECTED", {0.80f, 0.82f, 0.90f, 1.0f}, 1);
+    if (selected_ == Deadweight::ItemId::None) {
+        DrawDebugText(renderer, {500.0f, 276.0f}, "(NONE)", {0.60f, 0.60f, 0.58f, 1.0f}, 1);
+    } else {
+        const Deadweight::ItemDef& def_ = Deadweight::GetItem(selected_);
+        DrawDebugText(renderer, {500.0f, 276.0f}, def_.Name, {0.90f, 0.90f, 0.84f, 1.0f}, 1);
+        const std::string detail_ =
+            std::string("W ") + FormatOneDecimal(def_.Weight) + "  DEF " +
+            FormatOneDecimal(def_.Armor) + "  POISE " + FormatWhole(def_.PoiseBonus);
+        DrawDebugText(renderer, {500.0f, 294.0f}, detail_, {0.78f, 0.78f, 0.74f, 1.0f}, 1);
+        if (Deadweight::IsTwoHanded(selected_))
+            DrawDebugText(renderer, {500.0f, 312.0f}, "TWO-HANDED", {0.95f, 0.70f, 0.40f, 1.0f}, 1);
+        if (Deadweight::HasItemFlag(selected_, Deadweight::ItemFlag::Bound))
+            DrawDebugText(renderer, {500.0f, 330.0f}, "BOUND", {0.90f, 0.40f, 0.85f, 1.0f}, 1);
+    }
+
+    DrawDebugText(renderer, {500.0f, 356.0f}, "LIVE PREVIEW", {0.55f, 0.90f, 0.70f, 1.0f}, 1);
+    const std::string weightPreview_ =
+        "WEIGHT " + FormatOneDecimal(preview_.TotalWeight) + " / " +
+        FormatOneDecimal(preview_.CarryCapacity) + "  " + Deadweight::TierName(preview_.Tier);
+    DrawDebugText(renderer, {500.0f, 376.0f}, weightPreview_, TierColor(preview_.Tier), 1);
+    const std::string combatPreview_ =
+        "DEF " + FormatOneDecimal(preview_.Defense) + "  MIT " +
+        FormatMitigationPercent(preview_.Mitigation) + "  POISE " + FormatWhole(preview_.Poise);
+    DrawDebugText(renderer, {500.0f, 394.0f}, combatPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    const std::string movePreview_ =
+        "DMG " + FormatOneDecimal(preview_.Damage) + "  TIMING " +
+        FormatSignedPercent(preview_.AttackTiming) + "  SPD " + FormatOneDecimal(preview_.MoveSpeed);
+    DrawDebugText(renderer, {500.0f, 412.0f}, movePreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    const std::string stamPreview_ =
+        "STAM REGEN x" + FormatOneDecimal(preview_.StaminaRegen) + "  COST x" +
+        FormatOneDecimal(preview_.StaminaCostMul) + "  PACK CAP " +
+        FormatOneDecimal(preview_.PackCapacity);
+    DrawDebugText(renderer, {500.0f, 430.0f}, stamPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+
+    const char* actions_[] = {"EQUIP", "UNEQUIP", "TRANSFER", "DROP", "CLOSE"};
+    for (int action_ = 0; action_ < 5; ++action_) {
+        const Vec2 at_{56.0f + static_cast<f32>(action_) * 150.0f, 654.0f};
+        renderer.FillPanel(at_, {140.0f, 28.0f},
+                           action_ == m_InventoryAction ? Vec4{0.22f, 0.20f, 0.12f, 0.95f}
+                                                        : Vec4{0.10f, 0.10f, 0.12f, 0.95f},
+                           {0.70f, 0.62f, 0.40f, 1.0f});
+        DrawDebugText(renderer, at_ + Vec2(12.0f, 8.0f), actions_[action_],
+                      {0.95f, 0.90f, 0.70f, 1.0f}, 1);
+    }
+    DrawDebugText(renderer, {56.0f, 688.0f},
+                  "ARROWS/WASD SELECT   ENTER/A CONFIRM   TAB/B CLOSE   MOUSE CLICK",
+                  {0.65f, 0.65f, 0.62f, 1.0f}, 1);
+    (void)window_;
 }
 
 void DeadweightApp::MakeSounds()

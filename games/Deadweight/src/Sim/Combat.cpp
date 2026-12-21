@@ -318,6 +318,7 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
         if (defenderCombat.Exhausted)
             remainFactor_ *= kExhaustedBlockChipMul;
         remaining_ *= Clamp(remainFactor_, 0.12f, 0.85f);
+        remaining_ *= (1.0f - Clamp(defenderInventory.ArmorBlockChipResist(), 0.0f, 0.95f));
         stamina = Max(0.0f, stamina - defenderStats.BlockStaminaCost * Max(1.0f, guardStaminaMult));
         NoteStaminaSpent(defenderCombat, stamina);
         if (stamina <= 0.0f && defenderCombat.Phase != ActionPhase::Stagger) {
@@ -358,7 +359,9 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
 
     const Vec2 away_ = SafeFacing(defenderPosition - attackerPosition);
     const f32 resist_ = Max(0.35f, defenderStats.KnockbackResist);
-    defenderVelocity += away_ * (knockback / resist_) * (outcome_.Blocked ? 0.35f : 1.0f);
+    const f32 armorKnock_ = 1.0f - Clamp(defenderInventory.ArmorKnockbackResist(), 0.0f, 0.95f);
+    defenderVelocity +=
+        away_ * ((knockback * armorKnock_) / resist_) * (outcome_.Blocked ? 0.35f : 1.0f);
 
     outcome_.Landed = true;
     outcome_.Damage = remaining_;

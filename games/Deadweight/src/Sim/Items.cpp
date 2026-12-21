@@ -9,39 +9,40 @@ constexpr u8 kCursedBound = static_cast<u8>(ItemFlag::Cursed) | static_cast<u8>(
 
 constexpr ItemDef kItems[] = {
     {ItemId::None, "NONE", ItemKind::None, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-     ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Sword, "SWORD", ItemKind::Weapon, 8.0f, 4.0f, 8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-     ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Shield, "SHIELD", ItemKind::Offhand, 14.0f, 5.0f, 0.0f, 0.18f, 8.0f, 8.0f, 0.0f, 0.0f,
-     0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
-    {ItemId::HeavyArmor, "HEAVY ARMOR", ItemKind::Armor, 52.0f, 6.0f, 0.0f, 0.0f, 28.0f, 22.0f, 0.0f,
-     0.0f, 0, ArmorTier::Heavy, 1.0f, 1.0f, 1.0f},
+     0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
+    {ItemId::HeavyArmor, "HEAVY ARMOR", ItemKind::Armor, 40.0f, 6.0f, 0.0f, 0.0f, 55.0f, 50.0f, 0.0f,
+     0.0f, 0, ArmorTier::Heavy, false, 0, 1.0f, 1.0f, 1.0f, 1.13f, 0.35f, 0.25f, 1.0f, 1.0f},
     {ItemId::GoldIdol, "GOLD IDOL", ItemKind::Treasure, 22.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::CoinSack, "COIN SACK", ItemKind::Treasure, 28.0f, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::JeweledCrown, "JEWELED CROWN", ItemKind::Treasure, 24.0f, 24.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::RelicCoffer, "RELIC COFFER", ItemKind::Treasure, 30.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Draught, "DRAUGHT", ItemKind::Consumable, 4.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 28.0f,
-     20.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     20.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Dagger, "DAGGER", ItemKind::Weapon, 3.0f, 3.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-     ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Axe, "AXE", ItemKind::Weapon, 14.0f, 5.0f, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0,
-     ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Warhammer, "WARHAMMER", ItemKind::Weapon, 20.0f, 6.0f, 12.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0, ArmorTier::None, 1.0f, 1.0f, 1.0f},
+     0.0f, 0, ArmorTier::None, true, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::LightArmor, "LIGHT ARMOR", ItemKind::Armor, 14.0f, 4.0f, 0.0f, 0.0f, 10.0f, 6.0f, 0.0f,
-     0.0f, 0, ArmorTier::Light, 1.0f, 1.0f, 1.0f},
-    {ItemId::MediumArmor, "MEDIUM ARMOR", ItemKind::Armor, 30.0f, 5.0f, 0.0f, 0.0f, 18.0f, 12.0f,
-     0.0f, 0.0f, 0, ArmorTier::Medium, 1.0f, 1.0f, 1.0f},
+     0.0f, 0, ArmorTier::Light, false, 0, 1.0f, 1.0f, 1.0f, 1.00f, 0.00f, 0.00f, 1.0f, 1.0f},
+    {ItemId::MediumArmor, "MEDIUM ARMOR", ItemKind::Armor, 26.0f, 5.0f, 0.0f, 0.0f, 25.0f, 18.0f,
+     0.0f, 0.0f, 0, ArmorTier::Medium, false, 0, 1.0f, 1.0f, 1.0f, 1.05f, 0.15f, 0.10f, 1.0f, 1.0f},
     {ItemId::CursedIdol, "CURSED IDOL", ItemKind::Cursed, 20.0f, 36.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, kCursed, ArmorTier::None, 0.70f, 1.0f, 1.0f},
+     0.0f, kCursed, ArmorTier::None, false, 0, 0.70f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.25f, 1.0f},
     {ItemId::BloodCharm, "BLOOD CHARM", ItemKind::Cursed, 12.0f, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, kCursed, ArmorTier::None, 1.0f, 1.25f, 1.30f},
+     0.0f, kCursed, ArmorTier::None, false, 0, 1.0f, 1.25f, 1.30f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::GreedAmulet, "GREED AMULET", ItemKind::Cursed, 16.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-     0.0f, 0.0f, kCursedBound, ArmorTier::None, 0.85f, 1.10f, 1.0f},
+     0.0f, 0.0f, kCursedBound, ArmorTier::None, false, 0, 0.85f, 1.10f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+     1.50f},
 };
 
 } // namespace
@@ -62,7 +63,8 @@ bool IsTreasure(ItemId id)
 bool IsGear(ItemId id)
 {
     const ItemKind kind_ = GetItem(id).Kind;
-    return kind_ == ItemKind::Weapon || kind_ == ItemKind::Offhand || kind_ == ItemKind::Armor;
+    return kind_ == ItemKind::Weapon || kind_ == ItemKind::Offhand || kind_ == ItemKind::Armor ||
+           kind_ == ItemKind::Cursed;
 }
 
 bool IsWeapon(ItemId id)
@@ -78,6 +80,16 @@ bool IsArmor(ItemId id)
 bool IsCursed(ItemId id)
 {
     return HasItemFlag(id, ItemFlag::Cursed) || GetItem(id).Kind == ItemKind::Cursed;
+}
+
+bool IsArtifact(ItemId id)
+{
+    return GetItem(id).Kind == ItemKind::Cursed;
+}
+
+bool IsTwoHanded(ItemId id)
+{
+    return GetItem(id).TwoHanded;
 }
 
 bool HasItemFlag(ItemId id, ItemFlag flag)
@@ -103,6 +115,11 @@ const char* ArmorTierName(ArmorTier tier)
         return "NONE";
     }
     return "NONE";
+}
+
+f32 BaseSaleValue(ItemId id)
+{
+    return GetItem(id).GreedValue;
 }
 
 } // namespace Deadweight

@@ -258,9 +258,9 @@ TEST(FrameWeightDoesNotApplyArmorAttackTiming)
     CHECK(armored_.m_Weight.ArmorWeight > 0.0f);
     CHECK_NEAR(armored_.m_Weight.ArmorWeight, armorWeight_);
     CHECK(armored_.Stats().AttackWindupMul > 1.0f);
-    CHECK_NEAR(armored_.Stats().AttackWindupMul, ArmorAttackMul(armorWeight_));
+    CHECK_NEAR(armored_.Stats().AttackWindupMul, GetItem(ItemId::HeavyArmor).AttackTimingMul);
     CHECK_NEAR(armored_.Stats().AttackActiveMul, 1.0f);
-    CHECK_NEAR(armored_.Stats().AttackRecoveryMul, ArmorAttackMul(armorWeight_));
+    CHECK_NEAR(armored_.Stats().AttackRecoveryMul, GetItem(ItemId::HeavyArmor).AttackTimingMul);
 }
 
 TEST(HeavyArmorSlightlySlowsAttackTiming)

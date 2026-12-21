@@ -14,8 +14,9 @@ namespace Deadweight {
 
 inline constexpr f32 kPlayerRadius = 12.0f;
 inline constexpr f32 kFixedStep = 1.0f / 120.0f;
+inline constexpr f32 kInventoryTimeScale = 0.5f;
 
-enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded };
+enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
 
 enum class SimEventKind : u8 {
     Swing,
@@ -59,6 +60,7 @@ struct PlayerCommand {
     bool SwapWeapon = false;
     bool SelectPrimary = false;
     bool SelectSecondary = false;
+    bool InventoryOpen = false;
 };
 
 struct FloatingText {
@@ -103,6 +105,17 @@ public:
     [[nodiscard]] f32 GetHitStop() const { return m_HitStop; }
     [[nodiscard]] f32 GetShake() const { return m_Shake; }
     [[nodiscard]] Scenario GetScenario() const { return m_Scenario; }
+    [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
+    [[nodiscard]] bool CanEditEquipment() const;
+    void SetInventoryOpen(bool open);
+    bool TryInventoryEquip(ItemId item);
+    bool TryInventoryUnequip(EquipSlot slot);
+    bool TryInventoryTransfer(ItemId item);
+    bool TryInventoryDrop(ItemId item);
+    [[nodiscard]] StatPreview PreviewCurrentStats() const;
+    [[nodiscard]] StatPreview PreviewEquip(ItemId item) const;
+    [[nodiscard]] StatPreview PreviewUnequip(EquipSlot slot) const;
+    [[nodiscard]] bool CanAccessWornBackpackContents() const;
 
     void DebugSetPlayerPosition(Emerald::Vec2 position);
     void DebugSetEnemyPosition(usize index, Emerald::Vec2 position);
@@ -155,6 +168,8 @@ private:
     Scenario m_Scenario = Scenario::Organic;
     bool m_QueuedSwap = false;
     bool m_SwapPending = false;
+    bool m_InventoryOpen = false;
+    f32 m_InventoryTimeBank = 0.0f;
     ItemId m_SwapFrom = ItemId::None;
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();

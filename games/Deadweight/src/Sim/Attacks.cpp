@@ -113,7 +113,7 @@ const AttackDef* AttackTable()
 }
 
 WeaponDef MakeWeapon(ItemId id, const char* name, f32 weight, const AttackDef& light,
-                     const AttackDef& heavy)
+                     const AttackDef& heavy, bool twoHanded = false)
 {
     WeaponDef weapon_{};
     weapon_.Id = id;
@@ -122,6 +122,7 @@ WeaponDef MakeWeapon(ItemId id, const char* name, f32 weight, const AttackDef& l
     weapon_.SwapSeconds = 0.24f + 0.005f * weight;
     weapon_.Light = light;
     weapon_.Heavy = heavy;
+    weapon_.TwoHanded = twoHanded;
     return weapon_;
 }
 
@@ -130,7 +131,7 @@ const WeaponDef kWeapons[] = {
     MakeWeapon(ItemId::Dagger, "DAGGER", 3.0f, kDaggerLight, kDaggerHeavy),
     MakeWeapon(ItemId::Sword, "SWORD", 8.0f, kSwordLight, kSwordHeavy),
     MakeWeapon(ItemId::Axe, "AXE", 14.0f, kAxeLight, kAxeHeavy),
-    MakeWeapon(ItemId::Warhammer, "WARHAMMER", 20.0f, kHammerLight, kHammerHeavy),
+    MakeWeapon(ItemId::Warhammer, "WARHAMMER", 20.0f, kHammerLight, kHammerHeavy, true),
 };
 
 } // namespace

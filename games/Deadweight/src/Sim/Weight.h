@@ -125,7 +125,7 @@ struct WeightComponent {
     WeightStats Stats{};
 
     void Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
-                 f32 armorWeight = 0.0f);
+                 f32 armorWeight = 0.0f, f32 armorAttackTimingMul = -1.0f);
     [[nodiscard]] f32 TotalWeight() const
     {
         return EquippedWeight + BackpackWeight + OtherCarriedWeight;
@@ -142,6 +142,6 @@ struct WeightComponent {
 [[nodiscard]] WeightStats StatsForEncumbrance(f32 encumbrance);
 [[nodiscard]] WeightStats StatsForLoad(f32 weight, f32 capacity);
 [[nodiscard]] f32 ArmorAttackMul(f32 armorWeight);
-void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight);
+void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight, f32 armorAttackTimingMul = -1.0f);
 
 } // namespace Deadweight

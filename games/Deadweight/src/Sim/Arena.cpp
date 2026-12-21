@@ -71,6 +71,29 @@ void Arena::LoadScenario(Scenario scenario)
                 m_Player.m_Inventory.AddOtherCarried(item_);
         }
         break;
+    case Scenario::Skirmisher:
+        m_Player.m_Inventory.WearBackpack(LeatherPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Dagger);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Dagger);
+        m_Player.m_Inventory.AddToBackpack(ItemId::LightArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::LightArmor);
+        break;
+    case Scenario::Adventurer:
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Sword);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Sword);
+        m_Player.m_Inventory.AddToBackpack(ItemId::Shield);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Shield);
+        m_Player.m_Inventory.AddToBackpack(ItemId::MediumArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::MediumArmor);
+        break;
+    case Scenario::Juggernaut:
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Warhammer);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Warhammer);
+        m_Player.m_Inventory.AddToBackpack(ItemId::HeavyArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor);
+        break;
     }
 
     if (!m_Player.m_Inventory.AddToBackpack(ItemId::Draught))
@@ -225,11 +248,11 @@ void Arena::HandleMetaCommands(const PlayerCommand& command)
         return;
     }
     if (command.LoadLight)
-        LoadScenario(Scenario::Light);
+        LoadScenario(Scenario::Skirmisher);
     else if (command.LoadHeavy)
-        LoadScenario(Scenario::HeavyArmor);
+        LoadScenario(Scenario::Adventurer);
     else if (command.LoadOverloaded)
-        LoadScenario(Scenario::Overloaded);
+        LoadScenario(Scenario::Juggernaut);
 }
 
 bool Arena::CanEditEquipment() const

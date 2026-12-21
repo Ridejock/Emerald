@@ -2,11 +2,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "InputMap.h"
 
@@ -79,6 +91,56 @@ FacingSprite PickFacing(Vec2 facing)
     default:
         return {"ne", false};
     }
+}
+
+f32 CleanDisplayValue(f32 value)
+{
+    return std::fabs(value) < 0.0005f ? 0.0f : value;
+}
+
+std::string FormatOneDecimal(f32 value)
+{
+    char text_[32] = {};
+    std::snprintf(text_, sizeof(text_), "%.1f", CleanDisplayValue(value));
+    if (std::strcmp(text_, "-0.0") == 0)
+        return "0.0";
+    return text_;
+}
+
+std::string FormatWhole(f32 value)
+{
+    const int whole_ = static_cast<int>(std::lround(CleanDisplayValue(value)));
+    return std::to_string(whole_ == 0 ? 0 : whole_);
+}
+
+std::string FormatMitigationPercent(f32 mitigation)
+{
+    return FormatOneDecimal(CleanDisplayValue(mitigation) * 100.0f) + "%";
+}
+
+std::string FormatSignedPercent(f32 multiplier)
+{
+    const int percent_ = static_cast<int>(std::lround(CleanDisplayValue((multiplier - 1.0f) * 100.0f)));
+    if (percent_ > 0)
+        return "+" + std::to_string(percent_) + "%";
+    if (percent_ < 0)
+        return std::to_string(percent_) + "%";
+    return "+0%";
+}
+
+bool EnvFlagEnabled(const char* name)
+{
+#if defined(_WIN32)
+    char value_[32] = {};
+    const DWORD length_ =
+        GetEnvironmentVariableA(name, value_, static_cast<DWORD>(sizeof(value_)));
+    if (length_ == 0 || length_ >= sizeof(value_))
+        return false;
+    return value_[0] != '\0' && std::strcmp(value_, "0") != 0;
+#else
+    const char* value_ = std::getenv(name);
+    return value_ != nullptr && value_[0] != '\0' && value_[0] != '0';
+#endif
 }
 
 std::filesystem::path FindPhase0Root()
@@ -168,17 +230,11 @@ void DeadweightApp::OnStart()
     m_Camera.SetBounds({{0.0f, 0.0f}, {Deadweight::kArenaWidth, Deadweight::kArenaHeight}});
     m_Camera.SetPosition({Deadweight::kArenaWidth * 0.5f, Deadweight::kArenaHeight * 0.5f});
     m_Camera.Snap();
-    if (const char* showInventory_ = std::getenv("DEADWEIGHT_SHOW_INVENTORY");
-        showInventory_ != nullptr && showInventory_[0] != '\0' && showInventory_[0] != '0') {
-        m_Arena.LoadScenario(Deadweight::Scenario::Light);
-        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::Dagger);
-        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::Shield);
-        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::LightArmor);
-        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::BloodCharm);
-        m_Arena.DebugEquipPlayerItem(Deadweight::ItemId::Sword);
+    if (EnvFlagEnabled("DEADWEIGHT_SHOW_INVENTORY")) {
+        m_Arena.LoadScenario(Deadweight::Scenario::Skirmisher);
         m_ShowInventory = true;
         m_Arena.SetInventoryOpen(true);
-        m_InventoryIndex = 5;
+        m_InventoryIndex = 4;
         RebuildInventoryRows();
     }
 }
@@ -692,9 +748,9 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                        exhausted_ ? Vec4{0.78f, 0.48f, 0.22f, 1.0f} : Vec4{0.35f, 0.80f, 0.38f, 1.0f});
 
     const std::string weightLine_ =
-        "WEIGHT " + std::to_string(static_cast<int>(m_Arena.GetPlayerWeight() + 0.5f)) + " / " +
-        std::to_string(static_cast<int>(player_.m_Weight.Capacity + 0.5f)) + "  " +
-        std::to_string(static_cast<int>(stats_.LoadPercent + 0.5f)) + "%  " + TierName(stats_.Tier);
+        "WEIGHT " + FormatOneDecimal(m_Arena.GetPlayerWeight()) + " / " +
+        FormatOneDecimal(player_.m_Weight.Capacity) + "  " + FormatOneDecimal(stats_.LoadPercent) +
+        "%  " + TierName(stats_.Tier);
     DrawDebugText(renderer, {16.0f, 48.0f}, weightLine_, TierColor(stats_.Tier), 1);
     const std::string partsLine_ =
         "We " + std::to_string(static_cast<int>(player_.m_Weight.EquippedWeight + 0.5f)) + "  Wb " +
@@ -963,7 +1019,7 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
                       : Deadweight::GetItem(m_InventoryRows[i_]).Name;
         if (m_InventoryRows[i_] != Deadweight::ItemId::None) {
             label_ += "  ";
-            label_ += std::to_string(static_cast<int>(Deadweight::GetItem(m_InventoryRows[i_]).Weight));
+            label_ += FormatOneDecimal(Deadweight::GetItem(m_InventoryRows[i_]).Weight);
             label_ += "W";
         }
         DrawDebugText(renderer, {56.0f, y_}, label_,
@@ -975,8 +1031,8 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
     const std::string packLine_ =
         inventory_.HasBackpack()
             ? std::string(inventory_.GetBackpackSpec().Name) + "  CAP " +
-                  std::to_string(static_cast<int>(inventory_.GetBackpackSpec().Capacity)) + "  USED " +
-                  std::to_string(static_cast<int>(inventory_.BackpackContentsWeight() + 0.5f))
+                  FormatOneDecimal(inventory_.GetBackpackSpec().Capacity) + "  USED " +
+                  FormatOneDecimal(inventory_.BackpackContentsWeight())
             : "NO PACK  CONTENTS LOCKED";
     DrawDebugText(renderer, {500.0f, 230.0f}, packLine_, {0.95f, 0.86f, 0.45f, 1.0f}, 1);
 
@@ -987,9 +1043,8 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
         const Deadweight::ItemDef& def_ = Deadweight::GetItem(selected_);
         DrawDebugText(renderer, {500.0f, 276.0f}, def_.Name, {0.90f, 0.90f, 0.84f, 1.0f}, 1);
         const std::string detail_ =
-            std::string("W ") + std::to_string(static_cast<int>(def_.Weight)) + "  DEF " +
-            std::to_string(static_cast<int>(def_.Armor)) + "  POISE " +
-            std::to_string(static_cast<int>(def_.PoiseBonus));
+            std::string("W ") + FormatOneDecimal(def_.Weight) + "  DEF " +
+            FormatOneDecimal(def_.Armor) + "  POISE " + FormatWhole(def_.PoiseBonus);
         DrawDebugText(renderer, {500.0f, 294.0f}, detail_, {0.78f, 0.78f, 0.74f, 1.0f}, 1);
         if (Deadweight::IsTwoHanded(selected_))
             DrawDebugText(renderer, {500.0f, 312.0f}, "TWO-HANDED", {0.95f, 0.70f, 0.40f, 1.0f}, 1);
@@ -999,24 +1054,21 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
 
     DrawDebugText(renderer, {500.0f, 356.0f}, "LIVE PREVIEW", {0.55f, 0.90f, 0.70f, 1.0f}, 1);
     const std::string weightPreview_ =
-        "WEIGHT " + std::to_string(static_cast<int>(preview_.TotalWeight + 0.5f)) + " / " +
-        std::to_string(static_cast<int>(preview_.CarryCapacity + 0.5f)) + "  " +
-        Deadweight::TierName(preview_.Tier);
+        "WEIGHT " + FormatOneDecimal(preview_.TotalWeight) + " / " +
+        FormatOneDecimal(preview_.CarryCapacity) + "  " + Deadweight::TierName(preview_.Tier);
     DrawDebugText(renderer, {500.0f, 376.0f}, weightPreview_, TierColor(preview_.Tier), 1);
     const std::string combatPreview_ =
-        "DEF " + std::to_string(static_cast<int>(preview_.Defense + 0.5f)) + "  MIT " +
-        std::to_string(static_cast<int>(preview_.Mitigation * 1000.0f + 0.5f) / 10.0f) + "%  POISE " +
-        std::to_string(static_cast<int>(preview_.Poise + 0.5f));
+        "DEF " + FormatOneDecimal(preview_.Defense) + "  MIT " +
+        FormatMitigationPercent(preview_.Mitigation) + "  POISE " + FormatWhole(preview_.Poise);
     DrawDebugText(renderer, {500.0f, 394.0f}, combatPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
     const std::string movePreview_ =
-        "DMG " + std::to_string(static_cast<int>(preview_.Damage * 10.0f + 0.5f) / 10.0f) +
-        "  TIMING x" + std::to_string(preview_.AttackTiming).substr(0, 4) + "  SPD " +
-        std::to_string(static_cast<int>(preview_.MoveSpeed + 0.5f));
+        "DMG " + FormatOneDecimal(preview_.Damage) + "  TIMING " +
+        FormatSignedPercent(preview_.AttackTiming) + "  SPD " + FormatOneDecimal(preview_.MoveSpeed);
     DrawDebugText(renderer, {500.0f, 412.0f}, movePreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
     const std::string stamPreview_ =
-        "STAM REGEN x" + std::to_string(preview_.StaminaRegen).substr(0, 4) + "  COST x" +
-        std::to_string(preview_.StaminaCostMul).substr(0, 4) + "  PACK CAP " +
-        std::to_string(static_cast<int>(preview_.PackCapacity + 0.5f));
+        "STAM REGEN x" + FormatOneDecimal(preview_.StaminaRegen) + "  COST x" +
+        FormatOneDecimal(preview_.StaminaCostMul) + "  PACK CAP " +
+        FormatOneDecimal(preview_.PackCapacity);
     DrawDebugText(renderer, {500.0f, 430.0f}, stamPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
 
     const char* actions_[] = {"EQUIP", "UNEQUIP", "TRANSFER", "DROP", "CLOSE"};

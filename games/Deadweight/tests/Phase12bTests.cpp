@@ -529,6 +529,41 @@ TEST(DWP1002B_InventoryClosesOnDamageAndBlocksMoveAttackAndBusyEdits)
     CHECK(!swapArena_.TryInventoryEquip(ItemId::LightArmor));
 }
 
+TEST(PlaytestLoadoutsShareEquivalentEnemyEncounters)
+{
+    Arena skirmisher_;
+    skirmisher_.LoadScenario(Scenario::Skirmisher);
+    CHECK(skirmisher_.GetInventory().GetPrimaryWeapon() == ItemId::Dagger);
+    CHECK(skirmisher_.GetInventory().GetEquipped(EquipSlot::Armor) == ItemId::LightArmor);
+    CHECK(skirmisher_.GetInventory().GetEquipped(EquipSlot::Offhand) == ItemId::None);
+
+    Arena adventurer_;
+    adventurer_.LoadScenario(Scenario::Adventurer);
+    CHECK(adventurer_.GetInventory().GetPrimaryWeapon() == ItemId::Sword);
+    CHECK(adventurer_.GetInventory().GetEquipped(EquipSlot::Offhand) == ItemId::Shield);
+    CHECK(adventurer_.GetInventory().GetEquipped(EquipSlot::Armor) == ItemId::MediumArmor);
+
+    Arena juggernaut_;
+    juggernaut_.LoadScenario(Scenario::Juggernaut);
+    CHECK(juggernaut_.GetInventory().GetPrimaryWeapon() == ItemId::Warhammer);
+    CHECK(juggernaut_.GetInventory().GetEquipped(EquipSlot::Armor) == ItemId::HeavyArmor);
+    CHECK(juggernaut_.GetInventory().GetEquipped(EquipSlot::Offhand) == ItemId::None);
+
+    CHECK(skirmisher_.GetEnemies().size() == adventurer_.GetEnemies().size());
+    CHECK(adventurer_.GetEnemies().size() == juggernaut_.GetEnemies().size());
+    for (usize i_ = 0; i_ < skirmisher_.GetEnemies().size(); ++i_) {
+        CHECK(skirmisher_.GetEnemies()[i_].m_Kind == adventurer_.GetEnemies()[i_].m_Kind);
+        CHECK(adventurer_.GetEnemies()[i_].m_Kind == juggernaut_.GetEnemies()[i_].m_Kind);
+        CHECK_NEAR(skirmisher_.GetEnemies()[i_].m_Body.Position.x,
+                   adventurer_.GetEnemies()[i_].m_Body.Position.x);
+        CHECK_NEAR(adventurer_.GetEnemies()[i_].m_Body.Position.x,
+                   juggernaut_.GetEnemies()[i_].m_Body.Position.x);
+        CHECK_NEAR(skirmisher_.GetEnemies()[i_].m_Body.Position.y,
+                   juggernaut_.GetEnemies()[i_].m_Body.Position.y);
+        CHECK_NEAR(skirmisher_.GetEnemies()[i_].m_Health, juggernaut_.GetEnemies()[i_].m_Health);
+    }
+}
+
 TEST(DWP1002B_ExistingRegressionSuiteRemainsTheBaseline)
 {
     CHECK_NEAR(GetItem(ItemId::Dagger).Weight, 3.0f);

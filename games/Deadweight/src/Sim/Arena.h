@@ -15,7 +15,7 @@ namespace Deadweight {
 inline constexpr f32 kPlayerRadius = 12.0f;
 inline constexpr f32 kFixedStep = 1.0f / 120.0f;
 
-enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded };
+enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
 
 enum class SimEventKind : u8 {
     Swing,

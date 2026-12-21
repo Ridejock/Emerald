@@ -31,14 +31,25 @@ inline constexpr f32 kBaseMaxHealth = 100.0f;
 inline constexpr f32 kBaseMaxStamina = 100.0f;
 inline constexpr f32 kBaseMaxPoise = 36.0f;
 
+// Continuous movement anchors. Live MoveSpeed / Accel / Decel come from E = W / C, not from
+// the named tier. Unencumbered matches the old Light feel; E = 1 matches old Overloaded.
 inline constexpr f32 kLightMoveMul = 1.15f;
 inline constexpr f32 kMediumMoveMul = 1.00f;
 inline constexpr f32 kHeavyMoveMul = 0.80f;
 inline constexpr f32 kOverloadedMoveMul = 0.55f;
+inline constexpr f32 kUnencumberedAccelMul = 1.25f;
+inline constexpr f32 kUnencumberedDecelMul = 1.30f;
+inline constexpr f32 kCapacityAccelMul = 0.38f;
+inline constexpr f32 kCapacityDecelMul = 0.34f;
+inline constexpr f32 kMinMoveSpeedMul = 0.35f;
+inline constexpr f32 kMinAccelMul = 0.22f;
+inline constexpr f32 kMinDecelMul = 0.20f;
+inline constexpr f32 kMoveFloorEncumbrance = 1.60f;
 
 struct WeightStats {
     WeightTier Tier = WeightTier::Light;
     f32 LoadPercent = 0.0f;
+    f32 Encumbrance = 0.0f; // E = W / C
     f32 MoveSpeedMul = 1.15f;
     f32 AccelMul = 1.25f;
     f32 DecelMul = 1.25f;
@@ -84,10 +95,12 @@ struct WeightComponent {
 };
 
 [[nodiscard]] f32 LoadPercent(f32 weight, f32 capacity);
+[[nodiscard]] f32 Encumbrance(f32 weight, f32 capacity);
 [[nodiscard]] WeightTier TierFromPercent(f32 loadPercent);
 [[nodiscard]] WeightTier TierFromLoad(f32 weight, f32 capacity);
 [[nodiscard]] const char* TierName(WeightTier tier);
 [[nodiscard]] WeightStats StatsForTier(WeightTier tier);
+[[nodiscard]] WeightStats StatsForEncumbrance(f32 encumbrance);
 [[nodiscard]] WeightStats StatsForLoad(f32 weight, f32 capacity);
 
 } // namespace Deadweight

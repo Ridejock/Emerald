@@ -27,19 +27,11 @@ TEST(WeightStatScalingAcrossTiers)
     const WeightStats heavy_ = StatsForTier(WeightTier::Heavy);
     const WeightStats overloaded_ = StatsForTier(WeightTier::Overloaded);
 
+    // Representative tier samples still get slower movement as the named load rises, but the
+    // live values come from continuous E rather than a hard cliff at the tier bound.
     CHECK(light_.MoveSpeedMul > medium_.MoveSpeedMul);
     CHECK(medium_.MoveSpeedMul > heavy_.MoveSpeedMul);
     CHECK(heavy_.MoveSpeedMul > overloaded_.MoveSpeedMul);
-    CHECK_NEAR(light_.MoveSpeedMul, kLightMoveMul);
-    CHECK_NEAR(medium_.MoveSpeedMul, kMediumMoveMul);
-    CHECK_NEAR(heavy_.MoveSpeedMul, kHeavyMoveMul);
-    CHECK_NEAR(overloaded_.MoveSpeedMul, kOverloadedMoveMul);
-    CHECK_NEAR(medium_.MoveSpeed, kBaseMoveSpeed);
-    CHECK_NEAR(medium_.Accel, kBaseAccel);
-    CHECK_NEAR(medium_.Decel, kBaseDecel);
-    CHECK_NEAR(light_.MoveSpeed, kBaseMoveSpeed * kLightMoveMul);
-    CHECK_NEAR(heavy_.MoveSpeed, kBaseMoveSpeed * kHeavyMoveMul);
-    CHECK_NEAR(overloaded_.MoveSpeed, kBaseMoveSpeed * kOverloadedMoveMul);
     CHECK(light_.Accel > medium_.Accel);
     CHECK(medium_.Accel > heavy_.Accel);
     CHECK(heavy_.Accel > overloaded_.Accel);
@@ -107,6 +99,75 @@ TEST(WeightComponentUsesSharedRules)
     CHECK_NEAR(goblin_.TotalWeight(), 30.0f);
     CHECK(goblin_.Stats.Tier == WeightTier::Overloaded);
     CHECK(goblin_.Stats.MoveSpeedMul < StatsForTier(WeightTier::Medium).MoveSpeedMul);
+}
+
+TEST(ContinuousMovementScalesWithEncumbrance)
+{
+    const f32 samples_[] = {0.0f, 0.15f, 0.30f, 0.45f, 0.65f, 0.80f, 1.00f, 1.30f};
+    WeightStats previous_ = StatsForEncumbrance(samples_[0]);
+    CHECK_NEAR(previous_.Encumbrance, 0.0f);
+    CHECK_NEAR(previous_.MoveSpeedMul, kLightMoveMul);
+    CHECK_NEAR(previous_.MoveSpeed, kBaseMoveSpeed * kLightMoveMul);
+    CHECK_NEAR(previous_.AccelMul, kUnencumberedAccelMul);
+    CHECK_NEAR(previous_.DecelMul, kUnencumberedDecelMul);
+    CHECK(previous_.Tier == WeightTier::Light);
+
+    for (usize i_ = 1; i_ < sizeof(samples_) / sizeof(samples_[0]); ++i_) {
+        const WeightStats current_ = StatsForEncumbrance(samples_[i_]);
+        CHECK(current_.MoveSpeedMul < previous_.MoveSpeedMul);
+        CHECK(current_.AccelMul < previous_.AccelMul);
+        CHECK(current_.DecelMul < previous_.DecelMul);
+        CHECK(current_.MoveSpeed < previous_.MoveSpeed);
+        CHECK(current_.Accel < previous_.Accel);
+        CHECK(current_.Decel < previous_.Decel);
+        CHECK(current_.MoveSpeedMul > kMinMoveSpeedMul);
+        previous_ = current_;
+    }
+
+    // Named tier bounds stay labels; movement itself does not jump across 30 / 65 / 95.
+    const WeightStats justBelowLight_ = StatsForLoad(30.0f, 100.0f);
+    const WeightStats justAboveLight_ = StatsForLoad(30.1f, 100.0f);
+    CHECK(justBelowLight_.Tier == WeightTier::Light);
+    CHECK(justAboveLight_.Tier == WeightTier::Medium);
+    CHECK(justAboveLight_.MoveSpeedMul < justBelowLight_.MoveSpeedMul);
+    CHECK(justBelowLight_.MoveSpeedMul - justAboveLight_.MoveSpeedMul < 0.01f);
+
+    const WeightStats justBelowHeavy_ = StatsForLoad(65.0f, 100.0f);
+    const WeightStats justAboveHeavy_ = StatsForLoad(65.1f, 100.0f);
+    CHECK(justBelowHeavy_.Tier == WeightTier::Medium);
+    CHECK(justAboveHeavy_.Tier == WeightTier::Heavy);
+    CHECK(justBelowHeavy_.MoveSpeedMul - justAboveHeavy_.MoveSpeedMul < 0.01f);
+
+    const WeightStats justBelowOverload_ = StatsForLoad(95.0f, 100.0f);
+    const WeightStats justAboveOverload_ = StatsForLoad(95.1f, 100.0f);
+    CHECK(justBelowOverload_.Tier == WeightTier::Heavy);
+    CHECK(justAboveOverload_.Tier == WeightTier::Overloaded);
+    CHECK(justAboveOverload_.DodgeIsBrace);
+    CHECK(!justBelowOverload_.DodgeIsBrace);
+    CHECK(justBelowOverload_.MoveSpeedMul - justAboveOverload_.MoveSpeedMul < 0.01f);
+
+    const WeightStats atCapacity_ = StatsForEncumbrance(1.0f);
+    CHECK_NEAR(atCapacity_.MoveSpeedMul, kOverloadedMoveMul);
+    CHECK_NEAR(atCapacity_.AccelMul, kCapacityAccelMul);
+    CHECK_NEAR(atCapacity_.DecelMul, kCapacityDecelMul);
+
+    const WeightStats crushed_ = StatsForEncumbrance(4.0f);
+    CHECK_NEAR(crushed_.MoveSpeedMul, kMinMoveSpeedMul);
+    CHECK_NEAR(crushed_.AccelMul, kMinAccelMul);
+    CHECK_NEAR(crushed_.DecelMul, kMinDecelMul);
+    CHECK(crushed_.MoveSpeed > 0.0f);
+    CHECK(crushed_.Accel > 0.0f);
+    CHECK(crushed_.Decel > 0.0f);
+
+    WeightComponent goblin_{};
+    goblin_.FrameWeight = 8.0f;
+    goblin_.Capacity = 20.0f;
+    goblin_.Refresh(0.0f, 0.0f, 0.0f);
+    const f32 emptySpeed_ = goblin_.Stats.MoveSpeedMul;
+    goblin_.Refresh(0.0f, 0.0f, 22.0f);
+    CHECK(goblin_.Stats.MoveSpeedMul < emptySpeed_);
+    CHECK(goblin_.Stats.MoveSpeed > 0.0f);
+    CHECK_NEAR(goblin_.Stats.Encumbrance, 30.0f / 20.0f);
 }
 
 TEST(DiagonalWishIsNormalized)

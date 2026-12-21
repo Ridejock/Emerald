@@ -6,11 +6,67 @@ namespace Deadweight {
 
 f32 LoadPercent(f32 weight, f32 capacity)
 {
-    if (capacity <= 0.0f)
-        return 100.0f;
-    const f32 percent_ = (weight / capacity) * 100.0f;
-    return Emerald::Max(0.0f, percent_);
+    return Encumbrance(weight, capacity) * 100.0f;
 }
+
+f32 Encumbrance(f32 weight, f32 capacity)
+{
+    if (capacity <= 0.0f)
+        return 1.0f;
+    return Emerald::Max(0.0f, weight / capacity);
+}
+
+namespace {
+
+f32 SmoothStep01(f32 t)
+{
+    t = Emerald::Clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Strictly decreasing until the floor. Smoothstep keeps the slope continuous at E = 0, 1,
+// and the floor so movement never cliffs at the named tier bounds.
+f32 ContinuousMul(f32 encumbrance, f32 unencumbered, f32 atCapacity, f32 floor)
+{
+    const f32 e_ = Emerald::Max(0.0f, encumbrance);
+    if (e_ <= 1.0f)
+        return Emerald::Lerp(unencumbered, atCapacity, SmoothStep01(e_));
+    if (e_ >= kMoveFloorEncumbrance)
+        return floor;
+    const f32 t_ = SmoothStep01((e_ - 1.0f) / (kMoveFloorEncumbrance - 1.0f));
+    return Emerald::Lerp(atCapacity, floor, t_);
+}
+
+void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
+{
+    stats.Encumbrance = Emerald::Max(0.0f, encumbrance);
+    stats.MoveSpeedMul =
+        ContinuousMul(stats.Encumbrance, kLightMoveMul, kOverloadedMoveMul, kMinMoveSpeedMul);
+    stats.AccelMul =
+        ContinuousMul(stats.Encumbrance, kUnencumberedAccelMul, kCapacityAccelMul, kMinAccelMul);
+    stats.DecelMul =
+        ContinuousMul(stats.Encumbrance, kUnencumberedDecelMul, kCapacityDecelMul, kMinDecelMul);
+    stats.MoveSpeed = kBaseMoveSpeed * stats.MoveSpeedMul;
+    stats.Accel = kBaseAccel * stats.AccelMul;
+    stats.Decel = kBaseDecel * stats.DecelMul;
+}
+
+f32 RepresentativeEncumbrance(WeightTier tier)
+{
+    switch (tier) {
+    case WeightTier::Light:
+        return 0.15f;
+    case WeightTier::Medium:
+        return 0.475f;
+    case WeightTier::Heavy:
+        return 0.80f;
+    case WeightTier::Overloaded:
+        return 1.10f;
+    }
+    return 0.15f;
+}
+
+} // namespace
 
 WeightTier TierFromPercent(f32 loadPercent)
 {
@@ -148,17 +204,23 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DodgeIsBrace = true;
         break;
     }
-    stats_.MoveSpeed = kBaseMoveSpeed * stats_.MoveSpeedMul;
-    stats_.Accel = kBaseAccel * stats_.AccelMul;
-    stats_.Decel = kBaseDecel * stats_.DecelMul;
+    ApplyContinuousMovement(stats_, RepresentativeEncumbrance(tier));
+    stats_.LoadPercent = stats_.Encumbrance * 100.0f;
+    return stats_;
+}
+
+WeightStats StatsForEncumbrance(f32 encumbrance)
+{
+    const f32 e_ = Emerald::Max(0.0f, encumbrance);
+    WeightStats stats_ = StatsForTier(TierFromPercent(e_ * 100.0f));
+    stats_.LoadPercent = e_ * 100.0f;
+    ApplyContinuousMovement(stats_, e_);
     return stats_;
 }
 
 WeightStats StatsForLoad(f32 weight, f32 capacity)
 {
-    WeightStats stats_ = StatsForTier(TierFromLoad(weight, capacity));
-    stats_.LoadPercent = LoadPercent(weight, capacity);
-    return stats_;
+    return StatsForEncumbrance(Encumbrance(weight, capacity));
 }
 
 void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight)

@@ -6,6 +6,9 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Sim/Movement.h"
+#include "Sim/Rng.h"
+
 namespace Deadweight {
 
 namespace {
@@ -27,12 +30,42 @@ Arena::Arena()
 
 void Arena::Reset()
 {
+    if (m_PlayMode == PlayMode::Dungeon) {
+        LoadDungeon(m_DungeonSeed, m_DungeonConfig);
+        return;
+    }
     m_Scenario = Scenario::Organic;
     SetupOrganic();
 }
 
+void Arena::EnterSandbox()
+{
+    m_PlayMode = PlayMode::Sandbox;
+    m_Dungeon = {};
+    Reset();
+}
+
+void Arena::LoadDungeon(u64 seed, DungeonConfig config)
+{
+    m_PlayMode = PlayMode::Dungeon;
+    m_DungeonSeed = seed;
+    m_DungeonConfig = config;
+    m_Dungeon = DungeonFloor::Generate(seed, config);
+    m_Scenario = Scenario::Organic;
+    SetupDungeon();
+}
+
+void Arena::RerollDungeon()
+{
+    LoadDungeon(MixSeed(m_DungeonSeed, 0xA11CEu), m_DungeonConfig);
+}
+
 void Arena::LoadScenario(Scenario scenario)
 {
+    if (m_PlayMode == PlayMode::Dungeon) {
+        ApplyDungeonLoadout(scenario);
+        return;
+    }
     SetupOrganic();
     m_Scenario = scenario;
     m_Player.m_Inventory.Clear();
@@ -108,8 +141,86 @@ void Arena::LoadScenario(Scenario scenario)
     m_InventoryTimeBank = 0.0f;
 }
 
+void Arena::SetupDungeon()
+{
+    m_Player = MakePlayer();
+    m_Player.m_Body.Position = m_Dungeon.GetStartSpawn();
+    m_Player.m_Body.Velocity = {};
+    m_Loot.Clear();
+    m_Enemies.clear();
+    m_FloatingTexts.clear();
+    m_Events.clear();
+    m_ChestClosed = true;
+    m_ChestPosition = {-1000.0f, -1000.0f};
+    m_HitStop = 0.0f;
+    m_Shake = 0.0f;
+    m_QueuedSwap = false;
+    m_SwapPending = false;
+    m_SwapFrom = ItemId::None;
+    m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
+    m_Player.RefreshWeight();
+}
+
+void Arena::ApplyDungeonLoadout(Scenario scenario)
+{
+    const u64 seed_ = m_DungeonSeed;
+    const DungeonConfig config_ = m_DungeonConfig;
+    LoadDungeon(seed_, config_);
+    m_Scenario = scenario;
+    if (scenario == Scenario::Organic)
+        return;
+    m_Player.m_Inventory.Clear();
+    m_Loot.Clear();
+
+    switch (scenario) {
+    case Scenario::Organic:
+        return;
+    case Scenario::Light:
+    case Scenario::HeavyArmor:
+    case Scenario::Overloaded:
+        break;
+    case Scenario::Skirmisher:
+        m_Player.m_Inventory.WearBackpack(LeatherPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Dagger);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Dagger);
+        m_Player.m_Inventory.AddToBackpack(ItemId::LightArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::LightArmor);
+        break;
+    case Scenario::Adventurer:
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Sword);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Sword);
+        m_Player.m_Inventory.AddToBackpack(ItemId::Shield);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Shield);
+        m_Player.m_Inventory.AddToBackpack(ItemId::MediumArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::MediumArmor);
+        break;
+    case Scenario::Juggernaut:
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+        m_Player.m_Inventory.AddToBackpack(ItemId::Warhammer);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::Warhammer);
+        m_Player.m_Inventory.AddToBackpack(ItemId::HeavyArmor);
+        m_Player.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor);
+        break;
+    }
+
+    if (!m_Player.m_Inventory.HasBackpack())
+        m_Player.m_Inventory.WearBackpack(ExpeditionPack());
+    if (!m_Player.m_Inventory.AddToBackpack(ItemId::Draught))
+        m_Player.m_Inventory.AddOtherCarried(ItemId::Draught);
+    m_Player.RefreshWeight();
+    m_Player.m_Health = m_Player.m_MaxHealth;
+    m_Player.m_Stamina = m_Player.m_MaxStamina;
+    m_Player.m_Poise = m_Player.m_MaxPoise;
+    m_Player.m_Combat = {};
+    m_Player.m_Alive = true;
+    m_Player.m_Body.Position = m_Dungeon.GetStartSpawn();
+}
+
 void Arena::SetupOrganic()
 {
+    m_PlayMode = PlayMode::Sandbox;
     m_Player = MakePlayer();
     m_Loot.Clear();
     m_Loot.Spawn(ItemId::Dagger, {96.0f, 168.0f});
@@ -249,6 +360,7 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
     FinishMove(m_Player);
     for (Entity& enemy_ : m_Enemies)
         FinishMove(enemy_);
+    ConstrainLoot();
     RefreshAllWeights();
 }
 
@@ -394,7 +506,10 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
     if (command.Drop) {
         const ItemId dropped_ = m_Player.m_Inventory.DropLast();
         if (dropped_ != ItemId::None) {
-            m_Loot.Spawn(dropped_, m_Player.m_Body.Position + m_Player.m_Body.Facing * 22.0f);
+            Vec2 dropAt_ = m_Player.m_Body.Position + m_Player.m_Body.Facing * 22.0f;
+            if (m_PlayMode == PlayMode::Dungeon)
+                dropAt_ = m_Dungeon.ClampPoint(dropAt_, 8.0f);
+            m_Loot.Spawn(dropped_, dropAt_);
             PushEvent(SimEventKind::Drop, m_Player.m_Body.Position);
             PushText(m_Player.m_Body.Position, "DROP", {0.95f, 0.82f, 0.35f, 1.0f});
         }
@@ -402,7 +517,10 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
     if (command.DesperateEscape) {
         const DroppedBackpack dropped_ = m_Player.m_Inventory.DropBackpack();
         if (dropped_.Dropped) {
-            m_Loot.SpawnPack(dropped_, m_Player.m_Body.Position);
+            Vec2 packAt_ = m_Player.m_Body.Position;
+            if (m_PlayMode == PlayMode::Dungeon)
+                packAt_ = m_Dungeon.ClampPoint(packAt_, 10.0f);
+            m_Loot.SpawnPack(dropped_, packAt_);
             PushEvent(SimEventKind::Drop, m_Player.m_Body.Position);
             PushText(m_Player.m_Body.Position, "ESCAPE", {0.45f, 0.95f, 0.70f, 1.0f});
         }
@@ -748,7 +866,45 @@ void Arena::FinishMove(Entity& entity)
 {
     if (!entity.m_Alive)
         return;
-    ResolveBodyWalls(entity.m_Body);
+    if (m_PlayMode == PlayMode::Dungeon)
+        m_Dungeon.ResolveBody(entity.m_Body);
+    else
+        ResolveBodyWalls(entity.m_Body);
+}
+
+void Arena::ConstrainLoot()
+{
+    if (m_PlayMode != PlayMode::Dungeon)
+        return;
+    auto clamp_ = [](Vec2 position, f32 radius, void* context) {
+        const DungeonFloor* floor_ = static_cast<const DungeonFloor*>(context);
+        return floor_->ClampPoint(position, radius);
+    };
+    m_Loot.ClampPositions(clamp_, &m_Dungeon, 8.0f);
+}
+
+Emerald::Vec2 Arena::GetWorldSize() const
+{
+    if (m_PlayMode == PlayMode::Dungeon)
+        return m_Dungeon.WorldSize();
+    return {kArenaWidth, kArenaHeight};
+}
+
+i32 Arena::FindRoomAt(Vec2 position) const
+{
+    if (m_PlayMode != PlayMode::Dungeon)
+        return -1;
+    return m_Dungeon.FindRoomAt(position);
+}
+
+bool Arena::IsWalkable(Vec2 position) const
+{
+    if (m_PlayMode != PlayMode::Dungeon) {
+        const Emerald::Aabb bounds_ = PlayableBounds();
+        return position.x >= bounds_.Min.x && position.y >= bounds_.Min.y &&
+               position.x <= bounds_.Max.x && position.y <= bounds_.Max.y;
+    }
+    return m_Dungeon.IsWalkable(position);
 }
 
 void Arena::RefreshAllWeights()
@@ -760,12 +916,16 @@ void Arena::RefreshAllWeights()
 
 bool Arena::IsArenaClear() const
 {
+    if (m_PlayMode == PlayMode::Dungeon)
+        return false;
     return LivingEnemyCount() == 0;
 }
 
 void Arena::DebugSetPlayerPosition(Vec2 position)
 {
     m_Player.m_Body.Position = position;
+    if (m_PlayMode == PlayMode::Dungeon)
+        m_Dungeon.ResolveBody(m_Player.m_Body);
 }
 
 void Arena::DebugSetEnemyPosition(usize index, Vec2 position)
@@ -833,11 +993,15 @@ void Arena::DebugSetPlayerStamina(f32 stamina)
 
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)
 {
+    if (m_PlayMode == PlayMode::Dungeon)
+        position = m_Dungeon.ClampPoint(position, 8.0f);
     m_Loot.Spawn(item, position);
 }
 
 void Arena::SpawnGroundPack(const DroppedBackpack& pack, Vec2 position)
 {
+    if (m_PlayMode == PlayMode::Dungeon)
+        position = m_Dungeon.ClampPoint(position, 10.0f);
     m_Loot.SpawnPack(pack, position);
 }
 
@@ -933,11 +1097,14 @@ bool Arena::TryLootNearby()
 void Arena::DropEntityLoot(Entity& entity)
 {
     const DroppedBackpack dropped_ = entity.m_Inventory.DropBackpack();
+    Vec2 dropAt_ = entity.m_Body.Position;
+    if (m_PlayMode == PlayMode::Dungeon)
+        dropAt_ = m_Dungeon.ClampPoint(dropAt_, 10.0f);
     if (dropped_.Dropped)
-        m_Loot.SpawnPack(dropped_, entity.m_Body.Position);
+        m_Loot.SpawnPack(dropped_, dropAt_);
     const std::vector<ItemId> loose_ = entity.m_Inventory.DumpOtherCarried();
     if (!loose_.empty())
-        m_Loot.SpawnMany(loose_, entity.m_Body.Position);
+        m_Loot.SpawnMany(loose_, dropAt_);
     entity.RefreshWeight();
 }
 

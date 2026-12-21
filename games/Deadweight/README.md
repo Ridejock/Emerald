@@ -1,8 +1,12 @@
-# Deadweight — Phase 1.2b
+# Deadweight — Phase 1.3
 
-A single-arena prototype of Deadweight's weight-driven combat. Everything you carry makes you
-stronger and heavier. This build exists to prove that Light, Heavy Armor, and Overloaded fights
-feel different before rooms, loot tables, or meta-progression.
+Room-based procedural dungeon generation and traversal, built on the Phase 1.2b weight-driven
+combat sandbox. Each floor is one persistent simulation: rooms, corridors, dropped packs, and
+loose items stay in place while you walk the whole layout.
+
+Phase 1.3 generates and traverses the floor only. Enemy encounters, room-clearing locks, and
+loot placement belong to Phase 1.4. Room roles (`Start`, `Combat`, `Loot`, `Boss`) are metadata
+and visual accents for now.
 
 ## Build and run
 
@@ -36,27 +40,27 @@ Escape / Start opens a pause overlay with this same help.
 | Inventory | Tab | D-pad Down or RB |
 | Pause | Escape | Start |
 
-Weapon swap: `C` on keyboard or `RB` on controller. `Q` stays Draught, `R` stays arena reset, and
-`1`/`2`/`3` load Skirmisher / Adventurer / Juggernaut. `Z`/`X`/`V` toggle sword / shield / armor,
-`G` drops the last item, Enter quits from pause.
+Weapon swap: `C` on keyboard or `RB` on controller. `Q` stays Draught. `1`/`2`/`3` load
+Skirmisher / Adventurer / Juggernaut. `Z`/`X`/`V` toggle sword / shield / armor, `G` drops the
+last item, Enter quits from pause.
 
-Tab / D-pad Down opens the interactive inventory. The dungeon keeps running. WASD / arrows /
-D-pad move the selection, Enter / A / E confirm, left/right pick Equip, Unequip, Transfer, Drop,
-or Close, and mouse clicks select rows and actions. Movement and attacks are locked while the
-panel is open. Taking a hit closes it.
+Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, and `F6` toggles the
+Phase 0/1.2 combat sandbox. The minimap in the top-right shows room roles (Start green, Combat
+stone, Loot gold, Boss crimson), corridors, the player, dropped packs, and the current seed.
+
+Tab / D-pad Down opens the interactive inventory. The dungeon keeps running at 50% speed. WASD /
+arrows / D-pad move the selection, Enter / A / E confirm, left/right pick Equip, Unequip,
+Transfer, Drop, or Close, and mouse clicks select rows and actions. Movement and attacks are
+locked while the panel is open. Taking a hit closes it.
 
 ## Validation scenarios
 
-1. **Skirmisher** (`1`): Light Armor and Dagger. Fast committed swings against the shared arena
-   encounter.
-2. **Adventurer** (`2`): Medium Armor, Sword, and Shield. Same enemies as Skirmisher, with block
-   and medium mitigation.
-3. **Juggernaut** (`3`): Heavy Armor and Warhammer. Same enemies as the other two loadouts, with
-   slower swings and heavy mitigation.
+1. **Skirmisher** (`1`): Light Armor and Dagger.
+2. **Adventurer** (`2`): Medium Armor, Sword, and Shield.
+3. **Juggernaut** (`3`): Heavy Armor and Warhammer.
 
-Organic play starts with the sword equipped and one draught. Shield and armor lie near spawn; the
-chest is on the east wall. Goblins seek dropped treasure and slow down under the same weight tiers
-as the player.
+The default boot is a seeded dungeon floor. `F6` returns to the original arena encounter used by
+the Phase 0–1.2 combat tests.
 
 ## Systems
 
@@ -77,7 +81,8 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   Creature presets set capacity (Rat 5, Skeleton 20, Goblin 30, Armored Knight 60, Ogre 120)
   and `WeightTolerance` (default 1.0). Goblins steal one eligible item from an abandoned pack,
   refresh encumbrance, then flee.
-- `Movement` — eight-directional acceleration and arena collision
+- `Movement` — eight-directional acceleration and wall collision
+- `Dungeon` — seeded room graph (6–8 rooms), corridors, doorways, tile queries, and wall sliding
 - `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
   stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash. Stamina regen is
   20/sec after a 0.6s delay; reaching 0 enters Exhausted (no dodge or heavy, weaker block,

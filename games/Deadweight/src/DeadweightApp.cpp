@@ -227,8 +227,9 @@ void DeadweightApp::OnStart()
     m_Camera.SetViewSize({kViewWidth, kViewHeight});
     m_Camera.SetZoom(1.0f);
     m_Camera.SetPixelSnap(true);
-    m_Camera.SetBounds({{0.0f, 0.0f}, {Deadweight::kArenaWidth, Deadweight::kArenaHeight}});
-    m_Camera.SetPosition({Deadweight::kArenaWidth * 0.5f, Deadweight::kArenaHeight * 0.5f});
+    m_Arena.LoadDungeon(Deadweight::kDefaultDungeonSeed);
+    SyncCameraToWorld();
+    m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
     m_Camera.Snap();
     if (EnvFlagEnabled("DEADWEIGHT_SHOW_INVENTORY")) {
         m_Arena.LoadScenario(Deadweight::Scenario::Skirmisher);
@@ -280,7 +281,15 @@ void DeadweightApp::BindControls()
     input_.BindAction("HeavyScenario", {Key::Num2, Key::F2});
     input_.BindAction("OverloadedScenario", {Key::Num3, Key::F3});
     input_.BindAction("Reset", {Key::R});
+    input_.BindAction("NewSeed", {Key::N});
+    input_.BindAction("ToggleSandbox", {Key::F6});
     input_.BindAction("Quit", {Key::Enter});
+}
+
+void DeadweightApp::SyncCameraToWorld()
+{
+    const Vec2 size_ = m_Arena.GetWorldSize();
+    m_Camera.SetBounds({{0.0f, 0.0f}, {size_.x, size_.y}});
 }
 
 Deadweight::PlayerCommand DeadweightApp::ReadCommand()
@@ -334,6 +343,7 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
     }
     m_RanFixedStep = true;
     m_Arena.Step(dt, command_);
+    SyncCameraToWorld();
     if (m_ShowInventory && !m_Arena.IsInventoryOpen())
         m_ShowInventory = false;
     PlayEvents();
@@ -364,6 +374,24 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
         m_Paused = !m_Paused;
     if (m_Paused && GetInput().WasActionPressed("Quit"))
         Quit();
+    if (!m_Paused && GetInput().WasActionPressed("NewSeed") && m_Arena.IsDungeonMode()) {
+        m_Arena.RerollDungeon();
+        SyncCameraToWorld();
+        m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
+        m_Camera.Snap();
+    }
+    if (!m_Paused && GetInput().WasActionPressed("ToggleSandbox")) {
+        if (m_Arena.IsDungeonMode())
+            m_Arena.EnterSandbox();
+        else
+            m_Arena.LoadDungeon(m_Arena.GetDungeonSeed() == 0 ? Deadweight::kDefaultDungeonSeed
+                                                              : m_Arena.GetDungeonSeed());
+        SyncCameraToWorld();
+        m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
+        m_Camera.Snap();
+        m_ShowInventory = false;
+        m_Arena.SetInventoryOpen(false);
+    }
     if (!m_Paused && GetInput().WasActionPressed("Inventory")) {
         const bool padToggle_ =
             GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
@@ -541,8 +569,77 @@ void DeadweightApp::UpdateFx(f32 dt)
                m_Fx.end());
 }
 
+void DeadweightApp::DrawDungeon(Emerald::Renderer2D& renderer)
+{
+    const Deadweight::DungeonFloor& floor_ = m_Arena.GetDungeon();
+    const Vec2 size_ = floor_.WorldSize();
+    renderer.FillRect({0.0f, 0.0f}, size_, {0.05f, 0.045f, 0.04f, 1.0f});
+
+    const Emerald::Rect2D visible_ = m_Camera.GetVisibleBounds();
+    const f32 tile_ = floor_.GetTileSize();
+    const i32 minX_ = std::max(0, static_cast<i32>(std::floor(visible_.Min.x / tile_)) - 1);
+    const i32 minY_ = std::max(0, static_cast<i32>(std::floor(visible_.Min.y / tile_)) - 1);
+    const i32 maxX_ = std::min(floor_.GetWidth() - 1, static_cast<i32>(std::floor(visible_.Max.x / tile_)) + 1);
+    const i32 maxY_ =
+        std::min(floor_.GetHeight() - 1, static_cast<i32>(std::floor(visible_.Max.y / tile_)) + 1);
+
+    const char* floors_[] = {"tiles/floor_stone_clean.png", "tiles/floor_stone_cracked.png",
+                             "tiles/floor_stone_moss.png", "tiles/floor_stone_blood.png"};
+    for (i32 y_ = minY_; y_ <= maxY_; ++y_) {
+        for (i32 x_ = minX_; x_ <= maxX_; ++x_) {
+            const Deadweight::TileKind kind_ = floor_.TileAt(x_, y_);
+            const Vec2 at_{static_cast<f32>(x_) * tile_, static_cast<f32>(y_) * tile_};
+            if (kind_ == Deadweight::TileKind::Void)
+                continue;
+            if (kind_ == Deadweight::TileKind::Wall) {
+                const char* wall_ =
+                    ((x_ + y_) % 5) == 0 ? "tiles/wall_stone_moss.png" : "tiles/wall_stone_clean.png";
+                if (FindSprite(wall_))
+                    renderer.DrawSprite(*FindSprite(wall_), at_, {.Origin = {0.0f, 0.0f}, .PixelSnap = true});
+                else
+                    renderer.FillRect(at_, {tile_, tile_}, {0.22f, 0.20f, 0.18f, 1.0f});
+                continue;
+            }
+
+            const u32 hash_ = static_cast<u32>(x_ * 17 + y_ * 31);
+            const char* floorTile_ = floors_[0];
+            if ((hash_ % 11) == 0)
+                floorTile_ = floors_[1];
+            else if ((hash_ % 13) == 0)
+                floorTile_ = floors_[2];
+            else if (kind_ == Deadweight::TileKind::Corridor)
+                floorTile_ = floors_[1];
+            if (FindSprite(floorTile_))
+                renderer.DrawSprite(*FindSprite(floorTile_), at_,
+                                    {.Origin = {0.0f, 0.0f}, .PixelSnap = true});
+            else
+                renderer.FillRect(at_, {tile_, tile_}, {0.28f, 0.26f, 0.24f, 1.0f});
+
+            const i32 roomId_ = floor_.FindRoomAt(floor_.TileCenter(x_, y_));
+            Vec4 tint_{0.0f, 0.0f, 0.0f, 0.0f};
+            if (roomId_ >= 0) {
+                const Deadweight::RoomType type_ =
+                    floor_.GetRooms()[static_cast<usize>(roomId_)].Type;
+                if (type_ == Deadweight::RoomType::Start)
+                    tint_ = {0.20f, 0.55f, 0.28f, 0.16f};
+                else if (type_ == Deadweight::RoomType::Loot)
+                    tint_ = {0.72f, 0.58f, 0.16f, 0.16f};
+                else if (type_ == Deadweight::RoomType::Boss)
+                    tint_ = {0.62f, 0.12f, 0.14f, 0.18f};
+            }
+            if (kind_ == Deadweight::TileKind::Doorway)
+                tint_ = {0.85f, 0.72f, 0.38f, 0.28f};
+            if (tint_.w > 0.0f)
+                renderer.FillRect(at_, {tile_, tile_}, tint_);
+        }
+    }
+}
+
 void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
 {
+    if (m_Arena.IsDungeonMode()) {
+        DrawDungeon(renderer);
+    } else {
     renderer.FillRect({0.0f, 0.0f}, {Deadweight::kArenaWidth, Deadweight::kArenaHeight},
                       {0.07f, 0.06f, 0.06f, 1.0f});
 
@@ -596,6 +693,7 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
     for (int i_ = 0; i_ < 4; ++i_)
         DrawSpriteOrFallback(renderer, decalSprites_[i_], decals_[i_], {0.5f, 0.5f},
                              {0.45f, 0.12f, 0.12f, 1.0f});
+    }
 
     struct SortedDraw {
         f32 Y = 0.0f;
@@ -604,11 +702,13 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
         Vec2 Position{};
     };
     std::vector<SortedDraw> draws_;
-    draws_.push_back({168.0f, 0, 0, {168.0f, 168.0f}});
-    draws_.push_back({168.0f, 0, 1, {632.0f, 168.0f}});
-    draws_.push_back({78.0f, 0, 2, {280.0f, 78.0f}});
-    draws_.push_back({78.0f, 0, 3, {520.0f, 78.0f}});
-    draws_.push_back({m_Arena.GetChestPosition().y + 12.0f, 0, 4, m_Arena.GetChestPosition()});
+    if (!m_Arena.IsDungeonMode()) {
+        draws_.push_back({168.0f, 0, 0, {168.0f, 168.0f}});
+        draws_.push_back({168.0f, 0, 1, {632.0f, 168.0f}});
+        draws_.push_back({78.0f, 0, 2, {280.0f, 78.0f}});
+        draws_.push_back({78.0f, 0, 3, {520.0f, 78.0f}});
+        draws_.push_back({m_Arena.GetChestPosition().y + 12.0f, 0, 4, m_Arena.GetChestPosition()});
+    }
 
     const auto& items_ = m_Arena.GetGroundItems();
     for (usize i_ = 0; i_ < items_.size(); ++i_) {
@@ -791,6 +891,9 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     DrawDebugText(renderer, {16.0f, 144.0f}, "PAD LS/RS  RT LIGHT  LT HEAVY  A DODGE  Y BLOCK  RB SWAP",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
 
+    if (m_Arena.IsDungeonMode())
+        DrawMinimap(renderer);
+
     if (m_ShowInventory)
         DrawInventoryPanel(renderer);
 
@@ -836,7 +939,7 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                       "BACK / LB DROP PACK    DPAD DOWN INVENTORY    RB SWAP    START PAUSE",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 216.0f),
-                      "C / RB SWAP    1/2/3 SCENARIOS    R RESET    Z/X/V GEAR",
+                      "C / RB SWAP    1/2/3 LOADOUTS    R RESET    N NEW SEED    F6 SANDBOX",
                       {0.60f, 0.60f, 0.58f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 240.0f), "ESC RESUME     ENTER QUIT",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);
@@ -972,6 +1075,61 @@ void DeadweightApp::HandleInventoryUi()
         m_ShowInventory = false;
         m_Arena.SetInventoryOpen(false);
     }
+}
+
+void DeadweightApp::DrawMinimap(Emerald::Renderer2D& renderer)
+{
+    const Deadweight::DungeonFloor& floor_ = m_Arena.GetDungeon();
+    const Emerald::Vec2i window_ = GetWindowSize();
+    const f32 mapW_ = 196.0f;
+    const f32 mapH_ = 132.0f;
+    const Vec2 origin_{static_cast<f32>(window_.x) - mapW_ - 12.0f, 12.0f};
+    renderer.FillPanel(origin_, {mapW_, mapH_ + 28.0f}, {0.04f, 0.04f, 0.05f, 0.86f},
+                       {0.45f, 0.40f, 0.32f, 1.0f});
+
+    const Vec2 world_ = floor_.WorldSize();
+    const f32 scale_ = std::min((mapW_ - 16.0f) / std::max(1.0f, world_.x),
+                                (mapH_ - 16.0f) / std::max(1.0f, world_.y));
+    const Vec2 mapOrigin_ = origin_ + Vec2(8.0f, 8.0f);
+
+    auto toMap_ = [&](Vec2 worldPos) {
+        return mapOrigin_ + Vec2(worldPos.x * scale_, worldPos.y * scale_);
+    };
+
+    for (const Deadweight::DungeonCorridor& corridor_ : floor_.GetCorridors()) {
+        if (corridor_.Path.size() < 2)
+            continue;
+        for (usize i_ = 1; i_ < corridor_.Path.size(); ++i_)
+            renderer.DrawLine(toMap_(corridor_.Path[i_ - 1]), toMap_(corridor_.Path[i_]),
+                              {0.45f, 0.42f, 0.38f, 1.0f});
+    }
+
+    for (const Deadweight::DungeonRoom& room_ : floor_.GetRooms()) {
+        Vec4 color_{0.42f, 0.40f, 0.38f, 0.95f};
+        if (room_.Type == Deadweight::RoomType::Start)
+            color_ = {0.28f, 0.78f, 0.38f, 0.95f};
+        else if (room_.Type == Deadweight::RoomType::Loot)
+            color_ = {0.90f, 0.74f, 0.22f, 0.95f};
+        else if (room_.Type == Deadweight::RoomType::Boss)
+            color_ = {0.78f, 0.16f, 0.18f, 0.95f};
+        const Vec2 min_ = toMap_({static_cast<f32>(room_.MinX) * floor_.GetTileSize(),
+                                  static_cast<f32>(room_.MinY) * floor_.GetTileSize()});
+        const Vec2 max_ = toMap_({static_cast<f32>(room_.MaxX + 1) * floor_.GetTileSize(),
+                                  static_cast<f32>(room_.MaxY + 1) * floor_.GetTileSize()});
+        renderer.FillRect(min_, max_ - min_, color_);
+    }
+
+    for (const Deadweight::GroundPack& pack_ : m_Arena.GetGroundPacks()) {
+        if (pack_.Alive)
+            renderer.FillRect(toMap_(pack_.Position) - Vec2(2.0f, 2.0f), {4.0f, 4.0f},
+                              {0.95f, 0.62f, 0.22f, 1.0f});
+    }
+    renderer.FillRect(toMap_(m_Arena.GetPlayer().m_Body.Position) - Vec2(2.5f, 2.5f), {5.0f, 5.0f},
+                      {0.45f, 0.80f, 1.0f, 1.0f});
+
+    const std::string seedLine_ = "SEED " + std::to_string(floor_.GetSeed()) + "   N REROLL";
+    DrawDebugText(renderer, origin_ + Vec2(8.0f, mapH_ + 8.0f), seedLine_,
+                  {0.85f, 0.82f, 0.70f, 1.0f}, 1);
 }
 
 void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)

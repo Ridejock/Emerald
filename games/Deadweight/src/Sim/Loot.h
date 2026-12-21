@@ -61,6 +61,8 @@ public:
     // Steals one eligible item from an abandoned pack. Prefers highest greed / equipment.
     ItemId StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity, ThiefKind thief);
     bool TryTakePack(Inventory& inventory, GroundPack& pack, ThiefKind thief);
+    void ClampPositions(Emerald::Vec2 (*clampPoint)(Emerald::Vec2, f32, void*), void* context,
+                        f32 radius);
 
 private:
     std::vector<GroundItem> m_Items;

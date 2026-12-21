@@ -4,6 +4,7 @@
 add_library(DeadweightCore STATIC
     src/Sim/Arena.cpp
     src/Sim/Attacks.cpp
+    src/Sim/Dungeon.cpp
     src/Sim/Combat.cpp
     src/Sim/Entity.cpp
     src/Sim/Inventory.cpp
@@ -42,6 +43,7 @@ if(EMERALD_BUILD_TESTS)
         tests/InventoryTests.cpp
         tests/Phase12Tests.cpp
         tests/Phase12bTests.cpp
+        tests/Phase13Tests.cpp
         tests/WeightTests.cpp
     )
     target_include_directories(DeadweightTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)

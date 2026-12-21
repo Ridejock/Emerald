@@ -170,6 +170,21 @@ bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)
     return true;
 }
 
+void LootWorld::ClampPositions(Emerald::Vec2 (*clampPoint)(Emerald::Vec2, f32, void*), void* context,
+                               f32 radius)
+{
+    if (clampPoint == nullptr)
+        return;
+    for (GroundItem& item_ : m_Items) {
+        if (item_.Alive)
+            item_.Position = clampPoint(item_.Position, radius, context);
+    }
+    for (GroundPack& pack_ : m_Packs) {
+        if (pack_.Alive)
+            pack_.Position = clampPoint(pack_.Position, radius, context);
+    }
+}
+
 u32 LootWorld::PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 range,
                             f32 minGreedValue)
 {

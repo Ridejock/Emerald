@@ -77,8 +77,8 @@ TEST(ArenaFacesAimIndependentlyOfMove)
     command_.Aim = {0.0f, -1.0f};
     command_.HasAim = true;
     arena_.Step(kFixedStep, command_);
-    CHECK(arena_.GetPlayer().Body.Facing.y < -0.9f);
-    CHECK(arena_.GetPlayer().Body.Velocity.x > 0.0f);
+    CHECK(arena_.GetPlayer().m_Body.Facing.y < -0.9f);
+    CHECK(arena_.GetPlayer().m_Body.Velocity.x > 0.0f);
 }
 
 TEST(AimStickDeadzoneIgnoresDrift)

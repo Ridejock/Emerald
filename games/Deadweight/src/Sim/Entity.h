@@ -15,25 +15,25 @@ namespace Deadweight {
 enum class EntityKind : u8 { Player, Skeleton, Goblin };
 
 struct Entity {
-    EntityKind Kind = EntityKind::Player;
-    Body Body{};
-    CombatState Combat{};
-    Inventory Inventory{};
-    WeightComponent Weight{};
-    GreedProfile Greed{};
-    f32 Health = 100.0f;
-    f32 MaxHealth = 100.0f;
-    f32 Stamina = 100.0f;
-    f32 MaxStamina = 100.0f;
-    f32 Poise = 36.0f;
-    f32 MaxPoise = 36.0f;
-    f32 SpeedScale = 1.0f;
-    f32 StaggerResist = 16.0f;
-    u32 Id = 0;
-    bool Alive = true;
+    EntityKind m_Kind = EntityKind::Player;
+    Body m_Body{};
+    CombatState m_Combat{};
+    Inventory m_Inventory{};
+    WeightComponent m_Weight{};
+    GreedProfile m_Greed{};
+    f32 m_Health = 100.0f;
+    f32 m_MaxHealth = 100.0f;
+    f32 m_Stamina = 100.0f;
+    f32 m_MaxStamina = 100.0f;
+    f32 m_Poise = 36.0f;
+    f32 m_MaxPoise = 36.0f;
+    f32 m_SpeedScale = 1.0f;
+    f32 m_StaggerResist = 16.0f;
+    u32 m_Id = 0;
+    bool m_Alive = true;
 
     void RefreshWeight();
-    [[nodiscard]] const WeightStats& Stats() const { return Weight.Stats; }
+    [[nodiscard]] const WeightStats& Stats() const { return m_Weight.Stats; }
     [[nodiscard]] const AttackDef& LightAttack() const;
     [[nodiscard]] const AttackDef& HeavyAttack() const;
 };

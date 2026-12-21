@@ -46,36 +46,36 @@ Vec4 TierColor(WeightTier tier)
 
 void DrawEntity(Emerald::Renderer2D& renderer, const Entity& entity, Vec4 body)
 {
-    if (!entity.Alive) {
-        renderer.DrawCircle(entity.Body.Position, entity.Body.Radius, {0.35f, 0.35f, 0.38f, 1.0f},
+    if (!entity.m_Alive) {
+        renderer.DrawCircle(entity.m_Body.Position, entity.m_Body.Radius, {0.35f, 0.35f, 0.38f, 1.0f},
                             16);
         return;
     }
     Vec4 color_ = body;
-    if (entity.Combat.HitFlash > 0.0f)
+    if (entity.m_Combat.HitFlash > 0.0f)
         color_ = {1.0f, 1.0f, 1.0f, 1.0f};
-    if (entity.Combat.Phase == ActionPhase::Stagger)
+    if (entity.m_Combat.Phase == ActionPhase::Stagger)
         color_ = {0.95f, 0.45f, 0.85f, 1.0f};
-    if (entity.Combat.IFrames > 0.0f)
+    if (entity.m_Combat.IFrames > 0.0f)
         color_ = {0.70f, 0.90f, 1.0f, 1.0f};
 
-    renderer.FillRect(entity.Body.Position - Vec2(entity.Body.Radius, entity.Body.Radius),
-                      {entity.Body.Radius * 2.0f, entity.Body.Radius * 2.0f}, color_);
-    renderer.DrawCircle(entity.Body.Position, entity.Body.Radius + 1.0f, {0.05f, 0.05f, 0.06f, 1.0f},
+    renderer.FillRect(entity.m_Body.Position - Vec2(entity.m_Body.Radius, entity.m_Body.Radius),
+                      {entity.m_Body.Radius * 2.0f, entity.m_Body.Radius * 2.0f}, color_);
+    renderer.DrawCircle(entity.m_Body.Position, entity.m_Body.Radius + 1.0f, {0.05f, 0.05f, 0.06f, 1.0f},
                         18);
-    const Vec2 tip_ = entity.Body.Position + entity.Body.Facing * (entity.Body.Radius + 10.0f);
-    renderer.DrawLine(entity.Body.Position, tip_, {1.0f, 1.0f, 1.0f, 1.0f});
+    const Vec2 tip_ = entity.m_Body.Position + entity.m_Body.Facing * (entity.m_Body.Radius + 10.0f);
+    renderer.DrawLine(entity.m_Body.Position, tip_, {1.0f, 1.0f, 1.0f, 1.0f});
 
-    if (entity.Combat.Phase == ActionPhase::Startup)
-        renderer.DrawCircle(entity.Body.Position, entity.Body.Radius + 8.0f,
+    if (entity.m_Combat.Phase == ActionPhase::Startup)
+        renderer.DrawCircle(entity.m_Body.Position, entity.m_Body.Radius + 8.0f,
                             {1.0f, 0.85f, 0.25f, 1.0f}, 20);
-    if (entity.Combat.Phase == ActionPhase::Active) {
-        const f32 reach_ = entity.Combat.CurrentAttack.Reach;
-        renderer.DrawCircle(entity.Body.Position + entity.Body.Facing * (reach_ * 0.55f), 10.0f,
+    if (entity.m_Combat.Phase == ActionPhase::Active) {
+        const f32 reach_ = entity.m_Combat.CurrentAttack.Reach;
+        renderer.DrawCircle(entity.m_Body.Position + entity.m_Body.Facing * (reach_ * 0.55f), 10.0f,
                             {1.0f, 0.95f, 0.55f, 1.0f}, 14);
     }
-    if (entity.Combat.Blocking || entity.Combat.Phase == ActionPhase::Brace) {
-        renderer.DrawCircle(entity.Body.Position, entity.Body.Radius + 6.0f,
+    if (entity.m_Combat.Blocking || entity.m_Combat.Phase == ActionPhase::Brace) {
+        renderer.DrawCircle(entity.m_Body.Position, entity.m_Body.Radius + 6.0f,
                             {0.45f, 0.75f, 1.0f, 1.0f}, 20);
     }
 }
@@ -138,8 +138,8 @@ Deadweight::PlayerCommand DeadweightApp::ReadCommand()
 {
     const Emerald::Vec2i window_ = GetWindowSize();
     m_Camera.SetTargetSize(Vec2(window_));
-    return Deadweight::ReadPlayerCommand(GetInput(), m_Camera, m_Arena.GetPlayer().Body.Position,
-                                         m_Arena.GetPlayer().Body.Facing, Vec2(window_), m_AimDevice);
+    return Deadweight::ReadPlayerCommand(GetInput(), m_Camera, m_Arena.GetPlayer().m_Body.Position,
+                                         m_Arena.GetPlayer().m_Body.Facing, Vec2(window_), m_AimDevice);
 }
 
 void DeadweightApp::OnFixedUpdate(f32 dt)
@@ -148,7 +148,7 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
         return;
     m_Arena.Step(dt, ReadCommand());
     PlayEvents();
-    m_Camera.Follow(m_Arena.GetPlayer().Body.Position, dt);
+    m_Camera.Follow(m_Arena.GetPlayer().m_Body.Position, dt);
     if (m_Arena.GetShake() > 0.0f)
         m_Camera.AddTrauma(m_Arena.GetShake() * dt * 8.0f);
     m_Camera.Update(dt);
@@ -251,15 +251,15 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
     }
 
     for (const Entity& enemy_ : m_Arena.GetEnemies()) {
-        const Vec4 color_ = enemy_.Kind == EntityKind::Skeleton ? Vec4{0.82f, 0.82f, 0.78f, 1.0f}
+        const Vec4 color_ = enemy_.m_Kind == EntityKind::Skeleton ? Vec4{0.82f, 0.82f, 0.78f, 1.0f}
                                                                : Vec4{0.38f, 0.72f, 0.32f, 1.0f};
         DrawEntity(renderer, enemy_, color_);
-        if (enemy_.Alive) {
-            renderer.DrawMeter(enemy_.Body.Position + Vec2(-12.0f, -enemy_.Body.Radius - 10.0f),
-                               {24.0f, 4.0f}, enemy_.Health / enemy_.MaxHealth,
+        if (enemy_.m_Alive) {
+            renderer.DrawMeter(enemy_.m_Body.Position + Vec2(-12.0f, -enemy_.m_Body.Radius - 10.0f),
+                               {24.0f, 4.0f}, enemy_.m_Health / enemy_.m_MaxHealth,
                                {0.85f, 0.25f, 0.22f, 1.0f});
-            if (!enemy_.Inventory.GetBackpack().empty()) {
-                DrawDebugText(renderer, enemy_.Body.Position + Vec2(-10.0f, enemy_.Body.Radius + 4.0f),
+            if (!enemy_.m_Inventory.GetBackpack().empty()) {
+                DrawDebugText(renderer, enemy_.m_Body.Position + Vec2(-10.0f, enemy_.m_Body.Radius + 4.0f),
                               "BAG", {0.95f, 0.82f, 0.30f, 1.0f}, 1);
             }
         }
@@ -281,15 +281,15 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     renderer.FillPanel({8.0f, 8.0f}, {520.0f, 140.0f}, {0.05f, 0.05f, 0.06f, 0.82f},
                        {0.45f, 0.40f, 0.32f, 1.0f});
     DrawDebugText(renderer, {16.0f, 14.0f}, "HEALTH", {0.90f, 0.45f, 0.40f, 1.0f}, 1);
-    renderer.DrawMeter({80.0f, 14.0f}, {200.0f, 10.0f}, player_.Health / player_.MaxHealth,
+    renderer.DrawMeter({80.0f, 14.0f}, {200.0f, 10.0f}, player_.m_Health / player_.m_MaxHealth,
                        {0.85f, 0.22f, 0.20f, 1.0f});
     DrawDebugText(renderer, {16.0f, 30.0f}, "STAMINA", {0.45f, 0.80f, 0.40f, 1.0f}, 1);
-    renderer.DrawMeter({80.0f, 30.0f}, {200.0f, 10.0f}, player_.Stamina / player_.MaxStamina,
+    renderer.DrawMeter({80.0f, 30.0f}, {200.0f, 10.0f}, player_.m_Stamina / player_.m_MaxStamina,
                        {0.35f, 0.80f, 0.38f, 1.0f});
 
     const std::string weightLine_ =
         "WEIGHT " + std::to_string(static_cast<int>(m_Arena.GetPlayerWeight() + 0.5f)) + " / " +
-        std::to_string(static_cast<int>(player_.Weight.Capacity + 0.5f)) + "  " +
+        std::to_string(static_cast<int>(player_.m_Weight.Capacity + 0.5f)) + "  " +
         std::to_string(static_cast<int>(stats_.LoadPercent + 0.5f)) + "%  " + TierName(stats_.Tier);
     DrawDebugText(renderer, {16.0f, 48.0f}, weightLine_, TierColor(stats_.Tier), 1);
 

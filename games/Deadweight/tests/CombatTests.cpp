@@ -56,9 +56,9 @@ TEST(LightAttackDamagesEnemy)
     arena_.DebugSetPlayerPosition({200.0f, 240.0f});
     arena_.DebugSetEnemyPosition(0, {228.0f, 240.0f});
     arena_.DebugSetPlayerFacing({1.0f, 0.0f});
-    const f32 before_ = arena_.GetEnemies()[0].Health;
+    const f32 before_ = arena_.GetEnemies()[0].m_Health;
     CHECK(arena_.DebugForcePlayerHit(0));
-    CHECK(arena_.GetEnemies()[0].Health < before_);
+    CHECK(arena_.GetEnemies()[0].m_Health < before_);
 }
 
 TEST(HitboxMissesWhenFacingAway)
@@ -72,18 +72,18 @@ TEST(BlockingReducesIncomingDamage)
 {
     Arena open_;
     open_.LoadScenario(Scenario::Light);
-    const f32 openHealth_ = open_.GetPlayer().Health;
-    open_.DebugHurtPlayer(20.0f, open_.GetPlayer().Body.Position + Emerald::Vec2(10.0f, 0.0f));
-    const f32 openLost_ = openHealth_ - open_.GetPlayer().Health;
+    const f32 openHealth_ = open_.GetPlayer().m_Health;
+    open_.DebugHurtPlayer(20.0f, open_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 openLost_ = openHealth_ - open_.GetPlayer().m_Health;
 
     Arena guarded_;
     guarded_.LoadScenario(Scenario::HeavyArmor);
     PlayerCommand block_{};
     block_.Block = true;
     guarded_.Step(kFixedStep, block_);
-    const f32 guardedHealth_ = guarded_.GetPlayer().Health;
-    guarded_.DebugHurtPlayer(20.0f, guarded_.GetPlayer().Body.Position + Emerald::Vec2(10.0f, 0.0f));
-    const f32 guardedLost_ = guardedHealth_ - guarded_.GetPlayer().Health;
+    const f32 guardedHealth_ = guarded_.GetPlayer().m_Health;
+    guarded_.DebugHurtPlayer(20.0f, guarded_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 guardedLost_ = guardedHealth_ - guarded_.GetPlayer().m_Health;
 
     CHECK(openLost_ > 0.0f);
     CHECK(guardedLost_ < openLost_);
@@ -94,12 +94,12 @@ TEST(HeavyArmorReducesDamageComparedWithLight)
     Arena light_;
     light_.LoadScenario(Scenario::Light);
     light_.DebugHurtPlayer(20.0f, {160.0f, 240.0f});
-    const f32 lightLost_ = light_.GetPlayer().MaxHealth - light_.GetPlayer().Health;
+    const f32 lightLost_ = light_.GetPlayer().m_MaxHealth - light_.GetPlayer().m_Health;
 
     Arena heavy_;
     heavy_.LoadScenario(Scenario::HeavyArmor);
-    heavy_.DebugHurtPlayer(20.0f, heavy_.GetPlayer().Body.Position + Emerald::Vec2(8.0f, 0.0f));
-    const f32 heavyLost_ = heavy_.GetPlayer().MaxHealth - heavy_.GetPlayer().Health;
+    heavy_.DebugHurtPlayer(20.0f, heavy_.GetPlayer().m_Body.Position + Emerald::Vec2(8.0f, 0.0f));
+    const f32 heavyLost_ = heavy_.GetPlayer().m_MaxHealth - heavy_.GetPlayer().m_Health;
     CHECK(heavyLost_ < lightLost_);
 }
 
@@ -111,7 +111,7 @@ TEST(GoblinPickupAppliesSharedWeightPenalty)
     CHECK(goblin_ != nullptr);
     const WeightTier before_ = goblin_->Stats().Tier;
     const f32 speedBefore_ = goblin_->Stats().MoveSpeedMul;
-    arena_.SpawnGroundItem(ItemId::GoldIdol, goblin_->Body.Position);
+    arena_.SpawnGroundItem(ItemId::GoldIdol, goblin_->m_Body.Position);
     arena_.DebugSetPlayerPosition({80.0f, 80.0f});
 
     PlayerCommand idle_{};
@@ -119,11 +119,11 @@ TEST(GoblinPickupAppliesSharedWeightPenalty)
 
     goblin_ = arena_.DebugEnemy(2);
     CHECK(goblin_ != nullptr);
-    CHECK(!goblin_->Inventory.GetBackpack().empty());
-    CHECK(goblin_->Stats().Tier != before_ || goblin_->Weight.TotalWeight() > 8.0f);
+    CHECK(!goblin_->m_Inventory.GetBackpack().empty());
+    CHECK(goblin_->Stats().Tier != before_ || goblin_->m_Weight.TotalWeight() > 8.0f);
     CHECK(goblin_->Stats().MoveSpeedMul < speedBefore_ ||
           goblin_->Stats().Tier == WeightTier::Overloaded);
-    CHECK(goblin_->Weight.TotalWeight() > 8.0f);
+    CHECK(goblin_->m_Weight.TotalWeight() > 8.0f);
 }
 
 TEST(StaminaRegenIsSlowerWhenOverloaded)
@@ -133,17 +133,17 @@ TEST(StaminaRegenIsSlowerWhenOverloaded)
     PlayerCommand dodge_{};
     dodge_.Dodge = true;
     light_.Step(kFixedStep, dodge_);
-    const f32 lightStamina_ = light_.GetPlayer().Stamina;
+    const f32 lightStamina_ = light_.GetPlayer().m_Stamina;
     PlayerCommand idle_{};
     StepFor(light_, 0.40f, idle_);
-    const f32 lightRegen_ = light_.GetPlayer().Stamina - lightStamina_;
+    const f32 lightRegen_ = light_.GetPlayer().m_Stamina - lightStamina_;
 
     Arena overloaded_;
     overloaded_.LoadScenario(Scenario::Overloaded);
     overloaded_.Step(kFixedStep, dodge_);
-    const f32 overloadedStamina_ = overloaded_.GetPlayer().Stamina;
+    const f32 overloadedStamina_ = overloaded_.GetPlayer().m_Stamina;
     StepFor(overloaded_, 0.40f, idle_);
-    const f32 overloadedRegen_ = overloaded_.GetPlayer().Stamina - overloadedStamina_;
+    const f32 overloadedRegen_ = overloaded_.GetPlayer().m_Stamina - overloadedStamina_;
 
     CHECK(lightRegen_ > overloadedRegen_);
 }
@@ -166,20 +166,20 @@ TEST(SingleSwingHitsEachTargetOnce)
     arena_.Step(kFixedStep, swing_);
 
     bool damaged_ = false;
-    f32 healthAfterFirst_ = arena_.GetEnemies()[0].Health;
+    f32 healthAfterFirst_ = arena_.GetEnemies()[0].m_Health;
     for (int i_ = 0; i_ < 80; ++i_) {
         PlayerCommand idle_{};
         idle_.HasAim = true;
         idle_.Aim = {1.0f, 0.0f};
         arena_.Step(kFixedStep, idle_);
-        const f32 health_ = arena_.GetEnemies()[0].Health;
+        const f32 health_ = arena_.GetEnemies()[0].m_Health;
         if (!damaged_ && health_ < healthAfterFirst_) {
             damaged_ = true;
             healthAfterFirst_ = health_;
         } else if (damaged_) {
             CHECK_NEAR(health_, healthAfterFirst_);
         }
-        if (arena_.GetPlayer().Combat.Phase == ActionPhase::Idle && damaged_)
+        if (arena_.GetPlayer().m_Combat.Phase == ActionPhase::Idle && damaged_)
             break;
     }
     CHECK(damaged_);
@@ -198,7 +198,7 @@ TEST(HeavyAttackStaggersWeakEnemyNotResistantOne)
 
     Entity* goblin_ = goblinArena_.DebugEnemy(2);
     CHECK(goblin_ != nullptr);
-    goblin_->Poise = goblin_->MaxPoise;
+    goblin_->m_Poise = goblin_->m_MaxPoise;
     PlayerCommand heavy_{};
     heavy_.HeavyAttack = true;
     heavy_.HasAim = true;
@@ -210,12 +210,12 @@ TEST(HeavyAttackStaggersWeakEnemyNotResistantOne)
         idle_.Aim = {1.0f, 0.0f};
         goblinArena_.Step(kFixedStep, idle_);
         goblin_ = goblinArena_.DebugEnemy(2);
-        if (goblin_ != nullptr && goblin_->Combat.Phase == ActionPhase::Stagger)
+        if (goblin_ != nullptr && goblin_->m_Combat.Phase == ActionPhase::Stagger)
             break;
     }
     goblin_ = goblinArena_.DebugEnemy(2);
     CHECK(goblin_ != nullptr);
-    CHECK(goblin_->Combat.Phase == ActionPhase::Stagger);
+    CHECK(goblin_->m_Combat.Phase == ActionPhase::Stagger);
 
     Arena skeletonArena_;
     skeletonArena_.LoadScenario(Scenario::Light);
@@ -227,7 +227,7 @@ TEST(HeavyAttackStaggersWeakEnemyNotResistantOne)
     skeletonArena_.DebugSetEnemyPosition(3, {80.0f, 80.0f});
     Entity* skeleton_ = skeletonArena_.DebugEnemy(0);
     CHECK(skeleton_ != nullptr);
-    skeleton_->Poise = skeleton_->MaxPoise;
+    skeleton_->m_Poise = skeleton_->m_MaxPoise;
     skeletonArena_.Step(kFixedStep, heavy_);
     bool skeletonStaggered_ = false;
     for (int i_ = 0; i_ < 90; ++i_) {
@@ -236,9 +236,9 @@ TEST(HeavyAttackStaggersWeakEnemyNotResistantOne)
         idle_.Aim = {1.0f, 0.0f};
         skeletonArena_.Step(kFixedStep, idle_);
         skeleton_ = skeletonArena_.DebugEnemy(0);
-        if (skeleton_ != nullptr && skeleton_->Combat.Phase == ActionPhase::Stagger)
+        if (skeleton_ != nullptr && skeleton_->m_Combat.Phase == ActionPhase::Stagger)
             skeletonStaggered_ = true;
-        if (skeletonArena_.GetPlayer().Combat.Phase == ActionPhase::Idle)
+        if (skeletonArena_.GetPlayer().m_Combat.Phase == ActionPhase::Idle)
             break;
     }
     CHECK(!skeletonStaggered_);
@@ -261,7 +261,7 @@ TEST(DodgeCancelsRecoveryButNotHeavyWindup)
     for (int i_ = 0; i_ < 80; ++i_) {
         PlayerCommand idle_{};
         arena_.Step(kFixedStep, idle_);
-        if (arena_.GetPlayer().Combat.Phase == ActionPhase::Recovery) {
+        if (arena_.GetPlayer().m_Combat.Phase == ActionPhase::Recovery) {
             sawRecovery_ = true;
             break;
         }
@@ -270,8 +270,8 @@ TEST(DodgeCancelsRecoveryButNotHeavyWindup)
     PlayerCommand dodge_{};
     dodge_.Dodge = true;
     arena_.Step(kFixedStep, dodge_);
-    CHECK(arena_.GetPlayer().Combat.Phase == ActionPhase::Dodge ||
-          arena_.GetPlayer().Combat.Phase == ActionPhase::Brace);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Dodge ||
+          arena_.GetPlayer().m_Combat.Phase == ActionPhase::Brace);
 
     Arena heavyArena_;
     heavyArena_.LoadScenario(Scenario::Light);
@@ -279,9 +279,9 @@ TEST(DodgeCancelsRecoveryButNotHeavyWindup)
     PlayerCommand heavy_{};
     heavy_.HeavyAttack = true;
     heavyArena_.Step(kFixedStep, heavy_);
-    CHECK(heavyArena_.GetPlayer().Combat.Phase == ActionPhase::Startup);
+    CHECK(heavyArena_.GetPlayer().m_Combat.Phase == ActionPhase::Startup);
     heavyArena_.Step(kFixedStep, dodge_);
-    CHECK(heavyArena_.GetPlayer().Combat.Phase == ActionPhase::Startup);
+    CHECK(heavyArena_.GetPlayer().m_Combat.Phase == ActionPhase::Startup);
 }
 
 TEST(HeavyConnectAppliesHitStop)
@@ -321,5 +321,5 @@ TEST(PlayerMovesAndStopsAtWalls)
     PlayerCommand left_{};
     left_.Move = {-1.0f, 0.0f};
     StepFor(arena_, 1.0f, left_);
-    CHECK(arena_.GetPlayer().Body.Position.x >= kWallThickness + arena_.GetPlayer().Body.Radius - 0.1f);
+    CHECK(arena_.GetPlayer().m_Body.Position.x >= kWallThickness + arena_.GetPlayer().m_Body.Radius - 0.1f);
 }

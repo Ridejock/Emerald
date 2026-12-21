@@ -77,14 +77,14 @@ TEST(ConsumableRestoresHealthAndLeavesThePack)
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
     CHECK(arena_.GetInventory().Count(ItemId::Draught) == 1);
-    arena_.DebugHurtPlayer(40.0f, arena_.GetPlayer().Body.Position + Emerald::Vec2(8.0f, 0.0f));
-    const f32 hurt_ = arena_.GetPlayer().Health;
-    CHECK(hurt_ < arena_.GetPlayer().MaxHealth);
+    arena_.DebugHurtPlayer(40.0f, arena_.GetPlayer().m_Body.Position + Emerald::Vec2(8.0f, 0.0f));
+    const f32 hurt_ = arena_.GetPlayer().m_Health;
+    CHECK(hurt_ < arena_.GetPlayer().m_MaxHealth);
 
     PlayerCommand drink_{};
     drink_.UseConsumable = true;
     arena_.Step(kFixedStep, drink_);
-    CHECK(arena_.GetPlayer().Health > hurt_);
+    CHECK(arena_.GetPlayer().m_Health > hurt_);
     CHECK(arena_.GetInventory().Count(ItemId::Draught) == 0);
 }
 

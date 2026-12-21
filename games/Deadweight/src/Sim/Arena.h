@@ -59,10 +59,10 @@ struct PlayerCommand {
 };
 
 struct FloatingText {
+    Emerald::Vec4 Color{1.0f, 1.0f, 1.0f, 1.0f};
     Emerald::Vec2 Position{};
     std::string Text;
     f32 Life = 0.0f;
-    Emerald::Vec4 Color{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 class Arena {
@@ -74,7 +74,7 @@ public:
     void Step(f32 dt, const PlayerCommand& command);
 
     [[nodiscard]] const Entity& GetPlayer() const { return m_Player; }
-    [[nodiscard]] const Inventory& GetInventory() const { return m_Player.Inventory; }
+    [[nodiscard]] const Inventory& GetInventory() const { return m_Player.m_Inventory; }
     [[nodiscard]] const std::vector<Entity>& GetEnemies() const { return m_Enemies; }
     [[nodiscard]] const std::vector<GroundItem>& GetGroundItems() const
     {
@@ -88,10 +88,10 @@ public:
     void ClearEvents() { m_Events.clear(); }
 
     [[nodiscard]] WeightStats GetPlayerStats() const { return m_Player.Stats(); }
-    [[nodiscard]] f32 GetPlayerWeight() const { return m_Player.Weight.TotalWeight(); }
+    [[nodiscard]] f32 GetPlayerWeight() const { return m_Player.m_Weight.TotalWeight(); }
     [[nodiscard]] bool IsChestClosed() const { return m_ChestClosed; }
     [[nodiscard]] Emerald::Vec2 GetChestPosition() const { return m_ChestPosition; }
-    [[nodiscard]] bool IsPlayerDead() const { return !m_Player.Alive; }
+    [[nodiscard]] bool IsPlayerDead() const { return !m_Player.m_Alive; }
     [[nodiscard]] bool IsArenaClear() const;
     [[nodiscard]] f32 GetHitStop() const { return m_HitStop; }
     [[nodiscard]] f32 GetShake() const { return m_Shake; }

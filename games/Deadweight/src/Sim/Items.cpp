@@ -1,5 +1,7 @@
 #include "Sim/Items.h"
 
+#include <algorithm>
+
 namespace Deadweight {
 
 namespace {
@@ -16,13 +18,13 @@ constexpr ItemDef kItems[] = {
      0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::HeavyArmor, "HEAVY ARMOR", ItemKind::Armor, 40.0f, 6.0f, 0.0f, 0.0f, 55.0f, 50.0f, 0.0f,
      0.0f, 0, ArmorTier::Heavy, false, 0, 1.0f, 1.0f, 1.0f, 1.13f, 0.35f, 0.25f, 1.0f, 1.0f},
-    {ItemId::GoldIdol, "GOLD IDOL", ItemKind::Treasure, 22.0f, 22.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    {ItemId::GoldIdol, "GOLD IDOL", ItemKind::Treasure, 30.0f, 120.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
-    {ItemId::CoinSack, "COIN SACK", ItemKind::Treasure, 28.0f, 28.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    {ItemId::CoinSack, "COIN SACK", ItemKind::Treasure, 12.0f, 60.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
-    {ItemId::JeweledCrown, "JEWELED CROWN", ItemKind::Treasure, 24.0f, 24.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    {ItemId::JeweledCrown, "JEWELED CROWN", ItemKind::Treasure, 15.0f, 90.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
-    {ItemId::RelicCoffer, "RELIC COFFER", ItemKind::Treasure, 30.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    {ItemId::RelicCoffer, "RELIC COFFER", ItemKind::Treasure, 35.0f, 175.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
     {ItemId::Draught, "DRAUGHT", ItemKind::Consumable, 4.0f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 28.0f,
      20.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
@@ -43,6 +45,22 @@ constexpr ItemDef kItems[] = {
     {ItemId::GreedAmulet, "GREED AMULET", ItemKind::Cursed, 16.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0.0f, kCursedBound, ArmorTier::None, false, 0, 0.85f, 1.10f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
      1.50f},
+    {ItemId::SmallGem, "SMALL GEM", ItemKind::Treasure, 2.0f, 24.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+     0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
+    {ItemId::TombRing, "TOMB RING", ItemKind::Treasure, 3.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+     0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
+    {ItemId::GildedSignet, "GILDED SIGNET", ItemKind::Treasure, 5.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+     0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
+    {ItemId::GoldenGoblet, "GOLDEN GOBLET", ItemKind::Treasure, 8.0f, 48.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+     0.0f, 0.0f, 0, ArmorTier::None, false, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f},
+};
+
+// Provisional playtest table. Keep every craftsmanship multiplier in this one place.
+constexpr CraftsmanshipMods kCraftsmanship[] = {
+    {0.85f, 1.00f}, // Worn
+    {1.00f, 1.00f}, // Standard
+    {1.15f, 1.05f}, // Fine
+    {1.30f, 1.15f}, // Masterwork
 };
 
 } // namespace
@@ -53,6 +71,11 @@ const ItemDef& GetItem(ItemId id)
     if (index_ >= sizeof(kItems) / sizeof(kItems[0]))
         return kItems[0];
     return kItems[index_];
+}
+
+const ItemDef& GetItem(ItemInstance item)
+{
+    return GetItem(item.Id);
 }
 
 bool IsTreasure(ItemId id)
@@ -97,6 +120,12 @@ bool HasItemFlag(ItemId id, ItemFlag flag)
     return (GetItem(id).Flags & static_cast<u8>(flag)) != 0;
 }
 
+bool UsesCraftsmanship(ItemId id)
+{
+    const ItemKind kind_ = GetItem(id).Kind;
+    return kind_ == ItemKind::Weapon || kind_ == ItemKind::Offhand || kind_ == ItemKind::Armor;
+}
+
 ArmorTier ArmorTierOf(ItemId id)
 {
     return GetItem(id).Tier;
@@ -117,9 +146,114 @@ const char* ArmorTierName(ArmorTier tier)
     return "NONE";
 }
 
+const char* CraftsmanshipName(Craftsmanship quality)
+{
+    switch (quality) {
+    case Craftsmanship::Worn:
+        return "WORN";
+    case Craftsmanship::Standard:
+        return "STANDARD";
+    case Craftsmanship::Fine:
+        return "FINE";
+    case Craftsmanship::Masterwork:
+        return "MASTERWORK";
+    }
+    return "STANDARD";
+}
+
+CraftsmanshipMods GetCraftsmanshipMods(Craftsmanship quality)
+{
+    const usize index_ = static_cast<usize>(quality);
+    if (index_ >= sizeof(kCraftsmanship) / sizeof(kCraftsmanship[0]))
+        return kCraftsmanship[static_cast<usize>(Craftsmanship::Standard)];
+    return kCraftsmanship[index_];
+}
+
+Craftsmanship ClampCraftsmanship(ItemId id, Craftsmanship quality)
+{
+    if (!UsesCraftsmanship(id))
+        return Craftsmanship::Standard;
+    return quality;
+}
+
+f32 InstanceWeight(ItemInstance item)
+{
+    const ItemDef& def_ = GetItem(item);
+    if (!UsesCraftsmanship(item.Id))
+        return def_.Weight;
+    return def_.Weight * GetCraftsmanshipMods(item.Quality).WeightMul;
+}
+
+f32 InstanceDamageBonus(ItemInstance item)
+{
+    const ItemDef& def_ = GetItem(item);
+    if (def_.Kind != ItemKind::Weapon)
+        return def_.DamageBonus;
+    return def_.DamageBonus * GetCraftsmanshipMods(ClampCraftsmanship(item.Id, item.Quality)).PrimaryStatMul;
+}
+
+f32 InstanceArmor(ItemInstance item)
+{
+    const ItemDef& def_ = GetItem(item);
+    if (def_.Kind != ItemKind::Armor)
+        return def_.Armor;
+    return def_.Armor * GetCraftsmanshipMods(ClampCraftsmanship(item.Id, item.Quality)).PrimaryStatMul;
+}
+
+f32 InstanceBlockBonus(ItemInstance item)
+{
+    const ItemDef& def_ = GetItem(item);
+    if (def_.Kind != ItemKind::Offhand)
+        return def_.BlockBonus;
+    const f32 crafted_ =
+        def_.BlockBonus * GetCraftsmanshipMods(ClampCraftsmanship(item.Id, item.Quality)).PrimaryStatMul;
+    return std::clamp(crafted_, 0.0f, kMaxCraftedBlockBonus);
+}
+
+f32 InstanceSaleValue(ItemInstance item)
+{
+    return GetItem(item).GreedValue;
+}
+
+f32 WeightToValueRatio(ItemInstance item)
+{
+    const f32 weight_ = InstanceWeight(item);
+    if (weight_ <= 0.0f)
+        return 0.0f;
+    return InstanceSaleValue(item) / weight_;
+}
+
 f32 BaseSaleValue(ItemId id)
 {
     return GetItem(id).GreedValue;
+}
+
+const char* ArtifactBenefitText(ItemId id)
+{
+    switch (id) {
+    case ItemId::CursedIdol:
+        return "+25% CARRY CAPACITY";
+    case ItemId::BloodCharm:
+        return "+30% DAMAGE";
+    case ItemId::GreedAmulet:
+        return "+50% TREASURE SALE";
+    default:
+        return "";
+    }
+}
+
+const char* ArtifactDrawbackText(ItemId id)
+{
+    switch (id) {
+    case ItemId::CursedIdol:
+        return "-30% STAMINA REGEN";
+    case ItemId::BloodCharm:
+        return "+25% ATTACK STAMINA COST";
+    case ItemId::GreedAmulet:
+        return "-15% STAMINA REGEN  +10% STAMINA COST";
+    default:
+        return "";
+    }
 }
 
 } // namespace Deadweight

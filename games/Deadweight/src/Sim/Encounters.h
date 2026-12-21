@@ -9,6 +9,7 @@
 
 #include "Sim/Dungeon.h"
 #include "Sim/Entity.h"
+#include "Sim/Inventory.h"
 #include "Sim/Items.h"
 
 namespace Deadweight {
@@ -35,12 +36,18 @@ enum class EncounterTemplate : u8 {
 struct EncounterSpawn {
     EntityKind Kind = EntityKind::Rat;
     ItemId Armor = ItemId::None;
+    ItemInstance ArmorItem{};
+    ItemInstance Weapon{};
+    ItemInstance Offhand{};
+    std::vector<ItemInstance> DeathLoot;
     Emerald::Vec2 Position{};
     i32 RoomId = -1;
+    i32 SpawnIndex = 0;
 };
 
 struct LootSpawn {
     ItemId Id = ItemId::None;
+    ItemInstance Item{};
     Emerald::Vec2 Position{};
     i32 RoomId = -1;
     bool ClearReward = false;
@@ -49,7 +56,9 @@ struct LootSpawn {
 struct ChestSpawn {
     i32 RoomId = -1;
     Emerald::Vec2 Position{};
-    std::vector<ItemId> Contents;
+    std::vector<ItemInstance> Contents;
+    bool HasPack = false;
+    BackpackKind Pack = BackpackKind::Pouch;
     bool Closed = true;
 };
 

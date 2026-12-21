@@ -16,7 +16,7 @@ StatPreview CaptureStatPreview(const Entity& entity)
     preview_.Poise = entity.m_MaxPoise;
     const AttackDef scaled_ =
         ScaleAttack(entity.LightAttack(), entity.Stats(), entity.m_AttackTimingMultiplier);
-    preview_.Damage = scaled_.Damage;
+    preview_.Damage = scaled_.Damage + entity.m_Inventory.DamageBonus();
     preview_.AttackTiming = entity.EffectiveAttackTimingScale();
     preview_.MoveSpeed = entity.Stats().MoveSpeed;
     preview_.StaminaRegen = entity.Stats().StaminaRegenMul;
@@ -225,7 +225,12 @@ Entity MakeRat(Emerald::Vec2 position)
 
 void EquipCreatureArmor(Entity& entity, ItemId armor)
 {
-    if (!IsArmor(armor))
+    EquipCreatureArmor(entity, ItemInstance{armor});
+}
+
+void EquipCreatureArmor(Entity& entity, ItemInstance armor)
+{
+    if (!IsArmor(armor.Id))
         return;
     if (!entity.m_Inventory.AddOtherCarried(armor))
         return;
@@ -234,6 +239,20 @@ void EquipCreatureArmor(Entity& entity, ItemId armor)
     entity.RefreshWeight();
     entity.m_MaxPoise = entity.m_BasePoise + entity.m_Inventory.PoiseBonus();
     entity.m_Poise = entity.m_MaxPoise;
+}
+
+void EquipCreatureGear(Entity& entity, ItemInstance weapon, ItemInstance offhand, ItemInstance armor)
+{
+    if (IsWeapon(weapon.Id)) {
+        entity.m_Inventory.AddOtherCarried(weapon);
+        entity.m_Inventory.EquipToSlot(weapon, EquipSlot::Weapon);
+    }
+    if (GetItem(offhand).Kind == ItemKind::Offhand) {
+        entity.m_Inventory.AddOtherCarried(offhand);
+        entity.m_Inventory.EquipToSlot(offhand, EquipSlot::Offhand);
+    }
+    EquipCreatureArmor(entity, armor);
+    entity.RefreshWeight();
 }
 
 Entity MakeEncounterEnemy(EntityKind kind, Emerald::Vec2 position, ItemId armor)

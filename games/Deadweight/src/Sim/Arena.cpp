@@ -190,7 +190,10 @@ void Arena::PopulateDungeonFloor()
     m_Population = PopulateFloor(m_Dungeon);
     u32 nextId_ = 1;
     for (const EncounterSpawn& spawn_ : m_Population.Enemies) {
-        Entity enemy_ = MakeEncounterEnemy(spawn_.Kind, spawn_.Position, spawn_.Armor);
+        Entity enemy_ = MakeEncounterEnemy(spawn_.Kind, spawn_.Position, ItemId::None);
+        EquipCreatureGear(enemy_, spawn_.Weapon, spawn_.Offhand,
+                          spawn_.ArmorItem.Empty() ? ItemInstance{spawn_.Armor} : spawn_.ArmorItem);
+        enemy_.m_DeathLoot = spawn_.DeathLoot;
         enemy_.m_Id = nextId_++;
         enemy_.m_HomeRoom = spawn_.RoomId;
         enemy_.m_HomePosition = spawn_.Position;
@@ -201,7 +204,7 @@ void Arena::PopulateDungeonFloor()
     for (const LootSpawn& loot_ : m_Population.Loot) {
         if (loot_.ClearReward)
             continue;
-        m_Loot.Spawn(loot_.Id, loot_.Position, false);
+        m_Loot.Spawn(loot_.Item.Empty() ? ItemInstance{loot_.Id} : loot_.Item, loot_.Position, false);
     }
     m_Chests = m_Population.Chests;
     DiscoverRoom(m_Dungeon.GetStartRoom());
@@ -450,6 +453,11 @@ void Arena::SetInventoryOpen(bool open)
 
 bool Arena::TryInventoryEquip(ItemId item)
 {
+    return TryInventoryEquip(ItemInstance{item});
+}
+
+bool Arena::TryInventoryEquip(ItemInstance item)
+{
     if (!m_InventoryOpen || !CanEditEquipment())
         return false;
     if (!m_Player.m_Inventory.EquipFromBackpack(item))
@@ -470,6 +478,11 @@ bool Arena::TryInventoryUnequip(EquipSlot slot)
 
 bool Arena::TryInventoryTransfer(ItemId item)
 {
+    return TryInventoryTransfer(ItemInstance{item});
+}
+
+bool Arena::TryInventoryTransfer(ItemInstance item)
+{
     if (!m_InventoryOpen || !CanEditEquipment())
         return false;
     if (!m_Player.m_Inventory.TransferItem(item))
@@ -480,10 +493,15 @@ bool Arena::TryInventoryTransfer(ItemId item)
 
 bool Arena::TryInventoryDrop(ItemId item)
 {
+    return TryInventoryDrop(ItemInstance{item});
+}
+
+bool Arena::TryInventoryDrop(ItemInstance item)
+{
     if (!m_InventoryOpen || !CanEditEquipment())
         return false;
-    const ItemId dropped_ = m_Player.m_Inventory.DropItem(item);
-    if (dropped_ == ItemId::None)
+    const ItemInstance dropped_ = m_Player.m_Inventory.DropItem(item);
+    if (dropped_.Empty())
         return false;
     Vec2 dropAt_ = m_Player.m_Body.Position + m_Player.m_Body.Facing * 22.0f;
     if (m_PlayMode == PlayMode::Dungeon)
@@ -502,6 +520,11 @@ StatPreview Arena::PreviewCurrentStats() const
 
 StatPreview Arena::PreviewEquip(ItemId item) const
 {
+    return PreviewEquip(ItemInstance{item});
+}
+
+StatPreview Arena::PreviewEquip(ItemInstance item) const
+{
     Entity preview_ = PreviewInventoryCopy(m_Player);
     preview_.m_Inventory.EquipFromBackpack(item);
     preview_.RefreshWeight();
@@ -514,6 +537,25 @@ StatPreview Arena::PreviewUnequip(EquipSlot slot) const
     preview_.m_Inventory.Unequip(slot);
     preview_.RefreshWeight();
     return CaptureStatPreview(preview_);
+}
+
+StatPreview Arena::PreviewPickup(ItemInstance item) const
+{
+    Entity preview_ = PreviewInventoryCopy(m_Player);
+    if (!preview_.m_Inventory.AddCarried(item))
+        preview_.m_Inventory.AddOtherCarried(item);
+    preview_.RefreshWeight();
+    return CaptureStatPreview(preview_);
+}
+
+f32 Arena::DiscardWeightToAvoidOverloaded(f32 afterWeight, f32 capacity) const
+{
+    if (capacity <= 0.0f)
+        return 0.0f;
+    const f32 limit_ = capacity * (kHeavyMaxPercent / 100.0f);
+    if (afterWeight <= limit_)
+        return 0.0f;
+    return afterWeight - limit_;
 }
 
 bool Arena::CanAccessWornBackpackContents() const
@@ -560,8 +602,8 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
             BeginWeaponSwap(incoming_);
     }
     if (command.Drop) {
-        const ItemId dropped_ = m_Player.m_Inventory.DropLast();
-        if (dropped_ != ItemId::None) {
+        const ItemInstance dropped_ = m_Player.m_Inventory.DropLast();
+        if (!dropped_.Empty()) {
             Vec2 dropAt_ = m_Player.m_Body.Position + m_Player.m_Body.Facing * 22.0f;
             if (m_PlayMode == PlayMode::Dungeon)
                 dropAt_ = m_Dungeon.ClampPoint(dropAt_, 8.0f);
@@ -823,21 +865,21 @@ void Arena::UpdateGreed(Entity& enemy)
             // 1 detect pack, 2 capacity check, 3 select best item, 4 take it, 5 refresh weight.
             const ThiefKind thief_ =
                 enemy.m_Kind == EntityKind::Rat ? ThiefKind::Rat : ThiefKind::Goblin;
-            const ItemId stolen_ = m_Loot.StealBestFromPack(
+            const ItemInstance stolen_ = m_Loot.StealBestFromPack(
                 enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity(), thief_);
-            if (stolen_ != ItemId::None) {
+            if (!stolen_.Empty()) {
                 RememberStolenItem(enemy, stolen_, nearestPack_->PlayerOwned);
                 enemy.RefreshWeight();
                 enemy.m_HasFleeTarget = false;
-                PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(stolen_).Weight);
+                PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, InstanceWeight(stolen_));
                 PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
             }
-        } else if (enemy.CanCarry(GetItem(nearestItem_->Id).Weight) &&
+        } else if (enemy.CanCarry(InstanceWeight(nearestItem_->Item)) &&
                    m_Loot.TryPickupOne(enemy.m_Inventory, *nearestItem_)) {
-            RememberStolenItem(enemy, nearestItem_->Id, nearestItem_->PlayerOwned);
+            RememberStolenItem(enemy, nearestItem_->Item, nearestItem_->PlayerOwned);
             enemy.RefreshWeight();
             enemy.m_HasFleeTarget = false;
-            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(nearestItem_->Id).Weight);
+            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, InstanceWeight(nearestItem_->Item));
             PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
         }
         return;
@@ -869,7 +911,7 @@ void Arena::ResolveAttack(Entity& attacker, Entity& defender)
 
 void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& attack)
 {
-    const f32 damage_ = attack.Damage;
+    const f32 damage_ = attack.Damage + attacker.m_Inventory.DamageBonus();
     const f32 knock_ = attack.Knockback;
     const f32 poise_ = attack.Stagger;
     const HitOutcome outcome_ =
@@ -1060,13 +1102,30 @@ bool Arena::DebugForcePlayerHit(usize enemyIndex)
 
 void Arena::DebugGivePlayerItem(ItemId item)
 {
-    m_Player.m_Inventory.AddCarried(item);
+    if (!m_Player.m_Inventory.AddCarried(item))
+        m_Player.m_Inventory.AddOtherCarried(item);
+    m_Player.RefreshWeight();
+}
+
+void Arena::DebugGivePlayerItem(ItemInstance item)
+{
+    if (!m_Player.m_Inventory.AddCarried(item))
+        m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.RefreshWeight();
 }
 
 void Arena::DebugEquipPlayerItem(ItemId item)
 {
-    m_Player.m_Inventory.AddCarried(item);
+    if (!m_Player.m_Inventory.AddCarried(item))
+        m_Player.m_Inventory.AddOtherCarried(item);
+    m_Player.m_Inventory.EquipFromBackpack(item);
+    m_Player.RefreshWeight();
+}
+
+void Arena::DebugEquipPlayerItem(ItemInstance item)
+{
+    if (!m_Player.m_Inventory.AddCarried(item))
+        m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.m_Inventory.EquipFromBackpack(item);
     m_Player.RefreshWeight();
 }
@@ -1080,6 +1139,11 @@ void Arena::DebugSetPlayerStamina(f32 stamina)
 }
 
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)
+{
+    SpawnGroundItem(ItemInstance{item}, position);
+}
+
+void Arena::SpawnGroundItem(ItemInstance item, Vec2 position)
 {
     if (m_PlayMode == PlayMode::Dungeon)
         position = m_Dungeon.ClampPoint(position, 8.0f);
@@ -1181,9 +1245,17 @@ bool Arena::TryOpenDungeonChest()
         if (Distance(m_Player.m_Body.Position, chest_.Position) > kPlayerLootRange)
             continue;
         chest_.Closed = false;
-        for (ItemId item_ : chest_.Contents) {
+        for (ItemInstance item_ : chest_.Contents) {
             if (!m_Player.m_Inventory.AddCarried(item_))
                 m_Loot.Spawn(item_, chest_.Position, false);
+        }
+        if (chest_.HasPack) {
+            DroppedBackpack pack_{};
+            pack_.Dropped = true;
+            pack_.Spec = PackFromKind(chest_.Pack);
+            Vec2 packAt_ = chest_.Position + Vec2(18.0f, 8.0f);
+            packAt_ = m_Dungeon.ClampPoint(packAt_, 10.0f);
+            m_Loot.SpawnPack(pack_, packAt_, false);
         }
         PushEvent(SimEventKind::Loot, chest_.Position);
         PushText(chest_.Position, "CHEST", {0.98f, 0.84f, 0.28f, 1.0f});
@@ -1194,7 +1266,8 @@ bool Arena::TryOpenDungeonChest()
 
 bool Arena::TryLootNearby()
 {
-    bool looted_ = TryOpenDungeonChest();
+    const bool openedChest_ = TryOpenDungeonChest();
+    bool looted_ = openedChest_;
     if (m_ChestClosed && Distance(m_Player.m_Body.Position, m_ChestPosition) <= kPlayerLootRange) {
         m_ChestClosed = false;
         for (ItemId item_ : kChestLoot) {
@@ -1206,22 +1279,34 @@ bool Arena::TryLootNearby()
         looted_ = true;
     }
 
-    const u32 taken_ = m_Loot.PickupNearby(m_Player.m_Inventory, m_Player.m_Body.Position, kPlayerLootRange,
-                                           0.0f);
+    u32 taken_ = 0;
+    if (!openedChest_) {
+        taken_ = m_Loot.PickupNearby(m_Player.m_Inventory, m_Player.m_Body.Position, kPlayerLootRange,
+                                     0.0f);
+    } else {
+        for (GroundItem& item_ : m_Loot.GetItems()) {
+            if (!item_.Alive)
+                continue;
+            if (Distance(m_Player.m_Body.Position, item_.Position) > kPlayerLootRange)
+                continue;
+            if (m_Loot.TryPickupOne(m_Player.m_Inventory, item_))
+                ++taken_;
+        }
+    }
     if (taken_ > 0) {
         looted_ = true;
-        auto tryEquip_ = [this](ItemId item) {
-            if (IsWeapon(item) && (m_Player.m_Inventory.GetPrimaryWeapon() == ItemId::None ||
-                                   m_Player.m_Inventory.GetSecondaryWeapon() == ItemId::None))
+        auto tryEquip_ = [this](ItemInstance item) {
+            if (IsWeapon(item.Id) && (m_Player.m_Inventory.GetPrimaryWeapon() == ItemId::None ||
+                                      m_Player.m_Inventory.GetSecondaryWeapon() == ItemId::None))
                 m_Player.m_Inventory.EquipFromBackpack(item);
-            else if (IsArmor(item) && m_Player.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::None)
+            else if (IsArmor(item.Id) && m_Player.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::None)
                 m_Player.m_Inventory.EquipFromBackpack(item);
             else if (GetItem(item).Kind == ItemKind::Offhand &&
                      m_Player.m_Inventory.GetEquipped(EquipSlot::Offhand) == ItemId::None)
                 m_Player.m_Inventory.EquipFromBackpack(item);
         };
-        const std::vector<ItemId> held_ = m_Player.m_Inventory.GetBackpack();
-        for (ItemId item_ : held_)
+        const std::vector<ItemInstance> held_ = m_Player.m_Inventory.GetBackpack();
+        for (ItemInstance item_ : held_)
             tryEquip_(item_);
         PushEvent(SimEventKind::Loot, m_Player.m_Body.Position);
     }
@@ -1238,24 +1323,32 @@ void Arena::DropEntityLoot(Entity& entity)
         dropAt_ = m_Dungeon.ClampPoint(dropAt_, 10.0f);
     if (dropped_.Dropped)
         m_Loot.SpawnPack(dropped_, dropAt_, false);
-    const std::vector<ItemId> loose_ = entity.m_Inventory.DumpOtherCarried();
-    if (!loose_.empty()) {
-        for (ItemId item_ : loose_) {
-            bool owned_ = false;
-            for (usize i_ = 0; i_ < entity.m_PlayerOwnedLoot.size(); ++i_) {
-                if (entity.m_PlayerOwnedLoot[i_] == item_) {
-                    owned_ = true;
-                    entity.m_PlayerOwnedLoot.erase(entity.m_PlayerOwnedLoot.begin() +
-                                                   static_cast<isize>(i_));
-                    break;
-                }
+    auto dropInstance_ = [&](ItemInstance item, bool owned) {
+        m_Loot.Spawn(item, dropAt_, owned);
+        dropAt_ = dropAt_ + Vec2(14.0f, 0.0f);
+        if (m_PlayMode == PlayMode::Dungeon)
+            dropAt_ = m_Dungeon.ClampPoint(dropAt_, 8.0f);
+    };
+    const std::vector<ItemInstance> equipped_ = entity.m_Inventory.DumpEquipped();
+    for (ItemInstance item_ : equipped_)
+        dropInstance_(item_, false);
+    const std::vector<ItemInstance> loose_ = entity.m_Inventory.DumpOtherCarried();
+    for (ItemInstance item_ : loose_) {
+        bool owned_ = false;
+        for (usize i_ = 0; i_ < entity.m_PlayerOwnedLoot.size(); ++i_) {
+            if (entity.m_PlayerOwnedLoot[i_] == item_) {
+                owned_ = true;
+                entity.m_PlayerOwnedLoot.erase(entity.m_PlayerOwnedLoot.begin() +
+                                               static_cast<isize>(i_));
+                break;
             }
-            m_Loot.Spawn(item_, dropAt_, owned_);
-            dropAt_ = dropAt_ + Vec2(14.0f, 0.0f);
-            if (m_PlayMode == PlayMode::Dungeon)
-                dropAt_ = m_Dungeon.ClampPoint(dropAt_, 8.0f);
         }
+        dropInstance_(item_, owned_);
     }
+    // Generated rewards stay separate from stolen / carried items.
+    for (ItemInstance item_ : entity.m_DeathLoot)
+        dropInstance_(item_, false);
+    entity.m_DeathLoot.clear();
     entity.m_PlayerOwnedLoot.clear();
     entity.RefreshWeight();
 }
@@ -1348,7 +1441,8 @@ void Arena::SpawnClearReward(i32 roomId)
     m_ClearRewardSpawned[static_cast<usize>(roomId)] = 1;
     for (const LootSpawn& loot_ : m_Population.Loot) {
         if (loot_.ClearReward && loot_.RoomId == roomId)
-            m_Loot.Spawn(loot_.Id, loot_.Position, false);
+            m_Loot.Spawn(loot_.Item.Empty() ? ItemInstance{loot_.Id} : loot_.Item, loot_.Position,
+                         false);
     }
 }
 
@@ -1632,9 +1726,9 @@ Emerald::Vec2 Arena::ChooseFleeTarget(const Entity& enemy) const
     return m_Dungeon.GetRooms()[static_cast<usize>(best_)].Spawn;
 }
 
-void Arena::RememberStolenItem(Entity& enemy, ItemId item, bool playerOwned)
+void Arena::RememberStolenItem(Entity& enemy, ItemInstance item, bool playerOwned)
 {
-    if (playerOwned && item != ItemId::None)
+    if (playerOwned && !item.Empty())
         enemy.m_PlayerOwnedLoot.push_back(item);
 }
 

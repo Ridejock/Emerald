@@ -20,6 +20,8 @@
 #include <windows.h>
 #endif
 
+#include <Emerald/Math/Math.h>
+
 #include "InputMap.h"
 
 namespace {
@@ -220,6 +222,10 @@ const char* ItemSprite(ItemId item)
     case ItemId::CoinSack:
     case ItemId::JeweledCrown:
     case ItemId::RelicCoffer:
+    case ItemId::SmallGem:
+    case ItemId::TombRing:
+    case ItemId::GildedSignet:
+    case ItemId::GoldenGoblet:
         return "items/item_gold_pile.png";
     case ItemId::CursedIdol:
     case ItemId::BloodCharm:
@@ -232,6 +238,24 @@ const char* ItemSprite(ItemId item)
         return "";
     }
     return "";
+}
+
+std::string FormatLootLine(Deadweight::ItemInstance item)
+{
+    const Deadweight::ItemDef& def_ = Deadweight::GetItem(item);
+    std::string line_ = def_.Name;
+    if (Deadweight::UsesCraftsmanship(item.Id)) {
+        line_ += "  ";
+        line_ += Deadweight::CraftsmanshipName(item.Quality);
+    }
+    line_ += "  ";
+    line_ += FormatOneDecimal(Deadweight::InstanceWeight(item));
+    line_ += "W  ";
+    line_ += FormatWhole(Deadweight::InstanceSaleValue(item));
+    line_ += "G  ";
+    line_ += FormatOneDecimal(Deadweight::WeightToValueRatio(item));
+    line_ += "G/W";
+    return line_;
 }
 
 const char* PackSprite(Deadweight::BackpackKind kind)
@@ -267,9 +291,14 @@ void DeadweightApp::OnStart()
     m_Camera.Snap();
     if (EnvFlagEnabled("DEADWEIGHT_SHOW_INVENTORY")) {
         m_Arena.LoadScenario(Deadweight::Scenario::Skirmisher);
+        m_Arena.DebugGivePlayerItem(Deadweight::ItemInstance{Deadweight::ItemId::RelicCoffer});
+        m_Arena.DebugGivePlayerItem(
+            Deadweight::ItemInstance{Deadweight::ItemId::Sword, Deadweight::Craftsmanship::Fine});
+        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::GreedAmulet);
+        m_Arena.DebugGivePlayerItem(Deadweight::ItemId::SmallGem);
         m_ShowInventory = true;
         m_Arena.SetInventoryOpen(true);
-        m_InventoryIndex = 4;
+        m_InventoryIndex = 8;
         RebuildInventoryRows();
     }
 }
@@ -964,6 +993,8 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
 
     if (m_ShowInventory)
         DrawInventoryPanel(renderer);
+    else
+        DrawGroundInspect(renderer);
 
     if (m_Arena.IsPlayerDead()) {
         DrawDebugText(renderer, {static_cast<f32>(window_.x) * 0.5f - 70.0f, 200.0f},
@@ -1027,12 +1058,12 @@ void DeadweightApp::RebuildInventoryRows()
         m_InventoryRowSlots.push_back(static_cast<int>(slot_));
     }
     if (inventory_.CanAccessBackpackContents()) {
-        for (Deadweight::ItemId item_ : inventory_.GetBackpack()) {
+        for (Deadweight::ItemInstance item_ : inventory_.GetBackpack()) {
             m_InventoryRows.push_back(item_);
             m_InventoryRowSlots.push_back(-1);
         }
     }
-    for (Deadweight::ItemId item_ : inventory_.GetOtherCarried()) {
+    for (Deadweight::ItemInstance item_ : inventory_.GetOtherCarried()) {
         m_InventoryRows.push_back(item_);
         m_InventoryRowSlots.push_back(-2);
     }
@@ -1044,16 +1075,16 @@ void DeadweightApp::RebuildInventoryRows()
         m_InventoryIndex = 0;
 }
 
-Deadweight::ItemId DeadweightApp::SelectedInventoryItem() const
+Deadweight::ItemInstance DeadweightApp::SelectedInventoryItem() const
 {
     if (m_InventoryIndex < 0 || m_InventoryIndex >= static_cast<int>(m_InventoryRows.size()))
-        return Deadweight::ItemId::None;
+        return {};
     return m_InventoryRows[static_cast<usize>(m_InventoryIndex)];
 }
 
 void DeadweightApp::ConfirmInventorySelection()
 {
-    const Deadweight::ItemId item_ = SelectedInventoryItem();
+    const Deadweight::ItemInstance item_ = SelectedInventoryItem();
     const int slot_ = (m_InventoryIndex >= 0 && m_InventoryIndex < static_cast<int>(m_InventoryRowSlots.size()))
                           ? m_InventoryRowSlots[static_cast<usize>(m_InventoryIndex)]
                           : -1;
@@ -1063,20 +1094,20 @@ void DeadweightApp::ConfirmInventorySelection()
         return;
     }
     if (m_InventoryAction == 0) {
-        if (item_ != Deadweight::ItemId::None)
+        if (!item_.Empty())
             m_Arena.TryInventoryEquip(item_);
     } else if (m_InventoryAction == 1) {
         if (slot_ >= 0)
             m_Arena.TryInventoryUnequip(static_cast<Deadweight::EquipSlot>(slot_));
-        else if (item_ != Deadweight::ItemId::None) {
+        else if (!item_.Empty()) {
             if (m_Arena.GetInventory().GetPrimaryWeapon() == item_)
                 m_Arena.TryInventoryUnequip(Deadweight::EquipSlot::Weapon);
         }
     } else if (m_InventoryAction == 2) {
-        if (item_ != Deadweight::ItemId::None)
+        if (!item_.Empty())
             m_Arena.TryInventoryTransfer(item_);
     } else if (m_InventoryAction == 3) {
-        if (item_ != Deadweight::ItemId::None)
+        if (!item_.Empty())
             m_Arena.TryInventoryDrop(item_);
     }
     RebuildInventoryRows();
@@ -1233,16 +1264,18 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
     RebuildInventoryRows();
     const Emerald::Vec2i window_ = GetWindowSize();
     const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
-    const Deadweight::ItemId selected_ = SelectedInventoryItem();
+    const Deadweight::ItemInstance selected_ = SelectedInventoryItem();
     Deadweight::StatPreview preview_ = m_Arena.PreviewCurrentStats();
     const int slot_ = (m_InventoryIndex >= 0 && m_InventoryIndex < static_cast<int>(m_InventoryRowSlots.size()))
                           ? m_InventoryRowSlots[static_cast<usize>(m_InventoryIndex)]
                           : -1;
-    if (slot_ >= 0 && selected_ != Deadweight::ItemId::None)
+    if (slot_ >= 0 && !selected_.Empty())
         preview_ = m_Arena.PreviewUnequip(static_cast<Deadweight::EquipSlot>(slot_));
-    else if (selected_ != Deadweight::ItemId::None &&
-             (Deadweight::IsGear(selected_) || Deadweight::IsArtifact(selected_)))
+    else if (!selected_.Empty() &&
+             (Deadweight::IsGear(selected_.Id) || Deadweight::IsArtifact(selected_.Id)))
         preview_ = m_Arena.PreviewEquip(selected_);
+    else if (!selected_.Empty())
+        preview_ = m_Arena.PreviewPickup(selected_);
 
     renderer.FillPanel({40.0f, 184.0f}, {1200.0f, 520.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
                        {0.70f, 0.62f, 0.40f, 1.0f});
@@ -1268,14 +1301,7 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
             label_ = "PACK  ";
         else
             label_ = "LOOSE  ";
-        label_ += m_InventoryRows[i_] == Deadweight::ItemId::None
-                      ? "(EMPTY)"
-                      : Deadweight::GetItem(m_InventoryRows[i_]).Name;
-        if (m_InventoryRows[i_] != Deadweight::ItemId::None) {
-            label_ += "  ";
-            label_ += FormatOneDecimal(Deadweight::GetItem(m_InventoryRows[i_]).Weight);
-            label_ += "W";
-        }
+        label_ += m_InventoryRows[i_].Empty() ? "(EMPTY)" : FormatLootLine(m_InventoryRows[i_]);
         DrawDebugText(renderer, {56.0f, y_}, label_,
                       selectedRow_ ? Vec4{0.95f, 0.86f, 0.45f, 1.0f} : Vec4{0.85f, 0.85f, 0.80f, 1.0f},
                       1);
@@ -1291,39 +1317,66 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
     DrawDebugText(renderer, {500.0f, 230.0f}, packLine_, {0.95f, 0.86f, 0.45f, 1.0f}, 1);
 
     DrawDebugText(renderer, {500.0f, 258.0f}, "SELECTED", {0.80f, 0.82f, 0.90f, 1.0f}, 1);
-    if (selected_ == Deadweight::ItemId::None) {
+    if (selected_.Empty()) {
         DrawDebugText(renderer, {500.0f, 276.0f}, "(NONE)", {0.60f, 0.60f, 0.58f, 1.0f}, 1);
     } else {
+        DrawDebugText(renderer, {500.0f, 276.0f}, FormatLootLine(selected_), {0.90f, 0.90f, 0.84f, 1.0f},
+                      1);
         const Deadweight::ItemDef& def_ = Deadweight::GetItem(selected_);
-        DrawDebugText(renderer, {500.0f, 276.0f}, def_.Name, {0.90f, 0.90f, 0.84f, 1.0f}, 1);
         const std::string detail_ =
-            std::string("W ") + FormatOneDecimal(def_.Weight) + "  DEF " +
-            FormatOneDecimal(def_.Armor) + "  POISE " + FormatWhole(def_.PoiseBonus);
+            std::string("DEF ") + FormatOneDecimal(Deadweight::InstanceArmor(selected_)) + "  BLOCK " +
+            FormatOneDecimal(Deadweight::InstanceBlockBonus(selected_)) + "  DMG+" +
+            FormatOneDecimal(Deadweight::InstanceDamageBonus(selected_)) + "  POISE " +
+            FormatWhole(def_.PoiseBonus);
         DrawDebugText(renderer, {500.0f, 294.0f}, detail_, {0.78f, 0.78f, 0.74f, 1.0f}, 1);
-        if (Deadweight::IsTwoHanded(selected_))
+        if (Deadweight::IsTwoHanded(selected_.Id))
             DrawDebugText(renderer, {500.0f, 312.0f}, "TWO-HANDED", {0.95f, 0.70f, 0.40f, 1.0f}, 1);
-        if (Deadweight::HasItemFlag(selected_, Deadweight::ItemFlag::Bound))
+        if (Deadweight::IsArtifact(selected_.Id)) {
+            std::string curse_ = std::string(Deadweight::ArtifactBenefitText(selected_.Id)) + "  " +
+                                 Deadweight::ArtifactDrawbackText(selected_.Id);
+            if (Deadweight::HasItemFlag(selected_.Id, Deadweight::ItemFlag::Bound))
+                curse_ += "  BOUND";
+            DrawDebugText(renderer, {500.0f, 330.0f}, curse_, {0.90f, 0.40f, 0.85f, 1.0f}, 1);
+        } else if (Deadweight::HasItemFlag(selected_.Id, Deadweight::ItemFlag::Bound)) {
             DrawDebugText(renderer, {500.0f, 330.0f}, "BOUND", {0.90f, 0.40f, 0.85f, 1.0f}, 1);
+        }
     }
 
     DrawDebugText(renderer, {500.0f, 356.0f}, "LIVE PREVIEW", {0.55f, 0.90f, 0.70f, 1.0f}, 1);
+    const Deadweight::StatPreview before_ = m_Arena.PreviewCurrentStats();
+    const std::string beforeAfter_ =
+        "BEFORE " + FormatOneDecimal(before_.TotalWeight) + "/" +
+        FormatOneDecimal(before_.CarryCapacity) + " " + Deadweight::TierName(before_.Tier) +
+        "  ->  AFTER " + FormatOneDecimal(preview_.TotalWeight) + "/" +
+        FormatOneDecimal(preview_.CarryCapacity) + " " + Deadweight::TierName(preview_.Tier);
+    DrawDebugText(renderer, {500.0f, 372.0f}, beforeAfter_, TierColor(preview_.Tier), 1);
+    const f32 goldDelta_ = selected_.Empty() ? 0.0f : Deadweight::InstanceSaleValue(selected_);
+    const std::string goldLine_ = "GOLD  +" + FormatWhole(goldDelta_) + " G";
+    DrawDebugText(renderer, {500.0f, 388.0f}, goldLine_, {0.95f, 0.84f, 0.28f, 1.0f}, 1);
+    const f32 discard_ =
+        m_Arena.DiscardWeightToAvoidOverloaded(preview_.TotalWeight, preview_.CarryCapacity);
+    if (discard_ > 0.05f) {
+        const std::string discardLine_ =
+            "DISCARD AT LEAST " + FormatOneDecimal(discard_) + " WT TO AVOID OVERLOADED";
+        DrawDebugText(renderer, {500.0f, 404.0f}, discardLine_, {0.95f, 0.42f, 0.32f, 1.0f}, 1);
+    }
     const std::string weightPreview_ =
         "WEIGHT " + FormatOneDecimal(preview_.TotalWeight) + " / " +
         FormatOneDecimal(preview_.CarryCapacity) + "  " + Deadweight::TierName(preview_.Tier);
-    DrawDebugText(renderer, {500.0f, 376.0f}, weightPreview_, TierColor(preview_.Tier), 1);
+    DrawDebugText(renderer, {500.0f, 420.0f}, weightPreview_, TierColor(preview_.Tier), 1);
     const std::string combatPreview_ =
         "DEF " + FormatOneDecimal(preview_.Defense) + "  MIT " +
         FormatMitigationPercent(preview_.Mitigation) + "  POISE " + FormatWhole(preview_.Poise);
-    DrawDebugText(renderer, {500.0f, 394.0f}, combatPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    DrawDebugText(renderer, {500.0f, 438.0f}, combatPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
     const std::string movePreview_ =
         "DMG " + FormatOneDecimal(preview_.Damage) + "  TIMING " +
         FormatSignedPercent(preview_.AttackTiming) + "  SPD " + FormatOneDecimal(preview_.MoveSpeed);
-    DrawDebugText(renderer, {500.0f, 412.0f}, movePreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    DrawDebugText(renderer, {500.0f, 456.0f}, movePreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
     const std::string stamPreview_ =
         "STAM REGEN x" + FormatOneDecimal(preview_.StaminaRegen) + "  COST x" +
         FormatOneDecimal(preview_.StaminaCostMul) + "  PACK CAP " +
         FormatOneDecimal(preview_.PackCapacity);
-    DrawDebugText(renderer, {500.0f, 430.0f}, stamPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    DrawDebugText(renderer, {500.0f, 474.0f}, stamPreview_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
 
     const char* actions_[] = {"EQUIP", "UNEQUIP", "TRANSFER", "DROP", "CLOSE"};
     for (int action_ = 0; action_ < 5; ++action_) {
@@ -1339,6 +1392,64 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
                   "ARROWS/WASD SELECT   ENTER/A CONFIRM   TAB/B CLOSE   MOUSE CLICK",
                   {0.65f, 0.65f, 0.62f, 1.0f}, 1);
     (void)window_;
+}
+
+void DeadweightApp::DrawSacrificePreview(Emerald::Renderer2D& renderer, Deadweight::ItemInstance item,
+                                         bool pickup)
+{
+    if (item.Empty())
+        return;
+    const Deadweight::StatPreview before_ = m_Arena.PreviewCurrentStats();
+    const Deadweight::StatPreview after_ =
+        pickup ? m_Arena.PreviewPickup(item)
+               : ((Deadweight::IsGear(item.Id) || Deadweight::IsArtifact(item.Id))
+                      ? m_Arena.PreviewEquip(item)
+                      : m_Arena.PreviewPickup(item));
+    DrawDebugText(renderer, {16.0f, 196.0f}, FormatLootLine(item), {0.95f, 0.90f, 0.70f, 1.0f}, 1);
+    if (Deadweight::IsArtifact(item.Id)) {
+        std::string curse_ = std::string(Deadweight::ArtifactBenefitText(item.Id)) + "  " +
+                             Deadweight::ArtifactDrawbackText(item.Id);
+        if (Deadweight::HasItemFlag(item.Id, Deadweight::ItemFlag::Bound))
+            curse_ += "  BOUND";
+        DrawDebugText(renderer, {16.0f, 212.0f}, curse_, {0.90f, 0.40f, 0.85f, 1.0f}, 1);
+    }
+    const std::string carry_ =
+        "BEFORE " + FormatOneDecimal(before_.TotalWeight) + "/" +
+        FormatOneDecimal(before_.CarryCapacity) + " " + Deadweight::TierName(before_.Tier) +
+        "  ->  AFTER " + FormatOneDecimal(after_.TotalWeight) + "/" +
+        FormatOneDecimal(after_.CarryCapacity) + " " + Deadweight::TierName(after_.Tier);
+    DrawDebugText(renderer, {16.0f, 228.0f}, carry_, TierColor(after_.Tier), 1);
+    DrawDebugText(renderer, {16.0f, 244.0f},
+                  "GOLD  +" + FormatWhole(Deadweight::InstanceSaleValue(item)) + " G",
+                  {0.95f, 0.84f, 0.28f, 1.0f}, 1);
+    const f32 discard_ =
+        m_Arena.DiscardWeightToAvoidOverloaded(after_.TotalWeight, after_.CarryCapacity);
+    if (discard_ > 0.05f) {
+        DrawDebugText(renderer, {16.0f, 260.0f},
+                      "DISCARD AT LEAST " + FormatOneDecimal(discard_) + " WT TO AVOID OVERLOADED",
+                      {0.95f, 0.42f, 0.32f, 1.0f}, 1);
+    }
+}
+
+void DeadweightApp::DrawGroundInspect(Emerald::Renderer2D& renderer)
+{
+    const Deadweight::GroundItem* nearest_ = nullptr;
+    f32 best_ = Deadweight::kPlayerLootRange;
+    const Emerald::Vec2 player_ = m_Arena.GetPlayer().m_Body.Position;
+    for (const Deadweight::GroundItem& item_ : m_Arena.GetGroundItems()) {
+        if (!item_.Alive)
+            continue;
+        const f32 dist_ = Emerald::Distance(player_, item_.Position);
+        if (dist_ <= best_) {
+            best_ = dist_;
+            nearest_ = &item_;
+        }
+    }
+    if (nearest_ == nullptr)
+        return;
+    renderer.FillPanel({8.0f, 188.0f}, {620.0f, 92.0f}, {0.04f, 0.04f, 0.05f, 0.88f},
+                       {0.70f, 0.62f, 0.40f, 1.0f});
+    DrawSacrificePreview(renderer, nearest_->Item, true);
 }
 
 void DeadweightApp::MakeSounds()

@@ -7,8 +7,8 @@ namespace Deadweight {
 f32 PackGreedValue(const DroppedBackpack& pack)
 {
     f32 value_ = pack.Spec.BaseWeight;
-    for (ItemId item_ : pack.Contents)
-        value_ += GetItem(item_).GreedValue;
+    for (ItemInstance item_ : pack.Contents)
+        value_ += InstanceSaleValue(item_);
     return value_;
 }
 
@@ -20,10 +20,17 @@ void LootWorld::Clear()
 
 void LootWorld::Spawn(ItemId item, Emerald::Vec2 position, bool playerOwned)
 {
-    if (item == ItemId::None)
+    Spawn(ItemInstance{item}, position, playerOwned);
+}
+
+void LootWorld::Spawn(ItemInstance item, Emerald::Vec2 position, bool playerOwned)
+{
+    if (item.Empty())
         return;
+    item.Quality = ClampCraftsmanship(item.Id, item.Quality);
     GroundItem ground_{};
-    ground_.Id = item;
+    ground_.Item = item;
+    ground_.Id = item.Id;
     ground_.Position = position;
     ground_.Alive = true;
     ground_.PlayerOwned = playerOwned;
@@ -34,6 +41,16 @@ void LootWorld::SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 positi
 {
     f32 offset_ = 0.0f;
     for (ItemId item_ : items) {
+        Spawn(item_, position + Emerald::Vec2(offset_, 10.0f), playerOwned);
+        offset_ += 14.0f;
+    }
+}
+
+void LootWorld::SpawnMany(const std::vector<ItemInstance>& items, Emerald::Vec2 position,
+                          bool playerOwned)
+{
+    f32 offset_ = 0.0f;
+    for (ItemInstance item_ : items) {
         Spawn(item_, position + Emerald::Vec2(offset_, 10.0f), playerOwned);
         offset_ += 14.0f;
     }
@@ -51,6 +68,12 @@ void LootWorld::SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position, b
     m_Packs.push_back(ground_);
 }
 
+void LootWorld::SpillItems(const std::vector<ItemInstance>& items, Emerald::Vec2 position,
+                           bool playerOwned)
+{
+    SpawnMany(items, position, playerOwned);
+}
+
 GroundItem* LootWorld::FindNearest(Emerald::Vec2 position, f32 range, f32 minGreedValue)
 {
     GroundItem* best_ = nullptr;
@@ -58,7 +81,7 @@ GroundItem* LootWorld::FindNearest(Emerald::Vec2 position, f32 range, f32 minGre
     for (GroundItem& item_ : m_Items) {
         if (!item_.Alive)
             continue;
-        if (GetItem(item_.Id).GreedValue < minGreedValue)
+        if (InstanceSaleValue(item_.Item) < minGreedValue)
             continue;
         const f32 dist_ = Emerald::Distance(position, item_.Position);
         if (dist_ <= bestDist_) {
@@ -100,42 +123,42 @@ const GroundPack* LootWorld::FindNearestPack(Emerald::Vec2 position, f32 range,
 
 bool LootWorld::TryPickupOne(Inventory& inventory, GroundItem& item)
 {
-    if (!item.Alive || !inventory.AddCarried(item.Id))
+    if (!item.Alive || !inventory.AddCarried(item.Item))
         return false;
     item.Alive = false;
     return true;
 }
 
-ItemId LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity,
-                                  ThiefKind thief)
+ItemInstance LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity,
+                                          ThiefKind thief)
 {
     if (!pack.Alive || !pack.Pack.Dropped)
-        return ItemId::None;
+        return {};
     if (!PackAllowsTheft(pack.Pack.Spec, thief))
-        return ItemId::None;
+        return {};
 
     isize bestIndex_ = -1;
     f32 bestValue_ = -1.0f;
     bool bestGear_ = false;
     for (usize i_ = 0; i_ < pack.Pack.Contents.size(); ++i_) {
-        const ItemId item_ = pack.Pack.Contents[i_];
-        const ItemDef& def_ = GetItem(item_);
-        if (def_.Weight > capacity)
+        const ItemInstance item_ = pack.Pack.Contents[i_];
+        if (InstanceWeight(item_) > capacity)
             continue;
-        const bool gear_ = IsGear(item_);
-        if (bestIndex_ < 0 || def_.GreedValue > bestValue_ ||
-            (def_.GreedValue == bestValue_ && gear_ && !bestGear_)) {
+        const bool gear_ = IsGear(item_.Id);
+        const f32 value_ = InstanceSaleValue(item_);
+        if (bestIndex_ < 0 || value_ > bestValue_ ||
+            (value_ == bestValue_ && gear_ && !bestGear_)) {
             bestIndex_ = static_cast<isize>(i_);
-            bestValue_ = def_.GreedValue;
+            bestValue_ = value_;
             bestGear_ = gear_;
         }
     }
     if (bestIndex_ < 0)
-        return ItemId::None;
+        return {};
 
-    const ItemId stolen_ = pack.Pack.Contents[static_cast<usize>(bestIndex_)];
+    const ItemInstance stolen_ = pack.Pack.Contents[static_cast<usize>(bestIndex_)];
     if (!inventory.AddCarried(stolen_))
-        return ItemId::None;
+        return {};
     pack.Pack.Contents.erase(pack.Pack.Contents.begin() + bestIndex_);
     return stolen_;
 }
@@ -161,14 +184,18 @@ bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)
     if (!inventory.HasBackpack()) {
         if (!inventory.RecoverBackpack(pack.Pack))
             return false;
+        const std::vector<ItemInstance> spilled_ = inventory.SpillOverflow();
         pack.Alive = false;
+        SpillItems(spilled_, pack.Position, pack.PlayerOwned);
         return true;
     }
     DroppedBackpack outgoing_{};
     if (!inventory.SwapBackpack(pack.Pack, outgoing_))
         return inventory.TakePackContents(pack.Pack) > 0;
+    const std::vector<ItemInstance> spilled_ = inventory.SpillOverflow();
     pack.Pack = outgoing_;
     pack.Alive = outgoing_.Dropped;
+    SpillItems(spilled_, pack.Position, pack.PlayerOwned);
     return true;
 }
 
@@ -197,7 +224,7 @@ u32 LootWorld::PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 ra
     for (GroundItem& item_ : m_Items) {
         if (!item_.Alive)
             continue;
-        if (GetItem(item_.Id).GreedValue < minGreedValue)
+        if (InstanceSaleValue(item_.Item) < minGreedValue)
             continue;
         if (Emerald::Distance(position, item_.Position) > range)
             continue;

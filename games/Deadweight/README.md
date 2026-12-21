@@ -1,24 +1,20 @@
-# Deadweight — Phase 1.4
+# Deadweight — Phase 1.5
 
-Room encounters, loot placement, and multi-room emergence on the Phase 1.3 seeded dungeon.
-Each floor is one persistent simulation: rooms, corridors, dropped packs, and loose items stay
-in place while you walk the whole layout. Doorways stay open during combat so you can retreat,
-kite, or chase a fleeing goblin. Retreating never resets enemy HP, stamina, stolen items, or
-positions, and more than one room can be `Contested` at once. Enemy awareness stays local:
-5-tile line of sight and 3-tile wall-blocked combat noise. Crossing a doorway does not wake a
-whole room or the rest of the floor. Goblins and rats keep scavenging with the shared weight
-system: stolen loot slows them, Ironbound packs stay rat-proof, and leaving the camera or
-current room never despawns an enemy.
+Loot and progression on the Phase 1.4 dungeon ecosystem. The public title is **Graveweight**;
+internal targets stay `Deadweight` / `DeadweightTests`. Each floor is one persistent simulation.
+The carry decision is the signature: valuable loot is weighed against pack space, encumbrance,
+and build impact.
 
-The `Start` room is a sanctuary. Hostile enemies cannot cross its entrance, attacks cannot
-damage across that boundary, and retreating into `Start` does not heal the player or reset
-enemy HP. Safe-room rerolling is reserved for a later phase; `N` still rolls a playtest seed
-and `R` resets the current floor. The `Boss` chamber stays empty until Phase 1.7.
+Craftsmanship (`Worn` / `Standard` / `Fine` / `Masterwork`) lives on each equipment instance.
+Treasure now spans compact high-ratio valuables and bulky high-payout pieces. Chests, room
+caches, and enemy death drops roll from the floor seed and a stable spawn identity, so visit
+or kill order never changes the result. Cursed artifacts show benefits, drawbacks, and the
+`Bound` flag before pickup, and they still activate only when equipped.
 
-Phase 1.4 does not include boss combat, merchant services, randomized loot progression,
-enemy reinforcements, dynamic difficulty scaling, faction warfare, dungeon rerolling, or
-floor transitions. `F6` still opens the original combat sandbox for isolated mechanical tests.
-`LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with encounters enabled.
+Phase 1.5 does not include merchant buying or selling, boss-unique drops, crafting, dynamic
+difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still opens the original
+combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with
+encounters enabled.
 
 ## Build and run
 
@@ -57,20 +53,10 @@ Skirmisher / Adventurer / Juggernaut. `Z`/`X`/`V` toggle sword / shield / armor,
 last item, Enter quits from pause.
 
 Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, `F6` toggles the
-Phase 0/1.2 combat sandbox, and `F7` toggles the developer minimap role reveal. By default the
-minimap hides undiscovered room roles behind faint dashed gray silhouettes. Discovered Start
-rooms are green, Loot rooms gold, Contested rooms crimson, and Cleared rooms slate with a white
-check. Corridors are muted gray, the player is a white dot, and dropped packs stay marked. `F7`
-restores the full role-colored debug map. Combat rooms use the
-Bone Patrol / Rat Nest / Goblin Ambush / Mixed Patrol / Infested Guardroom / Treasure Raiders
-templates. Loot rooms hold a treasure chest with the existing fixed chest contents and at most
-two light guards. Opened chests stay open for the rest of the floor. Randomized loot tables and
-equipment upgrades stay in Phase 1.5.
-
-Tab / D-pad Down opens the interactive inventory. The dungeon keeps running at 50% speed. WASD /
-arrows / D-pad move the selection, Enter / A / E confirm, left/right pick Equip, Unequip,
-Transfer, Drop, or Close, and mouse clicks select rows and actions. Movement and attacks are
-locked while the panel is open. Taking a hit closes it.
+Phase 0/1.2 combat sandbox, and `F7` toggles the developer minimap role reveal. Standing next
+to a ground item shows its weight, gold value, g/wt ratio, craftsmanship, cursed text, and a
+Before -> After carry preview. Tab / D-pad Down opens the same sacrifice preview for the
+selected pack item.
 
 ## Validation scenarios
 
@@ -94,8 +80,10 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   base weight, rat-proofing, and contents weight multiplier. Dropped packs stay in the world with
   contents intact; recovering one restores `Wb`. Light / Medium / Heavy armor are data-driven
   (weight, defense, poise, timing, knockback resist, block-chip resist). Cursed artifacts apply
-  only from the dedicated Artifact slot.
-- `Loot` — physical ground items, pickup, drop, and greed thresholds
+  only from the dedicated Artifact slot. Equipment instances keep craftsmanship through equip,
+  drop, theft, and death.
+- `Loot` — physical ground items, pickup, drop, greed thresholds, and instance weight
+- `LootTables` — seeded chest, room, and enemy-death rolls keyed by floor seed and spawn identity
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight.
   Creature presets set capacity (Rat 5, Skeleton 20, Goblin 30, Armored Knight 60, Ogre 120)
   and `WeightTolerance` (default 1.0). Goblins steal one eligible item from an abandoned pack,

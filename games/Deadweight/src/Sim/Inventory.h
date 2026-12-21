@@ -7,6 +7,9 @@
 //   We = EquippedWeight()
 //   Wb = BackpackWeight()  // pack BaseWeight + contents; 0 when the pack is not worn
 //   Wc = OtherCarriedWeight()
+//
+// Stored items are ItemInstance so craftsmanship survives every transfer. ItemId overloads
+// create Standard instances and keep older flows unchanged.
 
 #include <vector>
 
@@ -38,7 +41,7 @@ struct BackpackSpec {
 struct DroppedBackpack {
     bool Dropped = false;
     BackpackSpec Spec{};
-    std::vector<ItemId> Contents;
+    std::vector<ItemInstance> Contents;
 };
 
 [[nodiscard]] BackpackSpec DefaultBackpack();
@@ -47,8 +50,10 @@ struct DroppedBackpack {
 [[nodiscard]] BackpackSpec ExpeditionPack();
 [[nodiscard]] BackpackSpec EnchantedPack();
 [[nodiscard]] BackpackSpec PouchPack();
+[[nodiscard]] BackpackSpec PackFromKind(BackpackKind kind);
 [[nodiscard]] BackpackSpec EnchantPack(BackpackSpec spec);
 [[nodiscard]] bool PackCanEnchant(BackpackKind kind);
+[[nodiscard]] const char* BackpackKindName(BackpackKind kind);
 
 class Inventory {
 public:
@@ -60,15 +65,17 @@ public:
     [[nodiscard]] const BackpackSpec& GetBackpackSpec() const { return m_BackpackSpec; }
     [[nodiscard]] bool HasBackpack() const { return m_HasBackpack; }
     [[nodiscard]] bool CanAccessBackpackContents() const { return m_HasBackpack; }
-    [[nodiscard]] ItemId GetEquipped(EquipSlot slot) const;
-    [[nodiscard]] ItemId GetPrimaryWeapon() const { return m_Weapon; }
-    [[nodiscard]] ItemId GetSecondaryWeapon() const { return m_Secondary; }
-    [[nodiscard]] ItemId GetActiveWeapon() const { return m_Weapon; }
-    [[nodiscard]] ItemId GetArtifact() const { return m_Artifact; }
-    [[nodiscard]] const std::vector<ItemId>& GetBackpack() const { return m_Backpack; }
-    [[nodiscard]] const std::vector<ItemId>& GetOtherCarried() const { return m_OtherCarried; }
+    [[nodiscard]] ItemInstance GetEquipped(EquipSlot slot) const;
+    [[nodiscard]] ItemInstance GetPrimaryWeapon() const { return m_Weapon; }
+    [[nodiscard]] ItemInstance GetSecondaryWeapon() const { return m_Secondary; }
+    [[nodiscard]] ItemInstance GetActiveWeapon() const { return m_Weapon; }
+    [[nodiscard]] ItemInstance GetArtifact() const { return m_Artifact; }
+    [[nodiscard]] const std::vector<ItemInstance>& GetBackpack() const { return m_Backpack; }
+    [[nodiscard]] const std::vector<ItemInstance>& GetOtherCarried() const { return m_OtherCarried; }
     [[nodiscard]] bool HasInBackpack(ItemId item) const;
+    [[nodiscard]] bool HasInBackpack(ItemInstance item) const;
     [[nodiscard]] bool CanAccept(ItemId item) const;
+    [[nodiscard]] bool CanAccept(ItemInstance item) const;
     [[nodiscard]] f32 TotalWeight() const;
     [[nodiscard]] f32 EquippedWeight() const;
     [[nodiscard]] f32 ArmorWeight() const;
@@ -91,7 +98,7 @@ public:
     [[nodiscard]] f32 StaminaActionCostMul() const;
     [[nodiscard]] bool HasCursedArtifact() const;
     [[nodiscard]] bool HasBoundArtifactEquipped() const;
-    [[nodiscard]] bool HasShield() const { return m_Offhand == ItemId::Shield; }
+    [[nodiscard]] bool HasShield() const { return m_Offhand.Id == ItemId::Shield; }
     // Later theft checks consult this; Phase 0 packs have TheftResist 0.
     [[nodiscard]] bool AllowsTheft() const { return PackAllowsTheft(m_BackpackSpec, ThiefKind::Other); }
     [[nodiscard]] bool AllowsTheftBy(ThiefKind thief) const
@@ -100,65 +107,81 @@ public:
     }
     [[nodiscard]] u32 ItemCount() const;
     [[nodiscard]] bool ContainsItem(ItemId item) const;
+    [[nodiscard]] bool ContainsItem(ItemInstance item) const;
 
     bool AddToBackpack(ItemId item);
+    bool AddToBackpack(ItemInstance item);
     bool AddOtherCarried(ItemId item);
+    bool AddOtherCarried(ItemInstance item);
     // Pack contents when a pack is worn; otherwise loose carried weight (Wc).
     bool AddCarried(ItemId item);
+    bool AddCarried(ItemInstance item);
     bool EquipFromBackpack(ItemId item);
+    bool EquipFromBackpack(ItemInstance item);
     bool EquipToSlot(ItemId item, EquipSlot slot);
+    bool EquipToSlot(ItemInstance item, EquipSlot slot);
     bool Unequip(EquipSlot slot);
     bool ToggleGear(ItemId item);
+    bool ToggleGear(ItemInstance item);
     bool SwapWeapons();
     bool SelectWeaponSlot(bool secondary);
     bool TransferItem(ItemId item);
+    bool TransferItem(ItemInstance item);
     // Removes the last backpack item, then loose carried items, then unequips armor, shield,
     // then sword. Bound items are skipped. Returns ItemId::None when nothing can be dropped.
-    ItemId DropLast();
-    ItemId DropItem(ItemId item);
+    ItemInstance DropLast();
+    ItemInstance DropItem(ItemId item);
+    ItemInstance DropItem(ItemInstance item);
     // Uses the first consumable in the backpack, then loose carried items.
-    ItemId ConsumeFirst();
+    ItemInstance ConsumeFirst();
     [[nodiscard]] u32 Count(ItemId item) const;
     // Desperate Escape: drops the worn pack and its unbound contents. Wb becomes 0.
     // Bound pack items stay on the creature as other carried weight. Equipped gear stays on.
     DroppedBackpack DropBackpack();
-    std::vector<ItemId> DumpOtherCarried();
+    std::vector<ItemInstance> DumpOtherCarried();
+    std::vector<ItemInstance> DumpEquipped();
     // Puts a dropped pack back on. Fails if a pack is already worn.
     bool RecoverBackpack(const DroppedBackpack& pack);
     // Wears a dropped pack. If one is already worn, the old pack is returned so the caller can
     // leave it on the ground. Fails when the dropped pack is not marked Dropped.
     bool SwapBackpack(const DroppedBackpack& incoming, DroppedBackpack& outgoing);
+    // Spills contents that exceed the worn pack's slot or weight capacity. Never destroys items.
+    std::vector<ItemInstance> SpillOverflow();
     // Moves as many ground-pack contents as will fit into this inventory.
     u32 TakePackContents(DroppedBackpack& pack);
     // Removes one backpack item if theft is allowed. Returns None when the pack refuses.
-    ItemId StealOne(ThiefKind thief = ThiefKind::Other);
+    ItemInstance StealOne(ThiefKind thief = ThiefKind::Other);
 
 private:
-    ItemId* SlotRef(EquipSlot slot);
-    [[nodiscard]] const ItemId* SlotRef(EquipSlot slot) const;
+    ItemInstance* SlotRef(EquipSlot slot);
+    [[nodiscard]] const ItemInstance* SlotRef(EquipSlot slot) const;
     [[nodiscard]] static EquipSlot SlotFor(ItemKind kind);
-    [[nodiscard]] static f32 SumItemWeight(const std::vector<ItemId>& items);
+    [[nodiscard]] static f32 SumItemWeight(const std::vector<ItemInstance>& items);
     [[nodiscard]] bool HoldsWeapon(ItemId item) const;
     [[nodiscard]] bool ArtifactLocked() const;
-    bool StoreUnequipped(ItemId item);
-    bool RemoveFromCarry(ItemId item, std::vector<ItemId>*& source, isize& index);
-    bool ResolveTwoHandedConflict(ItemId incoming, EquipSlot slot);
-    bool EquipFromBackpackImpl(ItemId item);
+    bool StoreUnequipped(ItemInstance item);
+    bool RemoveFromCarry(ItemInstance item, std::vector<ItemInstance>*& source, isize& index);
+    bool RemoveFromCarry(ItemId item, std::vector<ItemInstance>*& source, isize& index);
+    bool ResolveTwoHandedConflict(ItemInstance incoming, EquipSlot slot);
+    bool EquipFromBackpackImpl(ItemInstance item);
     bool UnequipImpl(EquipSlot slot);
     bool SwapWeaponsImpl();
+    [[nodiscard]] static ItemInstance Normalize(ItemInstance item);
 
     BackpackSpec m_BackpackSpec = DefaultBackpack();
     bool m_HasBackpack = true;
-    ItemId m_Weapon = ItemId::None;
-    ItemId m_Secondary = ItemId::None;
-    ItemId m_Offhand = ItemId::None;
-    ItemId m_Armor = ItemId::None;
-    ItemId m_Artifact = ItemId::None;
-    std::vector<ItemId> m_Backpack;
-    std::vector<ItemId> m_OtherCarried;
+    ItemInstance m_Weapon{};
+    ItemInstance m_Secondary{};
+    ItemInstance m_Offhand{};
+    ItemInstance m_Armor{};
+    ItemInstance m_Artifact{};
+    std::vector<ItemInstance> m_Backpack;
+    std::vector<ItemInstance> m_OtherCarried;
 };
 
 [[nodiscard]] f32 TreasureSaleValue(ItemId item, const Inventory& inventory);
+[[nodiscard]] f32 TreasureSaleValue(ItemInstance item, const Inventory& inventory);
 [[nodiscard]] f32 ItemSaleValue(ItemId item, const Inventory& inventory);
+[[nodiscard]] f32 ItemSaleValue(ItemInstance item, const Inventory& inventory);
 
 } // namespace Deadweight

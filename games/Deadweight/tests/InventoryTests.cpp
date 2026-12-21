@@ -84,8 +84,8 @@ TEST(DropLastPutsItemOnTheGround)
 {
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
-    arena_.DebugGivePlayerItem(ItemId::GoldIdol);
-    CHECK(arena_.GetInventory().HasInBackpack(ItemId::GoldIdol));
+    arena_.DebugGivePlayerItem(ItemId::CoinSack);
+    CHECK(arena_.GetInventory().HasInBackpack(ItemId::CoinSack));
 
     PlayerCommand drop_{};
     drop_.Drop = true;
@@ -94,7 +94,7 @@ TEST(DropLastPutsItemOnTheGround)
 
     bool found_ = false;
     for (const GroundItem& item_ : arena_.GetGroundItems()) {
-        if (item_.Alive && item_.Id == ItemId::GoldIdol)
+        if (item_.Alive && item_.Id == ItemId::CoinSack)
             found_ = true;
     }
     CHECK(found_);
@@ -248,7 +248,7 @@ TEST(DropAndRecoverKeepsEquippedWeightAndPackContents)
     Inventory inventory_;
     CHECK(inventory_.AddToBackpack(ItemId::Sword));
     CHECK(inventory_.EquipFromBackpack(ItemId::Sword));
-    CHECK(inventory_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(inventory_.AddToBackpack(ItemId::CoinSack));
     CHECK(inventory_.AddToBackpack(ItemId::Draught));
     const f32 equipped_ = inventory_.EquippedWeight();
     CHECK_NEAR(equipped_, GetItem(ItemId::Sword).Weight);
@@ -263,7 +263,7 @@ TEST(DropAndRecoverKeepsEquippedWeightAndPackContents)
 
     CHECK(inventory_.RecoverBackpack(dropped_));
     CHECK(inventory_.HasBackpack());
-    CHECK(inventory_.HasInBackpack(ItemId::GoldIdol));
+    CHECK(inventory_.HasInBackpack(ItemId::CoinSack));
     CHECK(inventory_.HasInBackpack(ItemId::Draught));
     CHECK_NEAR(inventory_.EquippedWeight(), equipped_);
     CHECK(inventory_.BackpackWeight() > dropped_.Spec.BaseWeight);
@@ -318,13 +318,16 @@ TEST(CanAcceptHonorsBackpackWeightCapacity)
     Inventory ironbound_;
     ironbound_.WearBackpack(IronboundPack());
     CHECK(ironbound_.GetBackpack().size() < IronboundPack().SlotLimit);
-    CHECK(ironbound_.CanAccept(ItemId::GoldIdol));
-    CHECK(ironbound_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(ironbound_.CanAccept(ItemId::CoinSack));
+    CHECK(ironbound_.AddToBackpack(ItemId::CoinSack));
     CHECK(ironbound_.GetBackpack().size() < IronboundPack().SlotLimit);
-    CHECK(!ironbound_.CanAccept(ItemId::Draught)); // 22 + 4 exceeds Ironbound 25
-    CHECK(!ironbound_.AddToBackpack(ItemId::Draught));
-    CHECK(!ironbound_.CanAccept(ItemId::RelicCoffer)); // 30W item exceeds Ironbound 25
-    CHECK_NEAR(ironbound_.BackpackContentsWeight(), GetItem(ItemId::GoldIdol).Weight);
+    CHECK(ironbound_.CanAccept(ItemId::Draught)); // 12 + 4 still fits Ironbound 25
+    CHECK(ironbound_.AddToBackpack(ItemId::Draught));
+    CHECK(!ironbound_.CanAccept(ItemId::JeweledCrown)); // 16 + 15 exceeds Ironbound 25
+    CHECK(!ironbound_.AddToBackpack(ItemId::JeweledCrown));
+    CHECK(!ironbound_.CanAccept(ItemId::RelicCoffer)); // 35W item exceeds Ironbound 25
+    CHECK_NEAR(ironbound_.BackpackContentsWeight(),
+               GetItem(ItemId::CoinSack).Weight + GetItem(ItemId::Draught).Weight);
 
     Inventory expedition_;
     expedition_.WearBackpack(ExpeditionPack());

@@ -311,7 +311,9 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
     if ((defenderCombat.Blocking || bracing_) &&
         FacingToward(defenderPosition, defenderFacing, attackerPosition)) {
         outcome_.Blocked = true;
-        f32 remainFactor_ = 1.0f - kBlockMitigation;
+        const f32 blockMitigation_ =
+            Clamp(kBlockMitigation + defenderInventory.BlockBonus(), 0.0f, 0.88f);
+        f32 remainFactor_ = 1.0f - blockMitigation_;
         if (bracing_)
             remainFactor_ *= 0.55f;
         RefreshExhaustion(defenderCombat, stamina);

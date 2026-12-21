@@ -245,15 +245,15 @@ TEST(DWP1002B_GreedAmuletTreasureSaleOnlyPlusStaminaPenalties)
     ParkEnemies(arena_);
     arena_.DebugEquipPlayerItem(ItemId::GreedAmulet);
     CHECK(arena_.GetInventory().GetArtifact() == ItemId::GreedAmulet);
-    const u32 beforeCount_ = arena_.GetInventory().Count(ItemId::GoldIdol);
+    const u32 beforeCount_ = arena_.GetInventory().Count(ItemId::CoinSack);
     arena_.DebugSetPlayerPosition({400.0f, 240.0f});
-    arena_.SpawnGroundItem(ItemId::GoldIdol, {400.0f, 240.0f});
+    arena_.SpawnGroundItem(ItemId::CoinSack, {400.0f, 240.0f});
     PlayerCommand loot_{};
     loot_.Interact = true;
     arena_.Step(kFixedStep, loot_);
-    CHECK(arena_.GetInventory().Count(ItemId::GoldIdol) == beforeCount_ + 1);
-    CHECK_NEAR(TreasureSaleValue(ItemId::GoldIdol, arena_.GetInventory()),
-               BaseSaleValue(ItemId::GoldIdol) * 1.50f);
+    CHECK(arena_.GetInventory().Count(ItemId::CoinSack) == beforeCount_ + 1);
+    CHECK_NEAR(TreasureSaleValue(ItemId::CoinSack, arena_.GetInventory()),
+               BaseSaleValue(ItemId::CoinSack) * 1.50f);
 
     Entity player_ = MakePlayer();
     CHECK(player_.m_Inventory.AddToBackpack(ItemId::GreedAmulet));
@@ -411,16 +411,16 @@ TEST(DWP1002B_DroppedBackpackContentsCannotBeAccessedRemotely)
     Arena arena_;
     arena_.LoadScenario(Scenario::Light);
     ParkEnemies(arena_);
-    arena_.DebugGivePlayerItem(ItemId::GoldIdol);
-    CHECK(arena_.GetInventory().HasInBackpack(ItemId::GoldIdol));
+    arena_.DebugGivePlayerItem(ItemId::CoinSack);
+    CHECK(arena_.GetInventory().HasInBackpack(ItemId::CoinSack));
     PlayerCommand escape_{};
     escape_.DesperateEscape = true;
     arena_.Step(kFixedStep, escape_);
     CHECK(!arena_.GetInventory().HasBackpack());
     CHECK(!arena_.CanAccessWornBackpackContents());
-    CHECK(!arena_.GetInventory().HasInBackpack(ItemId::GoldIdol));
+    CHECK(!arena_.GetInventory().HasInBackpack(ItemId::CoinSack));
     arena_.SetInventoryOpen(true);
-    CHECK(!arena_.TryInventoryEquip(ItemId::GoldIdol));
+    CHECK(!arena_.TryInventoryEquip(ItemId::CoinSack));
     CHECK(arena_.GetInventory().GetEquipped(EquipSlot::Armor) == ItemId::None);
 
     bool packHasGold_ = false;
@@ -428,7 +428,7 @@ TEST(DWP1002B_DroppedBackpackContentsCannotBeAccessedRemotely)
         if (!pack_.Alive)
             continue;
         for (ItemId item_ : pack_.Pack.Contents) {
-            if (item_ == ItemId::GoldIdol)
+            if (item_ == ItemId::CoinSack)
                 packHasGold_ = true;
         }
     }

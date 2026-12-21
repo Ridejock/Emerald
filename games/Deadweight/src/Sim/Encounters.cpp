@@ -5,6 +5,7 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Sim/LootTables.h"
 #include "Sim/Rng.h"
 
 namespace Deadweight {
@@ -81,20 +82,23 @@ i32 MaxGraphDistance(const DungeonFloor& floor)
     return farthest_;
 }
 
-void AddEnemy(FloorPopulation& population, EntityKind kind, Vec2 position, i32 roomId)
+void AddEnemy(FloorPopulation& population, EntityKind kind, Vec2 position, i32 roomId, u64 seed)
 {
     EncounterSpawn spawn_{};
     spawn_.Kind = kind;
     spawn_.Armor = ItemId::None;
     spawn_.Position = position;
     spawn_.RoomId = roomId;
+    RollEnemyEquipment(seed, spawn_, static_cast<i32>(population.Enemies.size()));
     population.Enemies.push_back(spawn_);
 }
 
-void AddLoot(FloorPopulation& population, ItemId item, Vec2 position, i32 roomId, bool clearReward)
+void AddLoot(FloorPopulation& population, ItemInstance item, Vec2 position, i32 roomId,
+             bool clearReward)
 {
     LootSpawn spawn_{};
-    spawn_.Id = item;
+    spawn_.Item = item;
+    spawn_.Id = item.Id;
     spawn_.Position = position;
     spawn_.RoomId = roomId;
     spawn_.ClearReward = clearReward;
@@ -110,7 +114,7 @@ void PlaceKinds(FloorPopulation& population, const DungeonFloor& floor, i32 room
         Vec2 position_{};
         if (!TakeSpawn(tiles_, picked, position_))
             break;
-        AddEnemy(population, kind_, position_, roomId);
+        AddEnemy(population, kind_, position_, roomId, floor.GetSeed());
     }
 }
 
@@ -186,13 +190,13 @@ void PopulateCombatRoom(const DungeonFloor& floor, const DungeonRoom& room, Rng&
     std::vector<Vec2> lootPicked_ = picked_;
     Vec2 lootAt_{};
     if (TakeSpawn(lootTiles_, lootPicked_, lootAt_)) {
-        const ItemId modest_[] = {ItemId::Draught, ItemId::CoinSack, ItemId::Dagger};
-        AddLoot(population, modest_[static_cast<usize>(lootRng.NextI32(0, 2))], lootAt_, room.Id, false);
+        AddLoot(population, RollCombatRoomLoot(floor.GetSeed(), room.Id, false), lootAt_, room.Id,
+                false);
     }
     Vec2 rewardAt_{};
     if (TakeSpawn(lootTiles_, lootPicked_, rewardAt_)) {
-        const ItemId reward_ = lootRng.NextBool() ? ItemId::Draught : ItemId::CoinSack;
-        AddLoot(population, reward_, rewardAt_, room.Id, true);
+        AddLoot(population, RollCombatRoomLoot(floor.GetSeed(), room.Id, true), rewardAt_, room.Id,
+                true);
     }
 }
 
@@ -206,8 +210,11 @@ void PopulateLootRoom(const DungeonFloor& floor, const DungeonRoom& room, Rng& e
     ChestSpawn chest_{};
     chest_.RoomId = room.Id;
     chest_.Closed = true;
-    for (ItemId item_ : kChestLoot)
-        chest_.Contents.push_back(item_);
+    const ChestRoll rolled_ =
+        RollChestLoot(floor.GetSeed(), room.Id, static_cast<i32>(population.Chests.size()));
+    chest_.Contents = rolled_.Items;
+    chest_.HasPack = rolled_.HasPack;
+    chest_.Pack = rolled_.Pack;
     if (!TakeSpawn(lootTiles_, picked_, chest_.Position))
         chest_.Position = room.Spawn;
     population.Chests.push_back(chest_);
@@ -376,13 +383,26 @@ u64 FloorPopulation::Hash() const
     for (const EncounterSpawn& enemy_ : Enemies) {
         mix_(static_cast<u64>(enemy_.Kind));
         mix_(static_cast<u64>(enemy_.Armor));
+        mix_(static_cast<u64>(enemy_.ArmorItem.Id));
+        mix_(static_cast<u64>(enemy_.ArmorItem.Quality));
+        mix_(static_cast<u64>(enemy_.Weapon.Id));
+        mix_(static_cast<u64>(enemy_.Weapon.Quality));
+        mix_(static_cast<u64>(enemy_.Offhand.Id));
+        mix_(static_cast<u64>(enemy_.Offhand.Quality));
+        mix_(static_cast<u64>(enemy_.DeathLoot.size()));
+        for (ItemInstance drop_ : enemy_.DeathLoot) {
+            mix_(static_cast<u64>(drop_.Id));
+            mix_(static_cast<u64>(drop_.Quality));
+        }
         mix_(static_cast<u64>(enemy_.RoomId));
+        mix_(static_cast<u64>(enemy_.SpawnIndex));
         mix_(static_cast<u64>(static_cast<i32>(enemy_.Position.x)));
         mix_(static_cast<u64>(static_cast<i32>(enemy_.Position.y)));
     }
     mix_(static_cast<u64>(Loot.size()));
     for (const LootSpawn& loot_ : Loot) {
         mix_(static_cast<u64>(loot_.Id));
+        mix_(static_cast<u64>(loot_.Item.Quality));
         mix_(static_cast<u64>(loot_.RoomId));
         mix_(loot_.ClearReward ? 1u : 0u);
         mix_(static_cast<u64>(static_cast<i32>(loot_.Position.x)));
@@ -393,9 +413,13 @@ u64 FloorPopulation::Hash() const
         mix_(static_cast<u64>(chest_.RoomId));
         mix_(static_cast<u64>(static_cast<i32>(chest_.Position.x)));
         mix_(static_cast<u64>(static_cast<i32>(chest_.Position.y)));
+        mix_(chest_.HasPack ? 1u : 0u);
+        mix_(static_cast<u64>(chest_.Pack));
         mix_(static_cast<u64>(chest_.Contents.size()));
-        for (ItemId item_ : chest_.Contents)
-            mix_(static_cast<u64>(item_));
+        for (ItemInstance item_ : chest_.Contents) {
+            mix_(static_cast<u64>(item_.Id));
+            mix_(static_cast<u64>(item_.Quality));
+        }
     }
     mix_(static_cast<u64>(Rooms.size()));
     for (const RoomEncounter& room_ : Rooms) {

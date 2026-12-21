@@ -32,7 +32,10 @@ private:
     void HandleInventoryUi();
     void DrawInventoryPanel(Emerald::Renderer2D& renderer);
     void RebuildInventoryRows();
-    [[nodiscard]] Deadweight::ItemId SelectedInventoryItem() const;
+    [[nodiscard]] Deadweight::ItemInstance SelectedInventoryItem() const;
+    void DrawGroundInspect(Emerald::Renderer2D& renderer);
+    void DrawSacrificePreview(Emerald::Renderer2D& renderer, Deadweight::ItemInstance item,
+                              bool pickup);
     void ConfirmInventorySelection();
     void MakeSounds();
     void LoadArt();
@@ -52,7 +55,7 @@ private:
     bool m_RevealMinimapRoles = false;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;
-    std::vector<Deadweight::ItemId> m_InventoryRows;
+    std::vector<Deadweight::ItemInstance> m_InventoryRows;
     std::vector<int> m_InventoryRowSlots;
     bool m_RanFixedStep = false;
     bool m_LightAttackLatch = false;

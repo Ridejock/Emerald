@@ -56,7 +56,8 @@ as the player.
 Phase 0 is split so later work can extend the signature mechanic without rewriting the core:
 
 - `Weight` — shared load `W = We + Wb + Wc`. Named tiers stay for HUD and combat thresholds;
-  movement speed, accel, and decel scale continuously with encumbrance `E = W / C`
+  movement speed interpolates Ervin's encumbrance anchors (`E = W / C`: 1.15 / 1.00 / 0.90 /
+  0.75 / 0.55 / 0.35), and accel / decel follow the same curve
 - `Inventory` / backpack spec — pack `BaseWeight`, theft resist, damage protection, and materials as data
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight

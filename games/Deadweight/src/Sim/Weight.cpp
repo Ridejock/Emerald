@@ -18,34 +18,54 @@ f32 Encumbrance(f32 weight, f32 capacity)
 
 namespace {
 
-f32 SmoothStep01(f32 t)
-{
-    t = Emerald::Clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
+struct MoveKnot {
+    f32 Encumbrance = 0.0f;
+    f32 MoveSpeedMul = 1.0f;
+};
 
-// Strictly decreasing until the floor. Smoothstep keeps the slope continuous at E = 0, 1,
-// and the floor so movement never cliffs at the named tier bounds.
-f32 ContinuousMul(f32 encumbrance, f32 unencumbered, f32 atCapacity, f32 floor)
+// Exact control points from Ervin. Values between knots are piecewise linear.
+constexpr MoveKnot kMoveCurve[] = {
+    {0.00f, kLightMoveMul},
+    {0.25f, kMoveMulAt25},
+    {0.50f, kMoveMulAt50},
+    {0.75f, kMoveMulAt75},
+    {1.00f, kOverloadedMoveMul},
+    {kMoveFloorEncumbrance, kMinMoveSpeedMul},
+};
+
+f32 MoveSpeedMulForEncumbrance(f32 encumbrance)
 {
     const f32 e_ = Emerald::Max(0.0f, encumbrance);
-    if (e_ <= 1.0f)
-        return Emerald::Lerp(unencumbered, atCapacity, SmoothStep01(e_));
     if (e_ >= kMoveFloorEncumbrance)
-        return floor;
-    const f32 t_ = SmoothStep01((e_ - 1.0f) / (kMoveFloorEncumbrance - 1.0f));
-    return Emerald::Lerp(atCapacity, floor, t_);
+        return kMinMoveSpeedMul;
+
+    constexpr usize kKnotCount = sizeof(kMoveCurve) / sizeof(kMoveCurve[0]);
+    for (usize i_ = 1; i_ < kKnotCount; ++i_) {
+        if (e_ > kMoveCurve[i_].Encumbrance)
+            continue;
+        const f32 span_ = kMoveCurve[i_].Encumbrance - kMoveCurve[i_ - 1].Encumbrance;
+        const f32 t_ = span_ > 0.0f ? (e_ - kMoveCurve[i_ - 1].Encumbrance) / span_ : 0.0f;
+        return Emerald::Lerp(kMoveCurve[i_ - 1].MoveSpeedMul, kMoveCurve[i_].MoveSpeedMul, t_);
+    }
+    return kMinMoveSpeedMul;
+}
+
+// 0 at the unencumbered anchor, 1 at the floor. Accel / Decel reuse this same curve shape.
+f32 MovementCurveT(f32 moveSpeedMul)
+{
+    const f32 span_ = kLightMoveMul - kMinMoveSpeedMul;
+    if (span_ <= 0.0f)
+        return 0.0f;
+    return Emerald::Clamp((kLightMoveMul - moveSpeedMul) / span_, 0.0f, 1.0f);
 }
 
 void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
 {
     stats.Encumbrance = Emerald::Max(0.0f, encumbrance);
-    stats.MoveSpeedMul =
-        ContinuousMul(stats.Encumbrance, kLightMoveMul, kOverloadedMoveMul, kMinMoveSpeedMul);
-    stats.AccelMul =
-        ContinuousMul(stats.Encumbrance, kUnencumberedAccelMul, kCapacityAccelMul, kMinAccelMul);
-    stats.DecelMul =
-        ContinuousMul(stats.Encumbrance, kUnencumberedDecelMul, kCapacityDecelMul, kMinDecelMul);
+    stats.MoveSpeedMul = MoveSpeedMulForEncumbrance(stats.Encumbrance);
+    const f32 t_ = MovementCurveT(stats.MoveSpeedMul);
+    stats.AccelMul = Emerald::Lerp(kUnencumberedAccelMul, kMinAccelMul, t_);
+    stats.DecelMul = Emerald::Lerp(kUnencumberedDecelMul, kMinDecelMul, t_);
     stats.MoveSpeed = kBaseMoveSpeed * stats.MoveSpeedMul;
     stats.Accel = kBaseAccel * stats.AccelMul;
     stats.Decel = kBaseDecel * stats.DecelMul;

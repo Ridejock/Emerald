@@ -103,26 +103,56 @@ TEST(WeightComponentUsesSharedRules)
 
 TEST(ContinuousMovementScalesWithEncumbrance)
 {
+    CHECK_NEAR(StatsForEncumbrance(0.00f).MoveSpeedMul, 1.15f);
+    CHECK_NEAR(StatsForEncumbrance(0.25f).MoveSpeedMul, 1.00f);
+    CHECK_NEAR(StatsForEncumbrance(0.50f).MoveSpeedMul, 0.90f);
+    CHECK_NEAR(StatsForEncumbrance(0.75f).MoveSpeedMul, 0.75f);
+    CHECK_NEAR(StatsForEncumbrance(1.00f).MoveSpeedMul, 0.55f);
+    CHECK_NEAR(StatsForEncumbrance(1.25f).MoveSpeedMul, 0.35f);
+    CHECK_NEAR(StatsForEncumbrance(1.30f).MoveSpeedMul, 0.35f);
+
+    CHECK_NEAR(StatsForEncumbrance(0.00f).MoveSpeed, kBaseMoveSpeed * 1.15f);
+    CHECK_NEAR(StatsForEncumbrance(0.25f).MoveSpeed, kBaseMoveSpeed * 1.00f);
+    CHECK_NEAR(StatsForEncumbrance(1.00f).MoveSpeed, kBaseMoveSpeed * 0.55f);
+    CHECK_NEAR(StatsForEncumbrance(1.25f).MoveSpeed, kBaseMoveSpeed * 0.35f);
+
+    // Piecewise-linear midpoints between Ervin's anchors.
+    CHECK_NEAR(StatsForEncumbrance(0.125f).MoveSpeedMul, 1.075f);
+    CHECK_NEAR(StatsForEncumbrance(0.375f).MoveSpeedMul, 0.950f);
+    CHECK_NEAR(StatsForEncumbrance(0.625f).MoveSpeedMul, 0.825f);
+    CHECK_NEAR(StatsForEncumbrance(0.875f).MoveSpeedMul, 0.650f);
+    CHECK_NEAR(StatsForEncumbrance(1.125f).MoveSpeedMul, 0.450f);
+
     const f32 samples_[] = {0.0f, 0.15f, 0.30f, 0.45f, 0.65f, 0.80f, 1.00f, 1.30f};
     WeightStats previous_ = StatsForEncumbrance(samples_[0]);
     CHECK_NEAR(previous_.Encumbrance, 0.0f);
-    CHECK_NEAR(previous_.MoveSpeedMul, kLightMoveMul);
-    CHECK_NEAR(previous_.MoveSpeed, kBaseMoveSpeed * kLightMoveMul);
     CHECK_NEAR(previous_.AccelMul, kUnencumberedAccelMul);
     CHECK_NEAR(previous_.DecelMul, kUnencumberedDecelMul);
     CHECK(previous_.Tier == WeightTier::Light);
 
     for (usize i_ = 1; i_ < sizeof(samples_) / sizeof(samples_[0]); ++i_) {
         const WeightStats current_ = StatsForEncumbrance(samples_[i_]);
-        CHECK(current_.MoveSpeedMul < previous_.MoveSpeedMul);
-        CHECK(current_.AccelMul < previous_.AccelMul);
-        CHECK(current_.DecelMul < previous_.DecelMul);
-        CHECK(current_.MoveSpeed < previous_.MoveSpeed);
-        CHECK(current_.Accel < previous_.Accel);
-        CHECK(current_.Decel < previous_.Decel);
-        CHECK(current_.MoveSpeedMul > kMinMoveSpeedMul);
+        if (samples_[i_] < kMoveFloorEncumbrance) {
+            CHECK(current_.MoveSpeedMul < previous_.MoveSpeedMul);
+            CHECK(current_.AccelMul < previous_.AccelMul);
+            CHECK(current_.DecelMul < previous_.DecelMul);
+            CHECK(current_.MoveSpeed < previous_.MoveSpeed);
+            CHECK(current_.Accel < previous_.Accel);
+            CHECK(current_.Decel < previous_.Decel);
+            CHECK(current_.MoveSpeedMul > kMinMoveSpeedMul);
+        } else {
+            CHECK_NEAR(current_.MoveSpeedMul, kMinMoveSpeedMul);
+            CHECK_NEAR(current_.AccelMul, kMinAccelMul);
+            CHECK_NEAR(current_.DecelMul, kMinDecelMul);
+        }
         previous_ = current_;
     }
+
+    // Accel / Decel follow the same encumbrance knots as MoveSpeedMul.
+    CHECK(StatsForEncumbrance(0.125f).AccelMul < StatsForEncumbrance(0.00f).AccelMul);
+    CHECK(StatsForEncumbrance(0.125f).AccelMul > StatsForEncumbrance(0.25f).AccelMul);
+    CHECK(StatsForEncumbrance(0.375f).DecelMul < StatsForEncumbrance(0.25f).DecelMul);
+    CHECK(StatsForEncumbrance(0.375f).DecelMul > StatsForEncumbrance(0.50f).DecelMul);
 
     // Named tier bounds stay labels; movement itself does not jump across 30 / 65 / 95.
     const WeightStats justBelowLight_ = StatsForLoad(30.0f, 100.0f);
@@ -145,11 +175,6 @@ TEST(ContinuousMovementScalesWithEncumbrance)
     CHECK(justAboveOverload_.DodgeIsBrace);
     CHECK(!justBelowOverload_.DodgeIsBrace);
     CHECK(justBelowOverload_.MoveSpeedMul - justAboveOverload_.MoveSpeedMul < 0.01f);
-
-    const WeightStats atCapacity_ = StatsForEncumbrance(1.0f);
-    CHECK_NEAR(atCapacity_.MoveSpeedMul, kOverloadedMoveMul);
-    CHECK_NEAR(atCapacity_.AccelMul, kCapacityAccelMul);
-    CHECK_NEAR(atCapacity_.DecelMul, kCapacityDecelMul);
 
     const WeightStats crushed_ = StatsForEncumbrance(4.0f);
     CHECK_NEAR(crushed_.MoveSpeedMul, kMinMoveSpeedMul);

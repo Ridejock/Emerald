@@ -31,20 +31,21 @@ inline constexpr f32 kBaseMaxHealth = 100.0f;
 inline constexpr f32 kBaseMaxStamina = 100.0f;
 inline constexpr f32 kBaseMaxPoise = 36.0f;
 
-// Continuous movement anchors. Live MoveSpeed / Accel / Decel come from E = W / C, not from
-// the named tier. Unencumbered matches the old Light feel; E = 1 matches old Overloaded.
-inline constexpr f32 kLightMoveMul = 1.15f;
-inline constexpr f32 kMediumMoveMul = 1.00f;
-inline constexpr f32 kHeavyMoveMul = 0.80f;
-inline constexpr f32 kOverloadedMoveMul = 0.55f;
+// Ervin's continuous movement anchors. Live multipliers come from piecewise-linear
+// interpolation of E = W / C. Accel / Decel follow the same encumbrance knots.
+inline constexpr f32 kLightMoveMul = 1.15f;       // E = 0.00
+inline constexpr f32 kMoveMulAt25 = 1.00f;        // E = 0.25
+inline constexpr f32 kMoveMulAt50 = 0.90f;        // E = 0.50
+inline constexpr f32 kMoveMulAt75 = 0.75f;        // E = 0.75
+inline constexpr f32 kOverloadedMoveMul = 0.55f;  // E = 1.00
+inline constexpr f32 kMinMoveSpeedMul = 0.35f;    // E >= 1.25
+inline constexpr f32 kMediumMoveMul = kMoveMulAt25;
+inline constexpr f32 kHeavyMoveMul = kMoveMulAt75;
 inline constexpr f32 kUnencumberedAccelMul = 1.25f;
 inline constexpr f32 kUnencumberedDecelMul = 1.30f;
-inline constexpr f32 kCapacityAccelMul = 0.38f;
-inline constexpr f32 kCapacityDecelMul = 0.34f;
-inline constexpr f32 kMinMoveSpeedMul = 0.35f;
 inline constexpr f32 kMinAccelMul = 0.22f;
 inline constexpr f32 kMinDecelMul = 0.20f;
-inline constexpr f32 kMoveFloorEncumbrance = 1.60f;
+inline constexpr f32 kMoveFloorEncumbrance = 1.25f;
 
 struct WeightStats {
     WeightTier Tier = WeightTier::Light;

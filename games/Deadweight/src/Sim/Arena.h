@@ -14,6 +14,7 @@ namespace Deadweight {
 
 inline constexpr f32 kPlayerRadius = 12.0f;
 inline constexpr f32 kFixedStep = 1.0f / 120.0f;
+inline constexpr f32 kInventoryTimeScale = 0.5f;
 
 enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
 
@@ -168,6 +169,7 @@ private:
     bool m_QueuedSwap = false;
     bool m_SwapPending = false;
     bool m_InventoryOpen = false;
+    f32 m_InventoryTimeBank = 0.0f;
     ItemId m_SwapFrom = ItemId::None;
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();

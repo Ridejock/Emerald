@@ -529,6 +529,62 @@ TEST(DWP1002B_InventoryClosesOnDamageAndBlocksMoveAttackAndBusyEdits)
     CHECK(!swapArena_.TryInventoryEquip(ItemId::LightArmor));
 }
 
+TEST(InventorySimulationRunsAtHalfSpeedWhileOpen)
+{
+    auto setupChase_ = [](Arena& arena) {
+        arena.LoadScenario(Scenario::Light);
+        ParkEnemies(arena);
+        arena.DebugSetPlayerPosition({200.0f, 240.0f});
+        arena.DebugSetEnemyPosition(0, {360.0f, 240.0f});
+    };
+    auto stepIdle_ = [](Arena& arena, int steps) {
+        PlayerCommand idle_{};
+        for (int i_ = 0; i_ < steps; ++i_)
+            arena.Step(kFixedStep, idle_);
+    };
+
+    Arena closed_;
+    setupChase_(closed_);
+    const f32 closedStart_ = closed_.GetEnemies()[0].m_Body.Position.x;
+    stepIdle_(closed_, 40);
+    const f32 closedTravel_ = closedStart_ - closed_.GetEnemies()[0].m_Body.Position.x;
+    CHECK(closedTravel_ > 1.0f);
+
+    Arena opened_;
+    setupChase_(opened_);
+    opened_.SetInventoryOpen(true);
+    const f32 openedStart_ = opened_.GetEnemies()[0].m_Body.Position.x;
+    stepIdle_(opened_, 40);
+    const f32 openedTravel_ = openedStart_ - opened_.GetEnemies()[0].m_Body.Position.x;
+    CHECK(opened_.IsInventoryOpen());
+    CHECK(openedTravel_ > 0.4f);
+    CHECK(openedTravel_ < closedTravel_ * 0.75f);
+
+    Arena half_;
+    setupChase_(half_);
+    const f32 halfStart_ = half_.GetEnemies()[0].m_Body.Position.x;
+    stepIdle_(half_, 20);
+    const f32 halfTravel_ = halfStart_ - half_.GetEnemies()[0].m_Body.Position.x;
+    CHECK_NEAR(openedTravel_, halfTravel_);
+
+    opened_.SetInventoryOpen(false);
+    const f32 resumeStart_ = opened_.GetEnemies()[0].m_Body.Position.x;
+    stepIdle_(opened_, 20);
+    const f32 resumeTravel_ = resumeStart_ - opened_.GetEnemies()[0].m_Body.Position.x;
+    CHECK(!opened_.IsInventoryOpen());
+    CHECK(resumeTravel_ > openedTravel_ * 0.75f);
+
+    Arena hurt_;
+    setupChase_(hurt_);
+    hurt_.SetInventoryOpen(true);
+    hurt_.DebugHurtPlayer(4.0f, hurt_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    CHECK(!hurt_.IsInventoryOpen());
+    const f32 hurtStart_ = hurt_.GetEnemies()[0].m_Body.Position.x;
+    stepIdle_(hurt_, 20);
+    const f32 hurtTravel_ = hurtStart_ - hurt_.GetEnemies()[0].m_Body.Position.x;
+    CHECK_NEAR(hurtTravel_, halfTravel_);
+}
+
 TEST(PlaytestLoadoutsShareEquivalentEnemyEncounters)
 {
     Arena skirmisher_;

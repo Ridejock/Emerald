@@ -105,6 +105,7 @@ void Arena::LoadScenario(Scenario scenario)
     m_Player.m_Combat = {};
     m_Player.m_Alive = true;
     m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
 }
 
 void Arena::SetupOrganic()
@@ -149,6 +150,7 @@ void Arena::SetupOrganic()
     m_QueuedSwap = false;
     m_SwapPending = false;
     m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
     m_SwapFrom = ItemId::None;
     SpawnEnemies();
 }
@@ -215,6 +217,17 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
     if (command.Reset || command.LoadLight || command.LoadHeavy || command.LoadOverloaded)
         return;
 
+    if (command.InventoryOpen)
+        m_InventoryOpen = true;
+    if (m_InventoryOpen) {
+        m_InventoryTimeBank += dt * kInventoryTimeScale;
+        if (m_InventoryTimeBank + 1.0e-6f < dt)
+            return;
+        m_InventoryTimeBank -= dt;
+    } else {
+        m_InventoryTimeBank = 0.0f;
+    }
+
     m_HitStop = Max(0.0f, m_HitStop - dt);
     m_Shake = Max(0.0f, m_Shake - dt * 2.4f);
 
@@ -229,8 +242,6 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
     if (m_HitStop > 0.0f)
         return;
 
-    if (command.InventoryOpen)
-        m_InventoryOpen = true;
     HandleInventoryCommands(command);
     UpdatePlayer(dt, command);
     UpdateEnemies(dt);
@@ -268,6 +279,8 @@ bool Arena::CanEditEquipment() const
 void Arena::SetInventoryOpen(bool open)
 {
     m_InventoryOpen = open && m_Player.m_Alive;
+    if (!m_InventoryOpen)
+        m_InventoryTimeBank = 0.0f;
 }
 
 bool Arena::TryInventoryEquip(ItemId item)
@@ -672,8 +685,10 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
 
     if (outcome_.Killed)
         defender.m_Alive = false;
-    if (defender.m_Kind == EntityKind::Player)
+    if (defender.m_Kind == EntityKind::Player) {
         m_InventoryOpen = false;
+        m_InventoryTimeBank = 0.0f;
+    }
 
     if (attack.Heavy)
         m_HitStop = kHeavyHitStopSeconds;
@@ -772,8 +787,10 @@ void Arena::DebugHurtPlayer(f32 damage, Vec2 from)
                  80.0f, 8.0f, m_Player.m_StaggerResist, m_Player.Stats(), m_Player.m_Inventory, false);
     if (outcome_.Killed)
         m_Player.m_Alive = false;
-    if (outcome_.Landed)
+    if (outcome_.Landed) {
         m_InventoryOpen = false;
+        m_InventoryTimeBank = 0.0f;
+    }
 }
 
 bool Arena::DebugForcePlayerHit(usize enemyIndex)

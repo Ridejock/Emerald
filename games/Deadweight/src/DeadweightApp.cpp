@@ -992,7 +992,7 @@ void DeadweightApp::DrawInventoryPanel(Emerald::Renderer2D& renderer)
 
     renderer.FillPanel({40.0f, 184.0f}, {1200.0f, 520.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
                        {0.70f, 0.62f, 0.40f, 1.0f});
-    DrawDebugText(renderer, {56.0f, 196.0f}, "INVENTORY  (SIMULATION RUNNING)",
+    DrawDebugText(renderer, {56.0f, 196.0f}, "INVENTORY  (50% SPEED)",
                   {0.95f, 0.86f, 0.45f, 1.0f}, 2);
 
     f32 y_ = 230.0f;

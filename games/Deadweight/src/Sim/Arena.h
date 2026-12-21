@@ -109,6 +109,8 @@ public:
     void DebugGivePlayerItem(ItemId item);
     void DebugSetPlayerStamina(f32 stamina);
     void SpawnGroundItem(ItemId item, Emerald::Vec2 position);
+    void SpawnGroundPack(const DroppedBackpack& pack, Emerald::Vec2 position);
+    void DebugKillEnemy(usize index);
     [[nodiscard]] usize LivingEnemyCount() const;
     Entity* DebugEnemy(usize index);
 

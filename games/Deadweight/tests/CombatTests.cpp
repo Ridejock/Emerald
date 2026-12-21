@@ -571,6 +571,63 @@ TEST(ArmorMitigationUsesDiminishingReturnsAndNeverCapsAtFull)
     CHECK_NEAR(heavyLost_, 20.0f * (1.0f - ArmorMitigation(heavy_.GetInventory().ArmorRating())));
 }
 
+TEST(GoblinScavengerStealsFromAbandonedPackAndEscapes)
+{
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Light);
+    Entity* goblin_ = arena_.DebugEnemy(2);
+    CHECK(goblin_ != nullptr);
+    CHECK_NEAR(goblin_->CarryCapacity(), kGoblinCapacity);
+
+    Inventory packOwner_;
+    CHECK(packOwner_.AddToBackpack(ItemId::Sword));
+    CHECK(packOwner_.AddToBackpack(ItemId::GoldIdol));
+    CHECK(packOwner_.AddToBackpack(ItemId::RelicCoffer)); // 30W, goblin capacity 30, eligible
+    const DroppedBackpack dropped_ = packOwner_.DropBackpack();
+    arena_.SpawnGroundPack(dropped_, goblin_->m_Body.Position);
+    arena_.DebugSetPlayerPosition({80.0f, 80.0f});
+
+    const f32 speedBefore_ = goblin_->Stats().MoveSpeedMul;
+    const Emerald::Vec2 start_ = goblin_->m_Body.Position;
+    PlayerCommand idle_{};
+    StepFor(arena_, 0.35f, idle_);
+
+    goblin_ = arena_.DebugEnemy(2);
+    CHECK(goblin_ != nullptr);
+    CHECK(!goblin_->m_Inventory.GetOtherCarried().empty());
+    CHECK(goblin_->m_Inventory.GetOtherCarried().front() == ItemId::RelicCoffer);
+    CHECK(goblin_->m_Weight.OtherCarriedWeight > 0.0f);
+    CHECK(goblin_->Stats().MoveSpeedMul < speedBefore_);
+    CHECK_NEAR(goblin_->m_Weight.TotalWeight(), goblin_->m_Weight.EquippedWeight +
+                                                   goblin_->m_Weight.BackpackWeight +
+                                                   goblin_->m_Weight.OtherCarriedWeight);
+
+    bool packStillHasRelic_ = false;
+    for (const GroundPack& pack_ : arena_.GetGroundPacks()) {
+        if (!pack_.Alive)
+            continue;
+        for (ItemId item_ : pack_.Pack.Contents) {
+            if (item_ == ItemId::RelicCoffer)
+                packStillHasRelic_ = true;
+        }
+    }
+    CHECK(!packStillHasRelic_);
+
+    const f32 startDist_ = Emerald::Distance(start_, arena_.GetPlayer().m_Body.Position);
+    const f32 nowDist_ =
+        Emerald::Distance(goblin_->m_Body.Position, arena_.GetPlayer().m_Body.Position);
+    CHECK(nowDist_ > startDist_ || goblin_->m_Body.Position.x != start_.x ||
+          goblin_->m_Body.Position.y != start_.y);
+
+    arena_.DebugKillEnemy(2);
+    bool droppedRelic_ = false;
+    for (const GroundItem& item_ : arena_.GetGroundItems()) {
+        if (item_.Alive && item_.Id == ItemId::RelicCoffer)
+            droppedRelic_ = true;
+    }
+    CHECK(droppedRelic_);
+}
+
 TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
 {
     Arena bare_;

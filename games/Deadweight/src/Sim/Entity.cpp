@@ -2,6 +2,28 @@
 
 namespace Deadweight {
 
+const CreatureDef& GetCreatureDef(CreaturePreset preset)
+{
+    static constexpr CreatureDef kCreatures[] = {
+        {CreaturePreset::Player, "PLAYER", kPlayerCapacity, 0.0f, kBaseMoveSpeed, 1.0f, 1.0f},
+        {CreaturePreset::Rat, "RAT", kRatCapacity, 2.0f, kBaseMoveSpeed * 1.10f, 1.0f, 1.10f},
+        {CreaturePreset::Goblin, "GOBLIN", kGoblinCapacity, 8.0f, kBaseMoveSpeed, 1.0f, 1.05f},
+        {CreaturePreset::Skeleton, "SKELETON", kSkeletonCapacity, 12.0f, kBaseMoveSpeed, 1.0f, 0.72f},
+        {CreaturePreset::ArmoredKnight, "ARMORED KNIGHT", kArmoredKnightCapacity, 36.0f,
+         kBaseMoveSpeed * 0.85f, 1.0f, 0.80f},
+        {CreaturePreset::Ogre, "OGRE", kOgreCapacity, 70.0f, kBaseMoveSpeed * 0.70f, 1.0f, 0.65f},
+    };
+    const usize index_ = static_cast<usize>(preset);
+    if (index_ >= sizeof(kCreatures) / sizeof(kCreatures[0]))
+        return kCreatures[0];
+    return kCreatures[index_];
+}
+
+bool Entity::CanCarry(f32 itemWeight) const
+{
+    return itemWeight > 0.0f && itemWeight <= m_Weight.Capacity;
+}
+
 void Entity::RefreshWeight()
 {
     m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
@@ -44,9 +66,12 @@ Entity MakePlayer()
     player_.m_Health = kBaseMaxHealth;
     player_.m_MaxStamina = kBaseMaxStamina;
     player_.m_Stamina = kBaseMaxStamina;
-    player_.m_Weight.FrameWeight = 0.0f;
-    player_.m_Weight.Capacity = kPlayerCapacity;
-    player_.m_SpeedScale = 1.0f;
+    const CreatureDef& playerDef_ = GetCreatureDef(CreaturePreset::Player);
+    player_.m_Weight.FrameWeight = playerDef_.FrameWeight;
+    player_.m_Weight.Capacity = playerDef_.Capacity;
+    player_.m_Weight.BaseMoveSpeed = playerDef_.BaseMoveSpeed;
+    player_.m_Weight.WeightTolerance = playerDef_.WeightTolerance;
+    player_.m_SpeedScale = playerDef_.SpeedScale;
     player_.m_StaggerResist = 20.0f;
     player_.m_Id = kPlayerHitId;
     player_.m_Inventory.AddToBackpack(ItemId::Sword);
@@ -69,12 +94,15 @@ Entity MakeSkeleton(Emerald::Vec2 position)
     enemy_.m_Health = 48.0f;
     enemy_.m_MaxStamina = 80.0f;
     enemy_.m_Stamina = 80.0f;
-    enemy_.m_Weight.FrameWeight = 28.0f; // rusty mail: Heavy on its own frame
-    enemy_.m_Weight.Capacity = 40.0f;
+    const CreatureDef& skeletonDef_ = GetCreatureDef(CreaturePreset::Skeleton);
+    enemy_.m_Weight.FrameWeight = skeletonDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = skeletonDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = skeletonDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = skeletonDef_.WeightTolerance;
     enemy_.m_Inventory.LeaveWithoutBackpack();
     enemy_.m_MaxPoise = 42.0f;
     enemy_.m_Poise = 42.0f;
-    enemy_.m_SpeedScale = 0.72f;
+    enemy_.m_SpeedScale = skeletonDef_.SpeedScale;
     enemy_.m_StaggerResist = 28.0f;
     enemy_.m_Greed.SeeksLoot = false;
     enemy_.RefreshWeight();
@@ -92,12 +120,15 @@ Entity MakeGoblin(Emerald::Vec2 position)
     enemy_.m_Health = 28.0f;
     enemy_.m_MaxStamina = 90.0f;
     enemy_.m_Stamina = 90.0f;
-    enemy_.m_Weight.FrameWeight = 8.0f;
-    enemy_.m_Weight.Capacity = 20.0f;
+    const CreatureDef& goblinDef_ = GetCreatureDef(CreaturePreset::Goblin);
+    enemy_.m_Weight.FrameWeight = goblinDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = goblinDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = goblinDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = goblinDef_.WeightTolerance;
     enemy_.m_Inventory.LeaveWithoutBackpack();
     enemy_.m_MaxPoise = 18.0f;
     enemy_.m_Poise = 18.0f;
-    enemy_.m_SpeedScale = 1.05f;
+    enemy_.m_SpeedScale = goblinDef_.SpeedScale;
     enemy_.m_StaggerResist = 14.0f;
     enemy_.m_Greed.SeeksLoot = true;
     enemy_.m_Greed.NoticeRange = 88.0f;

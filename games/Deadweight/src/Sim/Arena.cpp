@@ -292,8 +292,10 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
         if (enemy.m_Kind == EntityKind::Goblin) {
             const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
             if ((enemy.m_Inventory.HasBackpack() || !enemy.m_Inventory.GetOtherCarried().empty()) &&
-                dist_ < 90.0f)
-                wish_ = dist_ < 70.0f ? side_ * 0.7f - enemy.m_Body.Facing * 0.2f : enemy.m_Body.Facing;
+                dist_ < 90.0f) {
+                // 6 escape: run away from the player while slowed by the new load.
+                wish_ = -enemy.m_Body.Facing;
+            }
             else if (dist_ > 78.0f)
                 wish_ = enemy.m_Body.Facing;
             else if (dist_ < 42.0f)
@@ -329,14 +331,19 @@ void Arena::UpdateGreed(Entity& enemy)
     const Emerald::Vec2 lootPos_ = takePack_ ? nearestPack_->Position : nearestItem_->Position;
     const f32 lootDist_ = takePack_ ? packDist_ : itemDist_;
     if (lootDist_ <= enemy.m_Body.Radius + enemy.m_Greed.PickupRange) {
-        const bool picked_ = takePack_ ? m_Loot.TryPickupPack(enemy.m_Inventory, *nearestPack_)
-                                       : m_Loot.TryPickupOne(enemy.m_Inventory, *nearestItem_);
-        if (picked_) {
+        if (takePack_) {
+            // 1 detect pack, 2 capacity check, 3 select best item, 4 take it, 5 refresh weight.
+            const ItemId stolen_ =
+                m_Loot.StealBestFromPack(enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity());
+            if (stolen_ != ItemId::None) {
+                enemy.RefreshWeight();
+                PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(stolen_).Weight);
+                PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
+            }
+        } else if (enemy.CanCarry(GetItem(nearestItem_->Id).Weight) &&
+                   m_Loot.TryPickupOne(enemy.m_Inventory, *nearestItem_)) {
             enemy.RefreshWeight();
-            const f32 stolenWeight_ =
-                takePack_ ? enemy.m_Inventory.BackpackWeight() + enemy.m_Inventory.OtherCarriedWeight()
-                          : GetItem(nearestItem_->Id).Weight;
-            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, stolenWeight_);
+            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(nearestItem_->Id).Weight);
             PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
         }
         return;
@@ -505,6 +512,22 @@ void Arena::DebugSetPlayerStamina(f32 stamina)
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)
 {
     m_Loot.Spawn(item, position);
+}
+
+void Arena::SpawnGroundPack(const DroppedBackpack& pack, Vec2 position)
+{
+    m_Loot.SpawnPack(pack, position);
+}
+
+void Arena::DebugKillEnemy(usize index)
+{
+    Entity* enemy_ = DebugEnemy(index);
+    if (enemy_ == nullptr || !enemy_->m_Alive)
+        return;
+    enemy_->m_Alive = false;
+    enemy_->m_Health = 0.0f;
+    enemy_->m_Combat.Phase = ActionPhase::Dead;
+    DropEntityLoot(*enemy_);
 }
 
 usize Arena::LivingEnemyCount() const

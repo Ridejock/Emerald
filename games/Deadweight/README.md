@@ -62,7 +62,10 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   only a slight attack-speed penalty, while backpack weight and treasure do not rewrite swings.
 - `Inventory` / backpack spec — pack `BaseWeight`, theft resist, damage protection, and materials as data
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
-- `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight
+- `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight.
+  Creature presets set capacity (Rat 5, Skeleton 20, Goblin 30, Armored Knight 60, Ogre 120)
+  and `WeightTolerance` (default 1.0). Goblins steal one eligible item from an abandoned pack,
+  refresh encumbrance, then flee.
 - `Movement` — eight-directional acceleration and arena collision
 - `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
   stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash. Stamina regen is

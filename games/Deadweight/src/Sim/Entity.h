@@ -13,6 +13,26 @@
 namespace Deadweight {
 
 enum class EntityKind : u8 { Player, Skeleton, Goblin };
+enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre };
+
+// Shared creature weight profile. Every creature uses the same fields; presets only fill data.
+struct CreatureDef {
+    CreaturePreset Preset = CreaturePreset::Player;
+    const char* Name = "";
+    f32 Capacity = kPlayerCapacity;
+    f32 FrameWeight = 0.0f;
+    f32 BaseMoveSpeed = kBaseMoveSpeed;
+    f32 WeightTolerance = 1.0f;
+    f32 SpeedScale = 1.0f;
+};
+
+inline constexpr f32 kRatCapacity = 5.0f;
+inline constexpr f32 kGoblinCapacity = 30.0f;
+inline constexpr f32 kSkeletonCapacity = 20.0f;
+inline constexpr f32 kArmoredKnightCapacity = 60.0f;
+inline constexpr f32 kOgreCapacity = 120.0f;
+
+[[nodiscard]] const CreatureDef& GetCreatureDef(CreaturePreset preset);
 
 struct Entity {
     EntityKind m_Kind = EntityKind::Player;
@@ -34,6 +54,10 @@ struct Entity {
 
     void RefreshWeight();
     [[nodiscard]] const WeightStats& Stats() const { return m_Weight.Stats; }
+    [[nodiscard]] f32 CurrentWeight() const { return m_Weight.TotalWeight(); }
+    [[nodiscard]] f32 CarryCapacity() const { return m_Weight.Capacity; }
+    [[nodiscard]] f32 WeightTolerance() const { return m_Weight.WeightTolerance; }
+    [[nodiscard]] bool CanCarry(f32 itemWeight) const;
     [[nodiscard]] bool IsExhausted() const { return m_Combat.Exhausted || m_Stamina <= 0.0f; }
     [[nodiscard]] const AttackDef& LightAttack() const;
     [[nodiscard]] const AttackDef& HeavyAttack() const;

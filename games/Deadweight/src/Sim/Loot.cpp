@@ -104,6 +104,37 @@ bool LootWorld::TryPickupOne(Inventory& inventory, GroundItem& item)
     return true;
 }
 
+ItemId LootWorld::StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity)
+{
+    if (!pack.Alive || !pack.Pack.Dropped)
+        return ItemId::None;
+
+    isize bestIndex_ = -1;
+    f32 bestValue_ = -1.0f;
+    bool bestGear_ = false;
+    for (usize i_ = 0; i_ < pack.Pack.Contents.size(); ++i_) {
+        const ItemId item_ = pack.Pack.Contents[i_];
+        const ItemDef& def_ = GetItem(item_);
+        if (def_.Weight > capacity)
+            continue;
+        const bool gear_ = IsGear(item_);
+        if (bestIndex_ < 0 || def_.GreedValue > bestValue_ ||
+            (def_.GreedValue == bestValue_ && gear_ && !bestGear_)) {
+            bestIndex_ = static_cast<isize>(i_);
+            bestValue_ = def_.GreedValue;
+            bestGear_ = gear_;
+        }
+    }
+    if (bestIndex_ < 0)
+        return ItemId::None;
+
+    const ItemId stolen_ = pack.Pack.Contents[static_cast<usize>(bestIndex_)];
+    if (!inventory.AddCarried(stolen_))
+        return ItemId::None;
+    pack.Pack.Contents.erase(pack.Pack.Contents.begin() + bestIndex_);
+    return stolen_;
+}
+
 bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)
 {
     if (!pack.Alive || !pack.Pack.Dropped)

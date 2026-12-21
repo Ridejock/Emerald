@@ -310,6 +310,11 @@ void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight)
     stats.AttackRecoveryMul = mul_;
 }
 
+f32 WeightComponent::EffectiveCapacity() const
+{
+    return Capacity * Emerald::Max(0.01f, WeightTolerance);
+}
+
 void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
                               f32 armorWeight)
 {
@@ -317,7 +322,11 @@ void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherC
     ArmorWeight = Emerald::Max(0.0f, armorWeight);
     BackpackWeight = backpackWeight;
     OtherCarriedWeight = otherCarriedWeight;
-    Stats = StatsForLoad(TotalWeight(), Capacity);
+    Stats = StatsForLoad(TotalWeight(), EffectiveCapacity());
+    const f32 speedScale_ = BaseMoveSpeed / kBaseMoveSpeed;
+    Stats.MoveSpeed *= speedScale_;
+    Stats.Accel *= speedScale_;
+    Stats.Decel *= speedScale_;
     ApplyArmorAttackTiming(Stats, ArmorWeight);
 }
 

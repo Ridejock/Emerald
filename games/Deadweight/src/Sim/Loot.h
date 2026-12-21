@@ -58,6 +58,8 @@ public:
     u32 PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 range, f32 minGreedValue);
     bool TryPickupOne(Inventory& inventory, GroundItem& item);
     bool TryPickupPack(Inventory& inventory, GroundPack& pack);
+    // Steals one eligible item from an abandoned pack. Prefers highest greed / equipment.
+    ItemId StealBestFromPack(Inventory& inventory, GroundPack& pack, f32 capacity);
 
 private:
     std::vector<GroundItem> m_Items;

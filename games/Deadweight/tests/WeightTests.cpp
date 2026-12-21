@@ -250,6 +250,39 @@ TEST(HeavyArmorSlightlySlowsAttackTiming)
     CHECK(ArmorAttackMul(0.0f) == 1.0f);
 }
 
+TEST(CreatureCapacityPresetsAndWeightTolerance)
+{
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Rat).Capacity, 5.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Skeleton).Capacity, 20.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Goblin).Capacity, 30.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::ArmoredKnight).Capacity, 60.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Ogre).Capacity, 120.0f);
+    CHECK_NEAR(kRatCapacity, 5.0f);
+    CHECK_NEAR(kSkeletonCapacity, 20.0f);
+    CHECK_NEAR(kGoblinCapacity, 30.0f);
+    CHECK_NEAR(kArmoredKnightCapacity, 60.0f);
+    CHECK_NEAR(kOgreCapacity, 120.0f);
+
+    const Entity skeleton_ = MakeSkeleton({0.0f, 0.0f});
+    const Entity goblin_ = MakeGoblin({0.0f, 0.0f});
+    CHECK_NEAR(skeleton_.CarryCapacity(), 20.0f);
+    CHECK_NEAR(goblin_.CarryCapacity(), 30.0f);
+    CHECK_NEAR(skeleton_.WeightTolerance(), 1.0f);
+    CHECK_NEAR(goblin_.WeightTolerance(), 1.0f);
+    CHECK_NEAR(MakePlayer().WeightTolerance(), 1.0f);
+
+    WeightComponent tolerant_{};
+    tolerant_.FrameWeight = 8.0f;
+    tolerant_.Capacity = 20.0f;
+    tolerant_.WeightTolerance = 1.0f;
+    tolerant_.Refresh(0.0f, 0.0f, 22.0f);
+    const f32 standardSpeed_ = tolerant_.Stats.MoveSpeedMul;
+    tolerant_.WeightTolerance = 2.0f;
+    tolerant_.Refresh(0.0f, 0.0f, 22.0f);
+    CHECK(tolerant_.Stats.MoveSpeedMul > standardSpeed_);
+    CHECK_NEAR(tolerant_.Stats.Encumbrance, 30.0f / 40.0f);
+}
+
 TEST(DiagonalWishIsNormalized)
 {
     const Emerald::Vec2 wish_ = ClampWish({1.0f, 1.0f});

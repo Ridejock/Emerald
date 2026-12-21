@@ -92,6 +92,8 @@ struct WeightComponent {
     f32 BackpackWeight = 0.0f;       // Wb
     f32 OtherCarriedWeight = 0.0f;   // Wc
     f32 Capacity = kPlayerCapacity;
+    f32 BaseMoveSpeed = kBaseMoveSpeed;
+    f32 WeightTolerance = 1.0f; // 1.0 keeps E = W / C exact; higher tolerates load more
     WeightStats Stats{};
 
     void Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
@@ -100,6 +102,7 @@ struct WeightComponent {
     {
         return EquippedWeight + BackpackWeight + OtherCarriedWeight;
     }
+    [[nodiscard]] f32 EffectiveCapacity() const;
 };
 
 [[nodiscard]] f32 LoadPercent(f32 weight, f32 capacity);

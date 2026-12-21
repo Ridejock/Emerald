@@ -223,7 +223,7 @@ TEST(EnemyStolenLootFlowsThroughSharedWeight)
     CHECK_NEAR(goblin_.m_Weight.TotalWeight(),
                goblin_.m_Weight.EquippedWeight + goblin_.m_Weight.BackpackWeight +
                    goblin_.m_Weight.OtherCarriedWeight);
-    CHECK(goblin_.Stats().Tier == WeightTier::Overloaded);
+    CHECK(goblin_.Stats().MoveSpeedMul < StatsForEncumbrance(8.0f / kGoblinCapacity).MoveSpeedMul);
 
     Inventory playerPack_;
     CHECK(playerPack_.AddToBackpack(ItemId::CoinSack));

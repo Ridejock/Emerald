@@ -65,8 +65,11 @@ PlayerCommand ReadPlayerCommand(const Emerald::Input& input, const Emerald::Came
 {
     PlayerCommand command_{};
     command_.Move = ClampWish({input.GetAxis("MoveX"), input.GetAxis("MoveY")});
-    command_.LightAttack = input.WasActionPressed("LightAttack");
-    command_.HeavyAttack = input.WasActionPressed("HeavyAttack");
+    const Emerald::Mouse& mouseButtons_ = input.GetMouse();
+    command_.LightAttack = input.WasActionPressed("LightAttack") ||
+                           mouseButtons_.WasButtonPressed(Emerald::MouseButton::Left);
+    command_.HeavyAttack = input.WasActionPressed("HeavyAttack") ||
+                           mouseButtons_.WasButtonPressed(Emerald::MouseButton::Right);
     command_.Dodge = input.WasActionPressed("Dodge");
     command_.Block = input.IsActionDown("Block");
     command_.Interact = input.WasActionPressed("Interact");

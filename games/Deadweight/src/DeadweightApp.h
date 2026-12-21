@@ -18,6 +18,7 @@ protected:
 private:
     void BindControls();
     [[nodiscard]] Deadweight::PlayerCommand ReadCommand();
+    void CaptureAttackEdges();
     void PlayEvents();
     void DrawWorld(Emerald::Renderer2D& renderer);
     void DrawHud(Emerald::Renderer2D& renderer);
@@ -27,6 +28,11 @@ private:
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
     bool m_ShowInventory = false;
     bool m_Paused = false;
+    bool m_RanFixedStep = false;
+    bool m_LightAttackLatch = false;
+    bool m_HeavyAttackLatch = false;
+    bool m_LightAttackHeld = false;
+    bool m_HeavyAttackHeld = false;
     Deadweight::AimDevice m_AimDevice = Deadweight::AimDevice::Move;
     Emerald::Sound m_Swing;
     Emerald::Sound m_Hit;

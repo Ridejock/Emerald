@@ -1,5 +1,11 @@
 #include "Test.h"
 
+#include <Emerald/Input/Gamepads.h>
+#include <Emerald/Input/Input.h>
+#include <Emerald/Input/Keyboard.h>
+#include <Emerald/Input/Mouse.h>
+#include <Emerald/Renderer/Camera2D.h>
+
 #include "InputMap.h"
 #include "Sim/Arena.h"
 
@@ -85,4 +91,74 @@ TEST(AimStickDeadzoneIgnoresDrift)
 {
     CHECK(!StickPastDeadzone({0.10f, 0.10f}));
     CHECK(StickPastDeadzone({0.0f, 0.40f}));
+}
+
+TEST(MouseClicksMapToLightAndHeavyAttack)
+{
+    Emerald::Keyboard keyboard_;
+    Emerald::Gamepads pads_;
+    Emerald::Mouse mouse_;
+    Emerald::Input input_(keyboard_, pads_, &mouse_);
+    input_.BindAction("LightAttack", {Emerald::MouseButton::Left});
+    input_.BindAction("HeavyAttack", {Emerald::MouseButton::Right});
+
+    Emerald::Camera2D camera_({800.0f, 480.0f});
+    camera_.SetTargetSize({1280.0f, 720.0f});
+    AimDevice device_ = AimDevice::Move;
+
+    mouse_.BeginFrame();
+    mouse_.OnButton(Emerald::MouseButton::Left, true);
+    mouse_.BeginFixedStep();
+    PlayerCommand light_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                             {1280.0f, 720.0f}, device_);
+    CHECK(light_.LightAttack);
+    CHECK(!light_.HeavyAttack);
+    mouse_.EndFixedStep();
+
+    mouse_.BeginFrame();
+    mouse_.OnButton(Emerald::MouseButton::Left, false);
+    mouse_.OnButton(Emerald::MouseButton::Right, true);
+    mouse_.BeginFixedStep();
+    PlayerCommand heavy_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                             {1280.0f, 720.0f}, device_);
+    CHECK(heavy_.HeavyAttack);
+    CHECK(!heavy_.LightAttack);
+    mouse_.EndFixedStep();
+
+    // Short click in a frame with no fixed step must still fire on the next sim tick.
+    mouse_.OnButton(Emerald::MouseButton::Right, false);
+    mouse_.BeginFrame();
+    mouse_.OnButton(Emerald::MouseButton::Left, true);
+    mouse_.OnButton(Emerald::MouseButton::Left, false); // press+release before any fixed step
+    mouse_.BeginFrame(); // next frame: per-frame edge is gone, fixed-step edge remains
+    mouse_.BeginFixedStep();
+    PlayerCommand latched_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                               {1280.0f, 720.0f}, device_);
+    CHECK(latched_.LightAttack);
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Light);
+    arena_.Step(kFixedStep, latched_);
+    CHECK(arena_.GetPlayer().m_Combat.Phase == ActionPhase::Startup);
+    mouse_.EndFixedStep();
+    mouse_.BeginFixedStep();
+    PlayerCommand consumed_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                                {1280.0f, 720.0f}, device_);
+    CHECK(!consumed_.LightAttack);
+    mouse_.EndFixedStep();
+
+    // Holding the button after the press must not keep reporting a new attack edge.
+    mouse_.BeginFrame();
+    mouse_.OnButton(Emerald::MouseButton::Right, true);
+    mouse_.BeginFixedStep();
+    PlayerCommand firstHeavy_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                                  {1280.0f, 720.0f}, device_);
+    CHECK(firstHeavy_.HeavyAttack);
+    mouse_.EndFixedStep();
+    mouse_.BeginFrame();
+    mouse_.BeginFixedStep();
+    PlayerCommand heldHeavy_ = ReadPlayerCommand(input_, camera_, {150.0f, 240.0f}, {1.0f, 0.0f},
+                                                 {1280.0f, 720.0f}, device_);
+    CHECK(!heldHeavy_.HeavyAttack);
+    CHECK(mouse_.IsButtonDown(Emerald::MouseButton::Right));
+    mouse_.EndFixedStep();
 }

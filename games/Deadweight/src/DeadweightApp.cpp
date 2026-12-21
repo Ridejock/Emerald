@@ -142,11 +142,40 @@ Deadweight::PlayerCommand DeadweightApp::ReadCommand()
                                          m_Arena.GetPlayer().m_Body.Facing, Vec2(window_), m_AimDevice);
 }
 
+void DeadweightApp::CaptureAttackEdges()
+{
+    Emerald::Input& input_ = GetInput();
+    const Emerald::Mouse& mouse_ = input_.GetMouse();
+    const bool lightDown_ =
+        input_.IsActionDown("LightAttack") || mouse_.IsButtonDown(MouseButton::Left);
+    const bool heavyDown_ =
+        input_.IsActionDown("HeavyAttack") || mouse_.IsButtonDown(MouseButton::Right);
+
+    // Latch press edges, and also a rising button-down if a short/synthetic click's edge was
+    // already consumed before this poll. Holding the button must not retrigger every step.
+    if (input_.WasActionPressed("LightAttack") || mouse_.WasButtonPressed(MouseButton::Left) ||
+        (lightDown_ && !m_LightAttackHeld))
+        m_LightAttackLatch = true;
+    if (input_.WasActionPressed("HeavyAttack") || mouse_.WasButtonPressed(MouseButton::Right) ||
+        (heavyDown_ && !m_HeavyAttackHeld))
+        m_HeavyAttackLatch = true;
+
+    m_LightAttackHeld = lightDown_;
+    m_HeavyAttackHeld = heavyDown_;
+}
+
 void DeadweightApp::OnFixedUpdate(f32 dt)
 {
     if (m_Paused)
         return;
-    m_Arena.Step(dt, ReadCommand());
+    CaptureAttackEdges();
+    Deadweight::PlayerCommand command_ = ReadCommand();
+    command_.LightAttack = command_.LightAttack || m_LightAttackLatch;
+    command_.HeavyAttack = command_.HeavyAttack || m_HeavyAttackLatch;
+    m_LightAttackLatch = false;
+    m_HeavyAttackLatch = false;
+    m_RanFixedStep = true;
+    m_Arena.Step(dt, command_);
     PlayEvents();
     m_Camera.Follow(m_Arena.GetPlayer().m_Body.Position, dt);
     if (m_Arena.GetShake() > 0.0f)
@@ -156,6 +185,11 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
 
 void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
 {
+    // Frames with no fixed step still see the click here. Keep it until the next sim tick.
+    if (!m_Paused && !m_RanFixedStep)
+        CaptureAttackEdges();
+    m_RanFixedStep = false;
+
     if (GetInput().WasActionPressed("Pause"))
         m_Paused = !m_Paused;
     if (m_Paused && GetInput().WasActionPressed("Quit"))

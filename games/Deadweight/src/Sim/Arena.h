@@ -1,0 +1,142 @@
+#pragma once
+
+// Headless single-arena world. Systems (movement, combat, weight, loot, entities) live beside
+// this class; Arena only steps them, runs simple AI, and records events for presentation.
+
+#include <string>
+#include <vector>
+
+#include <Emerald/Math/Vec4.h>
+
+#include "Sim/Entity.h"
+
+namespace Deadweight {
+
+inline constexpr f32 kPlayerRadius = 12.0f;
+inline constexpr f32 kFixedStep = 1.0f / 120.0f;
+
+enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded };
+
+enum class SimEventKind : u8 {
+    Swing,
+    Hit,
+    Block,
+    Dodge,
+    Brace,
+    Loot,
+    Drop,
+    Hurt,
+    Death,
+    Pickup,
+    Stagger
+};
+
+struct SimEvent {
+    SimEventKind Kind = SimEventKind::Hit;
+    Emerald::Vec2 Position{};
+    f32 Amount = 0.0f;
+};
+
+struct PlayerCommand {
+    Emerald::Vec2 Move{};
+    Emerald::Vec2 Aim{1.0f, 0.0f};
+    bool HasAim = false;
+    bool LightAttack = false;
+    bool HeavyAttack = false;
+    bool Dodge = false;
+    bool Block = false;
+    bool Interact = false;
+    bool Drop = false;
+    bool DesperateEscape = false;
+    bool UseConsumable = false;
+    bool ToggleSword = false;
+    bool ToggleShield = false;
+    bool ToggleArmor = false;
+    bool LoadLight = false;
+    bool LoadHeavy = false;
+    bool LoadOverloaded = false;
+    bool Reset = false;
+};
+
+struct FloatingText {
+    Emerald::Vec2 Position{};
+    std::string Text;
+    f32 Life = 0.0f;
+    Emerald::Vec4 Color{1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+class Arena {
+public:
+    Arena();
+
+    void Reset();
+    void LoadScenario(Scenario scenario);
+    void Step(f32 dt, const PlayerCommand& command);
+
+    [[nodiscard]] const Entity& GetPlayer() const { return m_Player; }
+    [[nodiscard]] const Inventory& GetInventory() const { return m_Player.Inventory; }
+    [[nodiscard]] const std::vector<Entity>& GetEnemies() const { return m_Enemies; }
+    [[nodiscard]] const std::vector<GroundItem>& GetGroundItems() const
+    {
+        return m_Loot.GetItems();
+    }
+    [[nodiscard]] const std::vector<FloatingText>& GetFloatingTexts() const
+    {
+        return m_FloatingTexts;
+    }
+    [[nodiscard]] const std::vector<SimEvent>& GetEvents() const { return m_Events; }
+    void ClearEvents() { m_Events.clear(); }
+
+    [[nodiscard]] WeightStats GetPlayerStats() const { return m_Player.Stats(); }
+    [[nodiscard]] f32 GetPlayerWeight() const { return m_Player.Weight.TotalWeight(); }
+    [[nodiscard]] bool IsChestClosed() const { return m_ChestClosed; }
+    [[nodiscard]] Emerald::Vec2 GetChestPosition() const { return m_ChestPosition; }
+    [[nodiscard]] bool IsPlayerDead() const { return !m_Player.Alive; }
+    [[nodiscard]] bool IsArenaClear() const;
+    [[nodiscard]] f32 GetHitStop() const { return m_HitStop; }
+    [[nodiscard]] f32 GetShake() const { return m_Shake; }
+    [[nodiscard]] Scenario GetScenario() const { return m_Scenario; }
+
+    void DebugSetPlayerPosition(Emerald::Vec2 position);
+    void DebugSetEnemyPosition(usize index, Emerald::Vec2 position);
+    void DebugSetPlayerFacing(Emerald::Vec2 facing);
+    void DebugHurtPlayer(f32 damage, Emerald::Vec2 from);
+    bool DebugForcePlayerHit(usize enemyIndex);
+    void DebugGivePlayerItem(ItemId item);
+    void SpawnGroundItem(ItemId item, Emerald::Vec2 position);
+    [[nodiscard]] usize LivingEnemyCount() const;
+    Entity* DebugEnemy(usize index);
+
+private:
+    void SetupOrganic();
+    void SpawnEnemies();
+    void HandleMetaCommands(const PlayerCommand& command);
+    void HandleInventoryCommands(const PlayerCommand& command);
+    void UpdatePlayer(f32 dt, const PlayerCommand& command);
+    void UpdateEnemies(f32 dt);
+    void UpdateEnemy(f32 dt, Entity& enemy);
+    void UpdateGreed(Entity& enemy);
+    void ResolveAttack(Entity& attacker, Entity& defender);
+    void ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& attack);
+    void MoveEntity(Entity& entity, f32 dt, Emerald::Vec2 wish);
+    void SeparateEntities();
+    void FinishMove(Entity& entity);
+    void RefreshAllWeights();
+    void PushEvent(SimEventKind kind, Emerald::Vec2 position, f32 amount = 0.0f);
+    void PushText(Emerald::Vec2 position, std::string text, Emerald::Vec4 color);
+    bool TryLootNearby();
+    void DropEntityLoot(Entity& entity);
+
+    Entity m_Player;
+    std::vector<Entity> m_Enemies;
+    LootWorld m_Loot;
+    std::vector<FloatingText> m_FloatingTexts;
+    std::vector<SimEvent> m_Events;
+    Emerald::Vec2 m_ChestPosition{680.0f, 110.0f};
+    bool m_ChestClosed = true;
+    f32 m_HitStop = 0.0f;
+    f32 m_Shake = 0.0f;
+    Scenario m_Scenario = Scenario::Organic;
+};
+
+} // namespace Deadweight

@@ -1,0 +1,74 @@
+#pragma once
+
+// Reusable attacks, hitboxes, damage, block, dodge, poise and knockback. Players and enemies
+// share this path; each swing carries its own AttackDef, scaled by the shared weight component.
+
+#include <vector>
+
+#include <Emerald/Math/Vec2.h>
+
+#include "Sim/Attacks.h"
+#include "Sim/Inventory.h"
+#include "Sim/Weight.h"
+
+namespace Deadweight {
+
+enum class ActionPhase : u8 { Idle, Startup, Active, Recovery, Dodge, Brace, Stagger, Dead };
+
+struct CombatState {
+    ActionPhase Phase = ActionPhase::Idle;
+    f32 PhaseTime = 0.0f;
+    f32 StaggerTime = 0.0f;
+    f32 IFrames = 0.0f;
+    f32 AttackCooldown = 0.0f;
+    f32 HitFlash = 0.0f;
+    AttackDef CurrentAttack{};
+    std::vector<u32> HitTargets;
+    u32 AttackSerial = 0;
+    bool HeavyAttack = false;
+    bool Blocking = false;
+    bool AttackConnected = false;
+};
+
+inline constexpr u32 kPlayerHitId = 0xFFFFFFFFu;
+inline constexpr f32 kHeavyHitStopSeconds = 0.080f;
+inline constexpr f32 kLightHitStopSeconds = 0.0f;
+
+struct Hitbox {
+    Emerald::Vec2 Origin{};
+    Emerald::Vec2 Facing{1.0f, 0.0f};
+    f32 Reach = 32.0f;
+    f32 ArcDot = 0.15f;
+};
+
+struct HitOutcome {
+    bool Landed = false;
+    bool Blocked = false;
+    bool Staggered = false;
+    bool Killed = false;
+    f32 Damage = 0.0f;
+};
+
+[[nodiscard]] Hitbox MakeHitbox(Emerald::Vec2 origin, Emerald::Vec2 facing, const AttackDef& attack);
+[[nodiscard]] bool HitboxHits(const Hitbox& hitbox, Emerald::Vec2 target, f32 targetRadius);
+[[nodiscard]] bool FacingToward(Emerald::Vec2 origin, Emerald::Vec2 facing, Emerald::Vec2 point);
+
+void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32 poiseRegen);
+void RegenStamina(f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats, bool blocking,
+                  ActionPhase phase);
+bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
+                    const WeightStats& stats);
+bool TryStartDodge(CombatState& combat, f32& stamina, Emerald::Vec2& facing, Emerald::Vec2& velocity,
+                   Emerald::Vec2 move, const WeightStats& stats);
+void AdvanceCombat(CombatState& combat, f32 dt);
+[[nodiscard]] bool CanDodgeCancel(const CombatState& combat);
+[[nodiscard]] bool AlreadyHitTarget(const CombatState& combat, u32 targetId);
+void RememberHitTarget(CombatState& combat, u32 targetId);
+
+HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32& poise,
+                    f32 maxPoise, Emerald::Vec2& defenderVelocity, Emerald::Vec2 defenderPosition,
+                    Emerald::Vec2 defenderFacing, Emerald::Vec2 attackerPosition, f32 damage,
+                    f32 knockback, f32 poiseDamage, f32 staggerResist, const WeightStats& defenderStats,
+                    const Inventory& defenderInventory, bool heavy);
+
+} // namespace Deadweight

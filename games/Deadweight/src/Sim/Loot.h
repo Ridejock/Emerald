@@ -1,0 +1,51 @@
+#pragma once
+
+// Physical loot on the ground. Pickup, drop, and steal all go through this world so later greed
+// thresholds, pack theft rules, and cursed items stay out of movement and combat.
+
+#include <vector>
+
+#include <Emerald/Math/Vec2.h>
+
+#include "Sim/Inventory.h"
+
+namespace Deadweight {
+
+inline constexpr f32 kPlayerLootRange = 36.0f;
+inline constexpr f32 kCreatureLootRange = 18.0f;
+
+struct GroundItem {
+    ItemId Id = ItemId::None;
+    Emerald::Vec2 Position{};
+    bool Alive = true;
+};
+
+// Who is allowed to take which ground item. Phase 0 goblins take anything above MinGreedValue.
+struct GreedProfile {
+    bool SeeksLoot = false;
+    f32 NoticeRange = 88.0f;
+    f32 PickupRange = kCreatureLootRange;
+    f32 MinGreedValue = 0.0f;
+    f32 CautionPlayerRange = 70.0f;
+};
+
+class LootWorld {
+public:
+    void Clear();
+    void Spawn(ItemId item, Emerald::Vec2 position);
+    void SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 position);
+
+    [[nodiscard]] const std::vector<GroundItem>& GetItems() const { return m_Items; }
+    [[nodiscard]] GroundItem* FindNearest(Emerald::Vec2 position, f32 range, f32 minGreedValue);
+    [[nodiscard]] const GroundItem* FindNearest(Emerald::Vec2 position, f32 range,
+                                                f32 minGreedValue) const;
+
+    // Moves nearby ground items into the inventory. Returns how many were taken.
+    u32 PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 range, f32 minGreedValue);
+    bool TryPickupOne(Inventory& inventory, GroundItem& item);
+
+private:
+    std::vector<GroundItem> m_Items;
+};
+
+} // namespace Deadweight

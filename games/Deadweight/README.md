@@ -1,0 +1,65 @@
+# Deadweight — Phase 0
+
+A single-arena prototype of Deadweight's weight-driven combat. Everything you carry makes you
+stronger and heavier. This build exists to prove that Light, Heavy Armor, and Overloaded fights
+feel different before rooms, loot tables, or meta-progression.
+
+## Build and run
+
+From the Emerald repository root:
+
+```sh
+cmake --preset debug
+cmake --build --preset debug --target Deadweight DeadweightTests
+./build/debug/bin/Deadweight
+./build/debug/bin/DeadweightTests
+```
+
+Headless checks also run with `ctest --preset debug -R DeadweightTests`.
+
+## Controls
+
+Mouse + keyboard and twin-stick share one action/aim state, so you can switch devices mid-fight.
+Escape / Start opens a pause overlay with this same help.
+
+| Action | Mouse + Keyboard | Twin-stick controller |
+|---|---|---|
+| Move | WASD | Left stick |
+| Aim | Mouse | Right stick (falls back to move when neutral) |
+| Light attack | Left click | Right trigger |
+| Heavy attack | Right click | Left trigger |
+| Dodge | Space | A / Cross (South) |
+| Block (hold) | Shift | Y / Triangle (North) |
+| Interact (chest / pickup) | E | B / Circle (East) |
+| Consumable | Q | X / Square (West) |
+| Drop backpack (Desperate Escape) | F | Back / Select or LB |
+| Inventory | Tab | D-pad Down or RB |
+| Pause | Escape | Start |
+
+Prototype helpers: `1`/`2`/`3` load Light / Heavy / Overloaded, `R` resets, `Z`/`X`/`C` toggle
+sword / shield / armor, `G` drops the last item, Enter quits from pause.
+
+## Validation scenarios
+
+1. **Light** (`1`): almost nothing carried. Fast movement, long dodge, quick swings, fast stamina.
+2. **Heavy Armor** (`2`): sword, shield, and heavy armor equipped. Slower committed swings, shorter
+   hop, stronger block and damage reduction.
+3. **Overloaded** (`3`): heavy armor plus the chest treasure. Sluggish movement, dodge becomes a
+   braced guard, long recovery. `F` dumps the pack and the fight immediately lightens.
+
+Organic play starts with the sword equipped and one draught. Shield and armor lie near spawn; the
+chest is on the east wall. Goblins seek dropped treasure and slow down under the same weight tiers
+as the player.
+
+## Systems
+
+Phase 0 is split so later work can extend the signature mechanic without rewriting the core:
+
+- `Weight` — shared load tiers for every creature
+- `Inventory` / backpack spec — theft resist, damage protection, and pack materials as data
+- `Loot` — physical ground items, pickup, drop, and greed thresholds
+- `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight
+- `Movement` — eight-directional acceleration and arena collision
+- `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
+  stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash.
+- `InputMap` — mouse cursor and right-stick aim resolve into the same `PlayerCommand`

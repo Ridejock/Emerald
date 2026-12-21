@@ -1,0 +1,47 @@
+#include "Sim/Attacks.h"
+
+namespace Deadweight {
+
+namespace {
+
+constexpr AttackDef kAttacks[] = {
+    {AttackId::UnarmedLight, "JAB", 0.10f, 0.08f, 0.14f, 7.0f, 10.0f, 110.0f, 10.0f, 28.0f, 0.20f,
+     false, true},
+    {AttackId::UnarmedHeavy, "HAYMAKER", 0.18f, 0.10f, 0.22f, 13.0f, 18.0f, 180.0f, 18.0f, 32.0f,
+     0.30f, true, false},
+    {AttackId::SwordHorizontal, "HORIZONTAL SLASH", 0.11f, 0.09f, 0.16f, 15.0f, 12.0f, 130.0f, 12.0f,
+     34.0f, 0.05f, false, true},
+    {AttackId::SwordOverhead, "OVERHEAD SLASH", 0.20f, 0.11f, 0.24f, 21.0f, 22.0f, 210.0f, 22.0f,
+     40.0f, 0.35f, true, false},
+    {AttackId::SkeletonSlash, "RUSTY SLASH", 0.22f, 0.10f, 0.28f, 11.0f, 12.0f, 180.0f, 18.0f, 32.0f,
+     0.15f, false, false},
+    {AttackId::SkeletonCleave, "RUSTY CLEAVE", 0.34f, 0.12f, 0.40f, 16.0f, 18.0f, 200.0f, 22.0f,
+     34.0f, 0.25f, true, false},
+    {AttackId::GoblinStab, "GOBLIN STAB", 0.12f, 0.08f, 0.16f, 8.0f, 10.0f, 110.0f, 10.0f, 26.0f,
+     0.20f, false, true},
+};
+
+} // namespace
+
+const AttackDef& GetAttack(AttackId id)
+{
+    const usize index_ = static_cast<usize>(id);
+    if (index_ >= sizeof(kAttacks) / sizeof(kAttacks[0]))
+        return kAttacks[0];
+    return kAttacks[index_];
+}
+
+AttackDef ScaleAttack(const AttackDef& base, const WeightStats& stats)
+{
+    AttackDef scaled_ = base;
+    scaled_.Windup = base.Windup * stats.AttackWindupMul;
+    scaled_.Active = base.Active * stats.AttackActiveMul;
+    scaled_.Recovery = base.Recovery * stats.AttackRecoveryMul;
+    scaled_.Damage = base.Damage * stats.DamageMul;
+    scaled_.StaminaCost = base.StaminaCost * stats.StaminaCostMul;
+    scaled_.Knockback = base.Knockback * stats.KnockbackMul;
+    scaled_.Stagger = base.Stagger * stats.PoiseDamageMul;
+    return scaled_;
+}
+
+} // namespace Deadweight

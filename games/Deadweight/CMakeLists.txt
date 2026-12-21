@@ -1,0 +1,37 @@
+# Deadweight Phase 0: a single-arena weight-driven combat prototype.
+# Simulation lives in DeadweightCore so headless tests can run without a window or GPU.
+
+add_library(DeadweightCore STATIC
+    src/Sim/Arena.cpp
+    src/Sim/Attacks.cpp
+    src/Sim/Combat.cpp
+    src/Sim/Entity.cpp
+    src/Sim/Inventory.cpp
+    src/Sim/Items.cpp
+    src/Sim/Loot.cpp
+    src/Sim/Movement.cpp
+    src/Sim/Weight.cpp
+)
+target_include_directories(DeadweightCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(DeadweightCore PUBLIC Emerald::Emerald)
+emerald_set_warnings(DeadweightCore)
+
+add_executable(Deadweight src/main.cpp src/DeadweightApp.cpp src/InputMap.cpp)
+target_link_libraries(Deadweight PRIVATE DeadweightCore Emerald::Emerald)
+emerald_add_shaders(Deadweight)
+emerald_set_warnings(Deadweight)
+
+if(EMERALD_BUILD_TESTS)
+    add_executable(DeadweightTests
+        ${PROJECT_SOURCE_DIR}/tests/TestMain.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/InputMap.cpp
+        tests/CombatTests.cpp
+        tests/InputTests.cpp
+        tests/InventoryTests.cpp
+        tests/WeightTests.cpp
+    )
+    target_include_directories(DeadweightTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(DeadweightTests PRIVATE DeadweightCore)
+    emerald_set_warnings(DeadweightTests)
+    add_test(NAME DeadweightTests COMMAND DeadweightTests)
+endif()

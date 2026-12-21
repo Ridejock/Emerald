@@ -1,0 +1,228 @@
+#include "Sim/Combat.h"
+
+#include <algorithm>
+
+#include <Emerald/Math/Math.h>
+
+#include "Sim/Movement.h"
+
+namespace Deadweight {
+
+namespace {
+
+using Emerald::Clamp;
+using Emerald::Dot;
+using Emerald::Length;
+using Emerald::LengthSquared;
+using Emerald::Max;
+using Emerald::Min;
+using Emerald::Normalize;
+using Emerald::Vec2;
+
+} // namespace
+
+Hitbox MakeHitbox(Vec2 origin, Vec2 facing, const AttackDef& attack)
+{
+    Hitbox hitbox_{};
+    hitbox_.Origin = origin;
+    hitbox_.Facing = SafeFacing(facing);
+    hitbox_.Reach = attack.Reach;
+    hitbox_.ArcDot = attack.ArcDot;
+    return hitbox_;
+}
+
+bool HitboxHits(const Hitbox& hitbox, Vec2 target, f32 targetRadius)
+{
+    const Vec2 delta_ = target - hitbox.Origin;
+    const f32 dist_ = Length(delta_);
+    if (dist_ > hitbox.Reach + targetRadius)
+        return false;
+    if (dist_ < 0.001f)
+        return true;
+    return Dot(hitbox.Facing, delta_ / dist_) > hitbox.ArcDot;
+}
+
+bool FacingToward(Vec2 origin, Vec2 facing, Vec2 point)
+{
+    const Vec2 delta_ = point - origin;
+    if (LengthSquared(delta_) < 0.0001f)
+        return true;
+    return Dot(SafeFacing(facing), Normalize(delta_)) > 0.05f;
+}
+
+void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32 poiseRegen)
+{
+    combat.HitFlash = Max(0.0f, combat.HitFlash - dt);
+    combat.IFrames = Max(0.0f, combat.IFrames - dt);
+    combat.AttackCooldown = Max(0.0f, combat.AttackCooldown - dt);
+    poise = Min(maxPoise, poise + poiseRegen * dt);
+    if (combat.Phase == ActionPhase::Stagger) {
+        combat.StaggerTime -= dt;
+        if (combat.StaggerTime <= 0.0f) {
+            combat.Phase = ActionPhase::Idle;
+            poise = maxPoise * 0.45f;
+        }
+    }
+}
+
+void RegenStamina(f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats, bool blocking,
+                  ActionPhase phase)
+{
+    if (phase == ActionPhase::Dodge || phase == ActionPhase::Brace)
+        return;
+    if (blocking)
+        return;
+    stamina = Min(maxStamina, stamina + kBaseStaminaRegen * stats.StaminaRegenMul * dt);
+}
+
+bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
+                    const WeightStats& stats)
+{
+    if (combat.Phase != ActionPhase::Idle)
+        return false;
+    const AttackDef scaled_ = ScaleAttack(attack, stats);
+    if (stamina < scaled_.StaminaCost)
+        return false;
+    stamina -= scaled_.StaminaCost;
+    combat.CurrentAttack = scaled_;
+    combat.HeavyAttack = scaled_.Heavy;
+    combat.Phase = ActionPhase::Startup;
+    combat.PhaseTime = scaled_.Windup;
+    combat.AttackConnected = false;
+    combat.HitTargets.clear();
+    ++combat.AttackSerial;
+    combat.Blocking = false;
+    return true;
+}
+
+bool CanDodgeCancel(const CombatState& combat)
+{
+    if (combat.Phase == ActionPhase::Idle || combat.Phase == ActionPhase::Recovery)
+        return true;
+    return combat.Phase == ActionPhase::Startup && combat.CurrentAttack.DodgeCancelWindup;
+}
+
+bool AlreadyHitTarget(const CombatState& combat, u32 targetId)
+{
+    return std::find(combat.HitTargets.begin(), combat.HitTargets.end(), targetId) !=
+           combat.HitTargets.end();
+}
+
+void RememberHitTarget(CombatState& combat, u32 targetId)
+{
+    if (!AlreadyHitTarget(combat, targetId))
+        combat.HitTargets.push_back(targetId);
+}
+
+bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& velocity, Vec2 move,
+                   const WeightStats& stats)
+{
+    if (!CanDodgeCancel(combat))
+        return false;
+    const f32 cost_ = stats.DodgeStaminaCost * stats.StaminaCostMul;
+    if (stamina < cost_)
+        return false;
+    stamina -= cost_;
+    combat.Blocking = false;
+    combat.AttackConnected = false;
+    const Vec2 dir_ = LengthSquared(move) > 0.01f ? Normalize(move) : SafeFacing(facing);
+    facing = dir_;
+    combat.IFrames = stats.DodgeIFrames;
+    combat.PhaseTime = stats.DodgeDuration;
+    if (stats.DodgeIsBrace) {
+        combat.Phase = ActionPhase::Brace;
+        velocity = {};
+    } else {
+        combat.Phase = ActionPhase::Dodge;
+        const f32 speed_ = stats.DodgeDistance / Max(0.05f, stats.DodgeDuration);
+        velocity = dir_ * speed_;
+    }
+    return true;
+}
+
+void AdvanceCombat(CombatState& combat, f32 dt)
+{
+    if (combat.Phase == ActionPhase::Idle || combat.Phase == ActionPhase::Stagger ||
+        combat.Phase == ActionPhase::Dead)
+        return;
+
+    combat.PhaseTime -= dt;
+    if (combat.PhaseTime > 0.0f)
+        return;
+
+    if (combat.Phase == ActionPhase::Startup) {
+        combat.Phase = ActionPhase::Active;
+        combat.PhaseTime = combat.CurrentAttack.Active;
+        combat.AttackConnected = false;
+        return;
+    }
+    if (combat.Phase == ActionPhase::Active) {
+        combat.Phase = ActionPhase::Recovery;
+        combat.PhaseTime = combat.CurrentAttack.Recovery;
+        return;
+    }
+    combat.Phase = ActionPhase::Idle;
+    combat.PhaseTime = 0.0f;
+}
+
+HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32& poise, f32 maxPoise,
+                    Vec2& defenderVelocity, Vec2 defenderPosition, Vec2 defenderFacing,
+                    Vec2 attackerPosition, f32 damage, f32 knockback, f32 poiseDamage,
+                    f32 staggerResist, const WeightStats& defenderStats,
+                    const Inventory& defenderInventory, bool heavy)
+{
+    (void)maxPoise;
+    HitOutcome outcome_{};
+    if (health <= 0.0f || defenderCombat.IFrames > 0.0f)
+        return outcome_;
+
+    f32 remaining_ = damage;
+    const bool bracing_ = defenderCombat.Phase == ActionPhase::Brace;
+    if ((defenderCombat.Blocking || bracing_) &&
+        FacingToward(defenderPosition, defenderFacing, attackerPosition)) {
+        outcome_.Blocked = true;
+        f32 blockFactor_ = 0.42f - defenderInventory.BlockBonus();
+        if (bracing_)
+            blockFactor_ *= 0.55f;
+        remaining_ *= Clamp(blockFactor_, 0.12f, 0.70f);
+        const f32 stamCost_ = defenderStats.BlockStaminaCost * defenderStats.StaminaCostMul;
+        stamina = Max(0.0f, stamina - stamCost_);
+        if (stamina <= 0.0f) {
+            defenderCombat.Blocking = false;
+            defenderCombat.Phase = ActionPhase::Stagger;
+            defenderCombat.StaggerTime = defenderStats.StaggerSeconds;
+            outcome_.Staggered = true;
+        }
+    }
+
+    remaining_ *= (1.0f - Clamp(defenderInventory.ArmorRating(), 0.0f, 0.60f));
+    health = Max(0.0f, health - remaining_);
+    defenderCombat.HitFlash = 0.12f;
+
+    const f32 poiseHit_ =
+        poiseDamage * defenderStats.IncomingPoiseMul * (outcome_.Blocked ? 0.45f : 1.0f);
+    poise -= poiseHit_;
+    const bool overwhelm_ = heavy && !outcome_.Blocked && poiseHit_ >= staggerResist;
+    if ((overwhelm_ || poise <= 0.0f) && health > 0.0f) {
+        defenderCombat.Phase = ActionPhase::Stagger;
+        defenderCombat.StaggerTime = defenderStats.StaggerSeconds;
+        if (poise < 0.0f)
+            poise = 0.0f;
+        outcome_.Staggered = true;
+    }
+
+    const Vec2 away_ = SafeFacing(defenderPosition - attackerPosition);
+    const f32 resist_ = Max(0.35f, defenderStats.KnockbackResist);
+    defenderVelocity += away_ * (knockback / resist_) * (outcome_.Blocked ? 0.35f : 1.0f);
+
+    outcome_.Landed = true;
+    outcome_.Damage = remaining_;
+    if (health <= 0.0f) {
+        defenderCombat.Phase = ActionPhase::Dead;
+        defenderVelocity = {};
+        outcome_.Killed = true;
+    }
+    return outcome_;
+}
+
+} // namespace Deadweight

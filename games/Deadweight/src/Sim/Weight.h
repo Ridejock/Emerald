@@ -1,0 +1,82 @@
+#pragma once
+
+// Reusable carry-weight component. Players and enemies share the same four tiers, so a goblin
+// that picks up dropped treasure slows down under the same rules as the player.
+
+#include <Emerald/Core/Defines.h>
+
+namespace Deadweight {
+
+enum class WeightTier : u8 { Light, Medium, Heavy, Overloaded };
+
+// Inclusive upper bounds of each tier, as a percent of capacity.
+inline constexpr f32 kLightMaxPercent = 30.0f;
+inline constexpr f32 kMediumMaxPercent = 65.0f;
+inline constexpr f32 kHeavyMaxPercent = 95.0f;
+
+inline constexpr f32 kPlayerCapacity = 100.0f;
+// Medium-tier baseline from Ervin's Phase 0 tuning pass. Other tiers scale from these.
+inline constexpr f32 kBaseMoveSpeed = 180.0f;     // px/s
+inline constexpr f32 kBaseAccel = 1200.0f;       // px/s^2
+inline constexpr f32 kBaseDecel = 1500.0f;       // px/s^2
+inline constexpr f32 kBaseDodgeDistance = 100.0f; // px
+inline constexpr f32 kBaseDodgeDuration = 0.22f;  // seconds
+inline constexpr f32 kBaseStaminaRegen = 32.0f;
+inline constexpr f32 kBaseMaxHealth = 100.0f;
+inline constexpr f32 kBaseMaxStamina = 100.0f;
+inline constexpr f32 kBaseMaxPoise = 36.0f;
+
+inline constexpr f32 kLightMoveMul = 1.15f;
+inline constexpr f32 kMediumMoveMul = 1.00f;
+inline constexpr f32 kHeavyMoveMul = 0.80f;
+inline constexpr f32 kOverloadedMoveMul = 0.55f;
+
+struct WeightStats {
+    WeightTier Tier = WeightTier::Light;
+    f32 LoadPercent = 0.0f;
+    f32 MoveSpeedMul = 1.15f;
+    f32 AccelMul = 1.25f;
+    f32 DecelMul = 1.25f;
+    f32 MoveSpeed = kBaseMoveSpeed * 1.15f;
+    f32 Accel = kBaseAccel * 1.25f;
+    f32 Decel = kBaseDecel * 1.25f;
+    f32 StaminaRegenMul = 1.20f;
+    f32 StaminaCostMul = 0.90f;
+    f32 AttackWindupMul = 0.70f;
+    f32 AttackActiveMul = 0.90f;
+    f32 AttackRecoveryMul = 0.70f;
+    f32 DamageMul = 0.95f;
+    f32 KnockbackMul = 0.90f;
+    f32 PoiseDamageMul = 0.90f;
+    f32 DodgeDuration = kBaseDodgeDuration;
+    f32 DodgeDistance = kBaseDodgeDistance;
+    f32 DodgeIFrames = 0.12f;
+    f32 DodgeStaminaCost = 16.0f;
+    f32 LightStaminaCost = 10.0f;
+    f32 HeavyStaminaCost = 18.0f;
+    f32 BlockStaminaCost = 12.0f;
+    f32 IncomingPoiseMul = 1.10f;
+    f32 KnockbackResist = 0.85f;
+    f32 StaggerSeconds = 0.28f;
+    bool DodgeIsBrace = false;
+};
+
+// Live load on one creature: innate body/armor weight plus whatever it is carrying.
+struct WeightComponent {
+    f32 BodyWeight = 0.0f;
+    f32 CarryWeight = 0.0f;
+    f32 Capacity = kPlayerCapacity;
+    WeightStats Stats{};
+
+    void Refresh(f32 carryWeight);
+    [[nodiscard]] f32 TotalWeight() const { return BodyWeight + CarryWeight; }
+};
+
+[[nodiscard]] f32 LoadPercent(f32 weight, f32 capacity);
+[[nodiscard]] WeightTier TierFromPercent(f32 loadPercent);
+[[nodiscard]] WeightTier TierFromLoad(f32 weight, f32 capacity);
+[[nodiscard]] const char* TierName(WeightTier tier);
+[[nodiscard]] WeightStats StatsForTier(WeightTier tier);
+[[nodiscard]] WeightStats StatsForLoad(f32 weight, f32 capacity);
+
+} // namespace Deadweight

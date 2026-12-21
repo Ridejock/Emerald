@@ -68,7 +68,7 @@ void NoteStaminaSpent(CombatState& combat, f32 stamina);
 void RegenStamina(CombatState& combat, f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats,
                   bool blocking, ActionPhase phase);
 bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
-                    const WeightStats& stats);
+                    const WeightStats& stats, f32 attackTimingMultiplier = 1.0f);
 bool TryStartDodge(CombatState& combat, f32& stamina, Emerald::Vec2& facing, Emerald::Vec2& velocity,
                    Emerald::Vec2 move, const WeightStats& stats);
 void AdvanceCombat(CombatState& combat, f32 dt);

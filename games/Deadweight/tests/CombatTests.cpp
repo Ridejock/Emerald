@@ -662,6 +662,92 @@ TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
     CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight));
 }
 
+TEST(CreatureAttackTimingIgnoresFrameWeight)
+{
+    Entity skeleton_ = MakeSkeleton({0.0f, 0.0f});
+    const AttackDef before_ =
+        ScaleAttack(skeleton_.LightAttack(), skeleton_.Stats(), skeleton_.m_AttackTimingMultiplier);
+    skeleton_.m_Weight.FrameWeight = 80.0f;
+    skeleton_.RefreshWeight();
+    const AttackDef after_ =
+        ScaleAttack(skeleton_.LightAttack(), skeleton_.Stats(), skeleton_.m_AttackTimingMultiplier);
+    CHECK_NEAR(after_.Windup, before_.Windup);
+    CHECK_NEAR(after_.Active, before_.Active);
+    CHECK_NEAR(after_.Recovery, before_.Recovery);
+    CHECK_NEAR(skeleton_.Stats().AttackWindupMul, 1.0f);
+
+    Entity goblin_ = MakeGoblin({0.0f, 0.0f});
+    const f32 goblinScale_ = goblin_.EffectiveAttackTimingScale();
+    goblin_.m_Weight.FrameWeight = 40.0f;
+    goblin_.RefreshWeight();
+    CHECK_NEAR(goblin_.EffectiveAttackTimingScale(), goblinScale_);
+}
+
+TEST(CreatureAttackTimingMultiplierScalesSameWeapon)
+{
+    const AttackDef& sword_ = GetAttack(AttackId::SwordHorizontal);
+    WeightStats bare_ = StatsForEncumbrance(0.0f);
+    bare_.AttackWindupMul = 1.0f;
+    bare_.AttackActiveMul = 1.0f;
+    bare_.AttackRecoveryMul = 1.0f;
+
+    const f32 playerMul_ = GetCreatureDef(CreaturePreset::Player).AttackTimingMultiplier;
+    const f32 ratMul_ = GetCreatureDef(CreaturePreset::Rat).AttackTimingMultiplier;
+    const f32 ogreMul_ = GetCreatureDef(CreaturePreset::Ogre).AttackTimingMultiplier;
+    const AttackDef playerSwing_ = ScaleAttack(sword_, bare_, playerMul_);
+    const AttackDef ratSwing_ = ScaleAttack(sword_, bare_, ratMul_);
+    const AttackDef ogreSwing_ = ScaleAttack(sword_, bare_, ogreMul_);
+
+    CHECK(ratSwing_.Windup < playerSwing_.Windup);
+    CHECK(ogreSwing_.Windup > playerSwing_.Windup);
+    CHECK(ogreSwing_.Windup > ratSwing_.Windup);
+    CHECK_NEAR(ogreSwing_.Windup, sword_.Windup * ogreMul_);
+    CHECK_NEAR(ratSwing_.Recovery, sword_.Recovery * ratMul_);
+
+    CombatState ogreCombat_{};
+    f32 ogreStamina_ = 100.0f;
+    CHECK(TryStartAttack(ogreCombat_, ogreStamina_, sword_, bare_, ogreMul_));
+    CHECK_NEAR(ogreCombat_.CurrentAttack.Windup, sword_.Windup * ogreMul_);
+    CHECK_NEAR(ogreCombat_.PhaseTime, sword_.Windup * ogreMul_);
+}
+
+TEST(ArmorTimingComposesWithCreatureMultiplierNotBackpack)
+{
+    Entity armored_ = MakePlayer();
+    CHECK(armored_.m_Inventory.AddToBackpack(ItemId::HeavyArmor));
+    CHECK(armored_.m_Inventory.EquipFromBackpack(ItemId::HeavyArmor));
+    armored_.RefreshWeight();
+    const f32 armorScale_ = ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight);
+    CHECK_NEAR(armored_.EffectiveAttackTimingScale(),
+               armored_.m_AttackTimingMultiplier * armorScale_);
+
+    armored_.m_AttackTimingMultiplier = GetCreatureDef(CreaturePreset::Ogre).AttackTimingMultiplier;
+    CHECK_NEAR(armored_.EffectiveAttackTimingScale(),
+               GetCreatureDef(CreaturePreset::Ogre).AttackTimingMultiplier * armorScale_);
+    const AttackDef composed_ =
+        ScaleAttack(armored_.LightAttack(), armored_.Stats(), armored_.m_AttackTimingMultiplier);
+    CHECK_NEAR(composed_.Windup, armored_.LightAttack().Windup * armored_.EffectiveAttackTimingScale());
+
+    Arena packed_;
+    packed_.LoadScenario(Scenario::Light);
+    packed_.DebugGivePlayerItem(ItemId::Sword);
+    PlayerCommand equip_{};
+    equip_.ToggleSword = true;
+    packed_.Step(kFixedStep, equip_);
+    const f32 timingBefore_ = packed_.GetPlayer().EffectiveAttackTimingScale();
+    const f32 speedBefore_ = packed_.GetPlayerStats().MoveSpeed;
+    const AttackDef swingBefore_ = ScaleAttack(packed_.GetPlayer().LightAttack(), packed_.GetPlayerStats(),
+                                               packed_.GetPlayer().m_AttackTimingMultiplier);
+    packed_.DebugGivePlayerItem(ItemId::GoldIdol);
+    CHECK(packed_.GetPlayerStats().MoveSpeed < speedBefore_);
+    CHECK_NEAR(packed_.GetPlayer().EffectiveAttackTimingScale(), timingBefore_);
+    const AttackDef swingAfter_ = ScaleAttack(packed_.GetPlayer().LightAttack(), packed_.GetPlayerStats(),
+                                              packed_.GetPlayer().m_AttackTimingMultiplier);
+    CHECK_NEAR(swingAfter_.Windup, swingBefore_.Windup);
+    CHECK_NEAR(swingAfter_.Active, swingBefore_.Active);
+    CHECK_NEAR(swingAfter_.Recovery, swingBefore_.Recovery);
+}
+
 TEST(CombatReadsDodgeAndBlockValuesFromWeightStats)
 {
     WeightStats stats_ = StatsForEncumbrance(0.50f);

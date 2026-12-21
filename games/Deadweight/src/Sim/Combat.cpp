@@ -105,7 +105,7 @@ void RegenStamina(CombatState& combat, f32& stamina, f32 maxStamina, f32 dt, con
 }
 
 bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
-                    const WeightStats& stats)
+                    const WeightStats& stats, f32 attackTimingMultiplier)
 {
     if (combat.Phase != ActionPhase::Idle)
         return false;
@@ -113,7 +113,7 @@ bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
     if (attack.Heavy && combat.Exhausted)
         return false;
 
-    AttackDef scaled_ = ScaleAttack(attack, stats);
+    AttackDef scaled_ = ScaleAttack(attack, stats, attackTimingMultiplier);
     if (!combat.Exhausted && stamina < scaled_.StaminaCost)
         return false;
     if (combat.Exhausted && !attack.Heavy)

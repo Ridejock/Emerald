@@ -1,5 +1,6 @@
 #include "Test.h"
 
+#include "Sim/Attacks.h"
 #include "Sim/Entity.h"
 #include "Sim/Items.h"
 #include "Sim/Movement.h"
@@ -288,6 +289,12 @@ TEST(CreatureCapacityPresetsAndWeightTolerance)
     CHECK_NEAR(GetCreatureDef(CreaturePreset::Goblin).Capacity, 30.0f);
     CHECK_NEAR(GetCreatureDef(CreaturePreset::ArmoredKnight).Capacity, 60.0f);
     CHECK_NEAR(GetCreatureDef(CreaturePreset::Ogre).Capacity, 120.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Player).AttackTimingMultiplier, 1.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Rat).AttackTimingMultiplier, 0.85f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Goblin).AttackTimingMultiplier, 0.95f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Skeleton).AttackTimingMultiplier, 1.0f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::ArmoredKnight).AttackTimingMultiplier, 1.10f);
+    CHECK_NEAR(GetCreatureDef(CreaturePreset::Ogre).AttackTimingMultiplier, 1.30f);
     CHECK_NEAR(kRatCapacity, 5.0f);
     CHECK_NEAR(kSkeletonCapacity, 20.0f);
     CHECK_NEAR(kGoblinCapacity, 30.0f);

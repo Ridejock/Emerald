@@ -5,13 +5,15 @@ namespace Deadweight {
 const CreatureDef& GetCreatureDef(CreaturePreset preset)
 {
     static constexpr CreatureDef kCreatures[] = {
-        {CreaturePreset::Player, "PLAYER", kPlayerCapacity, 0.0f, kBaseMoveSpeed, 1.0f, 1.0f},
-        {CreaturePreset::Rat, "RAT", kRatCapacity, 2.0f, kBaseMoveSpeed * 1.10f, 1.0f, 1.10f},
-        {CreaturePreset::Goblin, "GOBLIN", kGoblinCapacity, 8.0f, kBaseMoveSpeed, 1.0f, 1.05f},
-        {CreaturePreset::Skeleton, "SKELETON", kSkeletonCapacity, 12.0f, kBaseMoveSpeed, 1.0f, 0.72f},
+        {CreaturePreset::Player, "PLAYER", kPlayerCapacity, 0.0f, kBaseMoveSpeed, 1.0f, 1.0f, 1.0f},
+        {CreaturePreset::Rat, "RAT", kRatCapacity, 2.0f, kBaseMoveSpeed * 1.10f, 1.0f, 1.10f, 0.85f},
+        {CreaturePreset::Goblin, "GOBLIN", kGoblinCapacity, 8.0f, kBaseMoveSpeed, 1.0f, 1.05f, 0.95f},
+        {CreaturePreset::Skeleton, "SKELETON", kSkeletonCapacity, 12.0f, kBaseMoveSpeed, 1.0f, 0.72f,
+         1.0f},
         {CreaturePreset::ArmoredKnight, "ARMORED KNIGHT", kArmoredKnightCapacity, 36.0f,
-         kBaseMoveSpeed * 0.85f, 1.0f, 0.80f},
-        {CreaturePreset::Ogre, "OGRE", kOgreCapacity, 70.0f, kBaseMoveSpeed * 0.70f, 1.0f, 0.65f},
+         kBaseMoveSpeed * 0.85f, 1.0f, 0.80f, 1.10f},
+        {CreaturePreset::Ogre, "OGRE", kOgreCapacity, 70.0f, kBaseMoveSpeed * 0.70f, 1.0f, 0.65f,
+         1.30f},
     };
     const usize index_ = static_cast<usize>(preset);
     if (index_ >= sizeof(kCreatures) / sizeof(kCreatures[0]))
@@ -71,6 +73,7 @@ Entity MakePlayer()
     player_.m_Weight.BaseMoveSpeed = playerDef_.BaseMoveSpeed;
     player_.m_Weight.WeightTolerance = playerDef_.WeightTolerance;
     player_.m_SpeedScale = playerDef_.SpeedScale;
+    player_.m_AttackTimingMultiplier = playerDef_.AttackTimingMultiplier;
     player_.m_StaggerResist = 20.0f;
     player_.m_Id = kPlayerHitId;
     player_.m_Inventory.WearBackpack(ExpeditionPack());
@@ -103,6 +106,7 @@ Entity MakeSkeleton(Emerald::Vec2 position)
     enemy_.m_MaxPoise = 42.0f;
     enemy_.m_Poise = 42.0f;
     enemy_.m_SpeedScale = skeletonDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = skeletonDef_.AttackTimingMultiplier;
     enemy_.m_StaggerResist = 28.0f;
     enemy_.m_Greed.SeeksLoot = false;
     enemy_.RefreshWeight();
@@ -129,6 +133,7 @@ Entity MakeGoblin(Emerald::Vec2 position)
     enemy_.m_MaxPoise = 18.0f;
     enemy_.m_Poise = 18.0f;
     enemy_.m_SpeedScale = goblinDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = goblinDef_.AttackTimingMultiplier;
     enemy_.m_StaggerResist = 14.0f;
     enemy_.m_Greed.SeeksLoot = true;
     enemy_.m_Greed.NoticeRange = 88.0f;

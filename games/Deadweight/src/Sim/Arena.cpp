@@ -219,10 +219,12 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
                       m_Player.m_Body.Position);
         }
     } else if (canAct_ && !m_Player.m_Combat.Blocking && command.HeavyAttack) {
-        if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.HeavyAttack(), stats_))
+        if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.HeavyAttack(), stats_,
+                           m_Player.m_AttackTimingMultiplier))
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
     } else if (canAct_ && !m_Player.m_Combat.Blocking && command.LightAttack) {
-        if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.LightAttack(), stats_))
+        if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.LightAttack(), stats_,
+                           m_Player.m_AttackTimingMultiplier))
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
     }
 
@@ -280,7 +282,8 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
         dist_ < light_.Reach + m_Player.m_Body.Radius + 6.0f) {
         const AttackDef& swing_ =
             enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
-        if (TryStartAttack(enemy.m_Combat, enemy.m_Stamina, swing_, stats_)) {
+        if (TryStartAttack(enemy.m_Combat, enemy.m_Stamina, swing_, stats_,
+                           enemy.m_AttackTimingMultiplier)) {
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
         }
@@ -488,7 +491,8 @@ bool Arena::DebugForcePlayerHit(usize enemyIndex)
     if (enemy_ == nullptr || !enemy_->m_Alive)
         return false;
     m_Player.m_Body.Facing = SafeFacing(enemy_->m_Body.Position - m_Player.m_Body.Position);
-    m_Player.m_Combat.CurrentAttack = ScaleAttack(m_Player.LightAttack(), m_Player.Stats());
+    m_Player.m_Combat.CurrentAttack =
+        ScaleAttack(m_Player.LightAttack(), m_Player.Stats(), m_Player.m_AttackTimingMultiplier);
     m_Player.m_Combat.HeavyAttack = false;
     m_Player.m_Combat.Phase = ActionPhase::Active;
     m_Player.m_Combat.AttackConnected = false;

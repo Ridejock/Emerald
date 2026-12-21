@@ -40,12 +40,13 @@ const AttackDef& GetAttack(AttackId id)
     return kAttacks[index_];
 }
 
-AttackDef ScaleAttack(const AttackDef& base, const WeightStats& stats)
+AttackDef ScaleAttack(const AttackDef& base, const WeightStats& stats, f32 attackTimingMultiplier)
 {
     AttackDef scaled_ = base;
-    scaled_.Windup = base.Windup * stats.AttackWindupMul;
-    scaled_.Active = base.Active * stats.AttackActiveMul;
-    scaled_.Recovery = base.Recovery * stats.AttackRecoveryMul;
+    const f32 timingScale_ = attackTimingMultiplier * stats.AttackWindupMul;
+    scaled_.Windup = base.Windup * timingScale_;
+    scaled_.Active = base.Active * attackTimingMultiplier * stats.AttackActiveMul;
+    scaled_.Recovery = base.Recovery * attackTimingMultiplier * stats.AttackRecoveryMul;
     scaled_.Damage = base.Damage * stats.DamageMul;
     scaled_.StaminaCost = base.StaminaCost * stats.StaminaCostMul;
     scaled_.Knockback = base.Knockback * stats.KnockbackMul;

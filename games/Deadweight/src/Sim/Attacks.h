@@ -40,6 +40,7 @@ struct AttackDef {
 };
 
 [[nodiscard]] const AttackDef& GetAttack(AttackId id);
-[[nodiscard]] AttackDef ScaleAttack(const AttackDef& base, const WeightStats& stats);
+[[nodiscard]] AttackDef ScaleAttack(const AttackDef& base, const WeightStats& stats,
+                                    f32 attackTimingMultiplier = 1.0f);
 
 } // namespace Deadweight

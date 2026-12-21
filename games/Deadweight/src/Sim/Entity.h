@@ -24,6 +24,7 @@ struct CreatureDef {
     f32 BaseMoveSpeed = kBaseMoveSpeed;
     f32 WeightTolerance = 1.0f;
     f32 SpeedScale = 1.0f;
+    f32 AttackTimingMultiplier = 1.0f; // creature swing speed; independent of FrameWeight
 };
 
 inline constexpr f32 kRatCapacity = 5.0f;
@@ -48,12 +49,17 @@ struct Entity {
     f32 m_Poise = 36.0f;
     f32 m_MaxPoise = 36.0f;
     f32 m_SpeedScale = 1.0f;
+    f32 m_AttackTimingMultiplier = 1.0f;
     f32 m_StaggerResist = 16.0f;
     u32 m_Id = 0;
     bool m_Alive = true;
 
     void RefreshWeight();
     [[nodiscard]] const WeightStats& Stats() const { return m_Weight.Stats; }
+    [[nodiscard]] f32 EffectiveAttackTimingScale() const
+    {
+        return m_AttackTimingMultiplier * m_Weight.Stats.AttackWindupMul;
+    }
     [[nodiscard]] f32 CurrentWeight() const { return m_Weight.TotalWeight(); }
     [[nodiscard]] f32 CarryCapacity() const { return m_Weight.Capacity; }
     [[nodiscard]] f32 WeightTolerance() const { return m_Weight.WeightTolerance; }

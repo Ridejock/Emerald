@@ -5,7 +5,8 @@ namespace Deadweight {
 void Entity::RefreshWeight()
 {
     m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
-                     m_Inventory.OtherCarriedWeight());
+                     m_Inventory.OtherCarriedWeight(),
+                     m_Inventory.ArmorWeight() + m_Weight.FrameWeight);
     if (m_Kind == EntityKind::Player)
         m_MaxPoise = kBaseMaxPoise + m_Inventory.PoiseBonus();
 }

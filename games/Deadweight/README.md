@@ -57,7 +57,9 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
 
 - `Weight` — shared load `W = We + Wb + Wc`. Named tiers stay for HUD and combat thresholds;
   movement speed interpolates Ervin's encumbrance anchors (`E = W / C`: 1.15 / 1.00 / 0.90 /
-  0.75 / 0.55 / 0.35), and accel / decel follow the same curve
+  0.75 / 0.55 / 0.35), and accel / decel follow the same curve. Total `E` also drives stamina
+  and dodge. Weapon windup / active / recovery stay on the `AttackDef`; equipped armor adds
+  only a slight attack-speed penalty, while backpack weight and treasure do not rewrite swings.
 - `Inventory` / backpack spec — pack `BaseWeight`, theft resist, damage protection, and materials as data
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight

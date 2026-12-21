@@ -74,6 +74,11 @@ f32 Inventory::EquippedWeight() const
     return GetItem(m_Weapon).Weight + GetItem(m_Offhand).Weight + GetItem(m_Armor).Weight;
 }
 
+f32 Inventory::ArmorWeight() const
+{
+    return GetItem(m_Armor).Weight;
+}
+
 f32 Inventory::BackpackWeight() const
 {
     if (!m_HasBackpack)

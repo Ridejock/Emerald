@@ -59,6 +59,40 @@ f32 MovementCurveT(f32 moveSpeedMul)
     return Emerald::Clamp((kLightMoveMul - moveSpeedMul) / span_, 0.0f, 1.0f);
 }
 
+f32 PiecewiseLerp(f32 encumbrance, f32 e0, f32 v0, f32 e1, f32 v1)
+{
+    if (encumbrance <= e0)
+        return v0;
+    if (encumbrance >= e1)
+        return v1;
+    const f32 t_ = (encumbrance - e0) / (e1 - e0);
+    return Emerald::Lerp(v0, v1, t_);
+}
+
+f32 StaminaRegenMulForEncumbrance(f32 encumbrance)
+{
+    const f32 e_ = Emerald::Max(0.0f, encumbrance);
+    if (e_ <= 0.50f)
+        return PiecewiseLerp(e_, 0.00f, 1.20f, 0.50f, 1.00f);
+    if (e_ <= 0.80f)
+        return PiecewiseLerp(e_, 0.50f, 1.00f, 0.80f, 0.75f);
+    if (e_ <= 1.00f)
+        return PiecewiseLerp(e_, 0.80f, 0.75f, 1.00f, 0.45f);
+    return Emerald::Max(kMinStaminaRegenMul, PiecewiseLerp(e_, 1.00f, 0.45f, 1.25f, kMinStaminaRegenMul));
+}
+
+f32 StaminaCostMulForEncumbrance(f32 encumbrance)
+{
+    const f32 e_ = Emerald::Max(0.0f, encumbrance);
+    if (e_ <= 0.50f)
+        return PiecewiseLerp(e_, 0.00f, 0.90f, 0.50f, 1.00f);
+    if (e_ <= 0.80f)
+        return PiecewiseLerp(e_, 0.50f, 1.00f, 0.80f, 1.15f);
+    if (e_ <= 1.00f)
+        return PiecewiseLerp(e_, 0.80f, 1.15f, 1.00f, 1.35f);
+    return PiecewiseLerp(e_, 1.00f, 1.35f, 1.25f, 1.45f);
+}
+
 void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
 {
     stats.Encumbrance = Emerald::Max(0.0f, encumbrance);
@@ -69,6 +103,25 @@ void ApplyContinuousMovement(WeightStats& stats, f32 encumbrance)
     stats.MoveSpeed = kBaseMoveSpeed * stats.MoveSpeedMul;
     stats.Accel = kBaseAccel * stats.AccelMul;
     stats.Decel = kBaseDecel * stats.DecelMul;
+
+    // Total encumbrance also drives stamina and dodge. Attack timing is applied separately
+    // from armor weight so backpack gold cannot rewrite a weapon's AttackDef.
+    stats.StaminaRegenMul = StaminaRegenMulForEncumbrance(stats.Encumbrance);
+    stats.StaminaCostMul = StaminaCostMulForEncumbrance(stats.Encumbrance);
+    stats.DodgeDuration = PiecewiseLerp(stats.Encumbrance, 0.00f, 0.18f, 0.50f, kBaseDodgeDuration);
+    stats.DodgeDistance =
+        PiecewiseLerp(stats.Encumbrance, 0.00f, kBaseDodgeDistance * 1.30f, 0.50f, kBaseDodgeDistance);
+    if (stats.Encumbrance > 0.50f) {
+        stats.DodgeDistance = PiecewiseLerp(stats.Encumbrance, 0.50f, kBaseDodgeDistance, 0.95f,
+                                            kBaseDodgeDistance * 0.70f);
+    }
+    stats.AttackWindupMul = 1.00f;
+    stats.AttackActiveMul = 1.00f;
+    stats.AttackRecoveryMul = 1.00f;
+    if (stats.DodgeIsBrace) {
+        stats.DodgeDistance = 0.0f;
+        stats.DodgeDuration = 0.28f;
+    }
 }
 
 f32 RepresentativeEncumbrance(WeightTier tier)
@@ -133,9 +186,9 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DecelMul = 1.30f;
         stats_.StaminaRegenMul = 1.20f;
         stats_.StaminaCostMul = 0.90f;
-        stats_.AttackWindupMul = 0.70f;
-        stats_.AttackActiveMul = 0.90f;
-        stats_.AttackRecoveryMul = 0.70f;
+        stats_.AttackWindupMul = 1.00f;
+        stats_.AttackActiveMul = 1.00f;
+        stats_.AttackRecoveryMul = 1.00f;
         stats_.DamageMul = 0.95f;
         stats_.KnockbackMul = 0.90f;
         stats_.PoiseDamageMul = 0.90f;
@@ -181,9 +234,9 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DecelMul = 0.58f;
         stats_.StaminaRegenMul = 0.75f;
         stats_.StaminaCostMul = 1.15f;
-        stats_.AttackWindupMul = 1.55f;
-        stats_.AttackActiveMul = 1.15f;
-        stats_.AttackRecoveryMul = 1.60f;
+        stats_.AttackWindupMul = 1.00f;
+        stats_.AttackActiveMul = 1.00f;
+        stats_.AttackRecoveryMul = 1.00f;
         stats_.DamageMul = 1.20f;
         stats_.KnockbackMul = 1.30f;
         stats_.PoiseDamageMul = 1.25f;
@@ -205,9 +258,9 @@ WeightStats StatsForTier(WeightTier tier)
         stats_.DecelMul = 0.34f;
         stats_.StaminaRegenMul = 0.45f;
         stats_.StaminaCostMul = 1.35f;
-        stats_.AttackWindupMul = 2.20f;
-        stats_.AttackActiveMul = 1.25f;
-        stats_.AttackRecoveryMul = 2.40f;
+        stats_.AttackWindupMul = 1.00f;
+        stats_.AttackActiveMul = 1.00f;
+        stats_.AttackRecoveryMul = 1.00f;
         stats_.DamageMul = 1.30f;
         stats_.KnockbackMul = 1.40f;
         stats_.PoiseDamageMul = 1.35f;
@@ -243,12 +296,29 @@ WeightStats StatsForLoad(f32 weight, f32 capacity)
     return StatsForEncumbrance(Encumbrance(weight, capacity));
 }
 
-void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight)
+f32 ArmorAttackMul(f32 armorWeight)
+{
+    const f32 mul_ = 1.0f + Emerald::Max(0.0f, armorWeight) * kArmorAttackPenaltyPerWeight;
+    return Emerald::Min(kMaxArmorAttackMul, mul_);
+}
+
+void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight)
+{
+    const f32 mul_ = ArmorAttackMul(armorWeight);
+    stats.AttackWindupMul = mul_;
+    stats.AttackActiveMul = mul_;
+    stats.AttackRecoveryMul = mul_;
+}
+
+void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
+                              f32 armorWeight)
 {
     EquippedWeight = FrameWeight + equippedWeight;
+    ArmorWeight = Emerald::Max(0.0f, armorWeight);
     BackpackWeight = backpackWeight;
     OtherCarriedWeight = otherCarriedWeight;
     Stats = StatsForLoad(TotalWeight(), Capacity);
+    ApplyArmorAttackTiming(Stats, ArmorWeight);
 }
 
 } // namespace Deadweight

@@ -44,9 +44,11 @@ TEST(SwordMovesetIsAttackData)
     CHECK(heavy_.Stagger > light_.Stagger);
 
     const AttackDef scaled_ = ScaleAttack(light_, StatsForTier(WeightTier::Heavy));
-    CHECK(scaled_.Windup > light_.Windup);
-    CHECK(scaled_.Recovery > light_.Recovery);
+    CHECK_NEAR(scaled_.Windup, light_.Windup);
+    CHECK_NEAR(scaled_.Active, light_.Active);
+    CHECK_NEAR(scaled_.Recovery, light_.Recovery);
     CHECK(scaled_.Damage > light_.Damage);
+    CHECK(scaled_.StaminaCost > light_.StaminaCost);
 }
 
 TEST(LightAttackDamagesEnemy)
@@ -326,4 +328,52 @@ TEST(PlayerMovesAndStopsAtWalls)
     left_.Move = {-1.0f, 0.0f};
     StepFor(arena_, 1.0f, left_);
     CHECK(arena_.GetPlayer().m_Body.Position.x >= kWallThickness + arena_.GetPlayer().m_Body.Radius - 0.1f);
+}
+
+TEST(BackpackTreasureDoesNotChangeWeaponAttackTiming)
+{
+    Arena arena_;
+    arena_.LoadScenario(Scenario::Light);
+    arena_.DebugGivePlayerItem(ItemId::Sword);
+    PlayerCommand equip_{};
+    equip_.ToggleSword = true;
+    arena_.Step(kFixedStep, equip_);
+
+    const AttackDef before_ = ScaleAttack(arena_.GetPlayer().LightAttack(), arena_.GetPlayerStats());
+    const f32 speedBefore_ = arena_.GetPlayerStats().MoveSpeed;
+    const f32 regenBefore_ = arena_.GetPlayerStats().StaminaRegenMul;
+
+    arena_.DebugGivePlayerItem(ItemId::GoldIdol);
+    arena_.DebugGivePlayerItem(ItemId::CoinSack);
+    arena_.DebugGivePlayerItem(ItemId::JeweledCrown);
+    arena_.DebugGivePlayerItem(ItemId::RelicCoffer);
+
+    const AttackDef after_ = ScaleAttack(arena_.GetPlayer().LightAttack(), arena_.GetPlayerStats());
+    CHECK(arena_.GetPlayerStats().MoveSpeed < speedBefore_);
+    CHECK(arena_.GetPlayerStats().StaminaRegenMul < regenBefore_);
+    CHECK_NEAR(after_.Windup, before_.Windup);
+    CHECK_NEAR(after_.Active, before_.Active);
+    CHECK_NEAR(after_.Recovery, before_.Recovery);
+}
+
+TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)
+{
+    Arena bare_;
+    bare_.LoadScenario(Scenario::Light);
+    bare_.DebugGivePlayerItem(ItemId::Sword);
+    PlayerCommand equipSword_{};
+    equipSword_.ToggleSword = true;
+    bare_.Step(kFixedStep, equipSword_);
+    const AttackDef bareAttack_ = ScaleAttack(bare_.GetPlayer().LightAttack(), bare_.GetPlayerStats());
+
+    Arena armored_;
+    armored_.LoadScenario(Scenario::HeavyArmor);
+    const AttackDef armoredAttack_ =
+        ScaleAttack(armored_.GetPlayer().LightAttack(), armored_.GetPlayerStats());
+
+    CHECK(armoredAttack_.Windup > bareAttack_.Windup);
+    CHECK(armoredAttack_.Active > bareAttack_.Active);
+    CHECK(armoredAttack_.Recovery > bareAttack_.Recovery);
+    CHECK(armoredAttack_.Windup < bareAttack_.Windup * 1.20f);
+    CHECK_NEAR(armored_.GetPlayerStats().AttackWindupMul, ArmorAttackMul(GetItem(ItemId::HeavyArmor).Weight));
 }

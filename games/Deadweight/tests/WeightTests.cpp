@@ -42,26 +42,28 @@ TEST(WeightStatScalingAcrossTiers)
     CHECK(light_.StaminaRegenMul > medium_.StaminaRegenMul);
     CHECK(medium_.StaminaRegenMul > heavy_.StaminaRegenMul);
     CHECK(heavy_.StaminaRegenMul > overloaded_.StaminaRegenMul);
-    CHECK_NEAR(light_.StaminaRegenMul, 1.20f);
-    CHECK_NEAR(overloaded_.StaminaRegenMul, 0.45f);
+    CHECK(StatsForEncumbrance(0.0f).StaminaRegenMul > StatsForEncumbrance(1.0f).StaminaRegenMul);
+    CHECK_NEAR(StatsForEncumbrance(0.0f).StaminaRegenMul, 1.20f);
+    CHECK_NEAR(StatsForEncumbrance(1.0f).StaminaRegenMul, 0.45f);
 
     CHECK(light_.DodgeDistance > medium_.DodgeDistance);
     CHECK(medium_.DodgeDistance > heavy_.DodgeDistance);
-    CHECK_NEAR(medium_.DodgeDistance, kBaseDodgeDistance);
-    CHECK_NEAR(medium_.DodgeDuration, kBaseDodgeDuration);
+    CHECK_NEAR(StatsForEncumbrance(0.50f).DodgeDistance, kBaseDodgeDistance);
+    CHECK_NEAR(StatsForEncumbrance(0.50f).DodgeDuration, kBaseDodgeDuration);
     CHECK(light_.DodgeDuration < medium_.DodgeDuration);
     CHECK(!light_.DodgeIsBrace);
     CHECK(!heavy_.DodgeIsBrace);
     CHECK(overloaded_.DodgeIsBrace);
     CHECK_NEAR(overloaded_.DodgeDistance, 0.0f);
 
-    CHECK(light_.AttackWindupMul < medium_.AttackWindupMul);
-    CHECK(medium_.AttackWindupMul < heavy_.AttackWindupMul);
-    CHECK(heavy_.AttackWindupMul < overloaded_.AttackWindupMul);
-    CHECK(overloaded_.AttackRecoveryMul > heavy_.AttackRecoveryMul);
+    // Attack timing is not a function of named load tier or backpack encumbrance.
+    CHECK_NEAR(light_.AttackWindupMul, 1.0f);
+    CHECK_NEAR(medium_.AttackWindupMul, 1.0f);
+    CHECK_NEAR(heavy_.AttackWindupMul, 1.0f);
+    CHECK_NEAR(overloaded_.AttackWindupMul, 1.0f);
+    CHECK_NEAR(light_.AttackRecoveryMul, overloaded_.AttackRecoveryMul);
     CHECK(heavy_.DamageMul > medium_.DamageMul);
     CHECK(heavy_.KnockbackMul > medium_.KnockbackMul);
-    CHECK(overloaded_.AttackRecoveryMul > heavy_.AttackRecoveryMul);
 }
 
 TEST(WeightFormulaSumsEquippedBackpackAndOther)
@@ -193,6 +195,59 @@ TEST(ContinuousMovementScalesWithEncumbrance)
     CHECK(goblin_.Stats.MoveSpeedMul < emptySpeed_);
     CHECK(goblin_.Stats.MoveSpeed > 0.0f);
     CHECK_NEAR(goblin_.Stats.Encumbrance, 30.0f / 20.0f);
+}
+
+TEST(BackpackTreasureChangesMoveAndStaminaNotAttackTiming)
+{
+    WeightComponent load_{};
+    load_.Capacity = 100.0f;
+    load_.Refresh(10.0f, 4.0f, 0.0f, 0.0f); // sword + empty pack
+    const f32 lightSpeed_ = load_.Stats.MoveSpeed;
+    const f32 lightRegen_ = load_.Stats.StaminaRegenMul;
+    const f32 lightCost_ = load_.Stats.StaminaCostMul;
+    const f32 lightWindup_ = load_.Stats.AttackWindupMul;
+    const f32 lightActive_ = load_.Stats.AttackActiveMul;
+    const f32 lightRecovery_ = load_.Stats.AttackRecoveryMul;
+    CHECK_NEAR(lightWindup_, 1.0f);
+    CHECK_NEAR(lightActive_, 1.0f);
+    CHECK_NEAR(lightRecovery_, 1.0f);
+
+    load_.Refresh(10.0f, 4.0f + 22.0f + 28.0f + 24.0f + 30.0f, 0.0f, 0.0f); // pack full of treasure
+    CHECK(load_.Stats.MoveSpeed < lightSpeed_);
+    CHECK(load_.Stats.StaminaRegenMul < lightRegen_);
+    CHECK(load_.Stats.StaminaCostMul > lightCost_);
+    CHECK_NEAR(load_.Stats.AttackWindupMul, lightWindup_);
+    CHECK_NEAR(load_.Stats.AttackActiveMul, lightActive_);
+    CHECK_NEAR(load_.Stats.AttackRecoveryMul, lightRecovery_);
+
+    load_.Refresh(10.0f, 4.0f, 30.0f, 0.0f); // loose treasure as Wc
+    CHECK(load_.Stats.MoveSpeed < lightSpeed_);
+    CHECK(load_.Stats.StaminaRegenMul < lightRegen_);
+    CHECK_NEAR(load_.Stats.AttackWindupMul, 1.0f);
+    CHECK_NEAR(load_.Stats.AttackActiveMul, 1.0f);
+    CHECK_NEAR(load_.Stats.AttackRecoveryMul, 1.0f);
+}
+
+TEST(HeavyArmorSlightlySlowsAttackTiming)
+{
+    WeightComponent bare_{};
+    bare_.Capacity = 100.0f;
+    bare_.Refresh(10.0f, 4.0f, 0.0f, 0.0f);
+
+    WeightComponent armored_{};
+    armored_.Capacity = 100.0f;
+    armored_.Refresh(10.0f + 52.0f, 4.0f, 0.0f, 52.0f);
+
+    CHECK(armored_.Stats.MoveSpeed < bare_.Stats.MoveSpeed);
+    CHECK(armored_.Stats.StaminaRegenMul < bare_.Stats.StaminaRegenMul);
+    CHECK(armored_.Stats.AttackWindupMul > bare_.Stats.AttackWindupMul);
+    CHECK(armored_.Stats.AttackActiveMul > bare_.Stats.AttackActiveMul);
+    CHECK(armored_.Stats.AttackRecoveryMul > bare_.Stats.AttackRecoveryMul);
+    CHECK_NEAR(armored_.Stats.AttackWindupMul, ArmorAttackMul(52.0f));
+    CHECK(armored_.Stats.AttackWindupMul <= kMaxArmorAttackMul);
+    CHECK(armored_.Stats.AttackWindupMul < 1.20f); // slight, not the old Heavy 1.55 cliff
+    CHECK(ArmorAttackMul(52.0f) > 1.0f);
+    CHECK(ArmorAttackMul(0.0f) == 1.0f);
 }
 
 TEST(DiagonalWishIsNormalized)

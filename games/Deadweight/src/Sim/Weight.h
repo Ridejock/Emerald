@@ -47,6 +47,11 @@ inline constexpr f32 kMinAccelMul = 0.22f;
 inline constexpr f32 kMinDecelMul = 0.20f;
 inline constexpr f32 kMoveFloorEncumbrance = 1.25f;
 
+// Attack timing stays on the weapon AttackDef. Equipped armor adds only a slight penalty.
+inline constexpr f32 kArmorAttackPenaltyPerWeight = 0.0025f; // 52W heavy armor -> +13%
+inline constexpr f32 kMaxArmorAttackMul = 1.15f;
+inline constexpr f32 kMinStaminaRegenMul = 0.35f;
+
 struct WeightStats {
     WeightTier Tier = WeightTier::Light;
     f32 LoadPercent = 0.0f;
@@ -59,9 +64,9 @@ struct WeightStats {
     f32 Decel = kBaseDecel * 1.25f;
     f32 StaminaRegenMul = 1.20f;
     f32 StaminaCostMul = 0.90f;
-    f32 AttackWindupMul = 0.70f;
-    f32 AttackActiveMul = 0.90f;
-    f32 AttackRecoveryMul = 0.70f;
+    f32 AttackWindupMul = 1.00f;
+    f32 AttackActiveMul = 1.00f;
+    f32 AttackRecoveryMul = 1.00f;
     f32 DamageMul = 0.95f;
     f32 KnockbackMul = 0.90f;
     f32 PoiseDamageMul = 0.90f;
@@ -83,12 +88,14 @@ struct WeightStats {
 struct WeightComponent {
     f32 FrameWeight = 0.0f;          // innate worn weight, folded into We on Refresh
     f32 EquippedWeight = 0.0f;       // We
+    f32 ArmorWeight = 0.0f;          // equipped armor subset of We; slight attack-speed effect
     f32 BackpackWeight = 0.0f;       // Wb
     f32 OtherCarriedWeight = 0.0f;   // Wc
     f32 Capacity = kPlayerCapacity;
     WeightStats Stats{};
 
-    void Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight);
+    void Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight,
+                 f32 armorWeight = 0.0f);
     [[nodiscard]] f32 TotalWeight() const
     {
         return EquippedWeight + BackpackWeight + OtherCarriedWeight;
@@ -103,5 +110,7 @@ struct WeightComponent {
 [[nodiscard]] WeightStats StatsForTier(WeightTier tier);
 [[nodiscard]] WeightStats StatsForEncumbrance(f32 encumbrance);
 [[nodiscard]] WeightStats StatsForLoad(f32 weight, f32 capacity);
+[[nodiscard]] f32 ArmorAttackMul(f32 armorWeight);
+void ApplyArmorAttackTiming(WeightStats& stats, f32 armorWeight);
 
 } // namespace Deadweight

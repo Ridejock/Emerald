@@ -1,0 +1,67 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <Emerald/Emerald.h>
+
+#include "InputMap.h"
+#include "Sim/Arena.h"
+
+class DeadweightApp final : public Emerald::Application {
+public:
+    using Application::Application;
+
+protected:
+    void OnStart() override;
+    void OnFixedUpdate(f32 dt) override;
+    void OnUpdate(f32 deltaSeconds) override;
+    void OnRender2D(Emerald::Renderer2D& renderer) override;
+
+private:
+    void BindControls();
+    [[nodiscard]] Deadweight::PlayerCommand ReadCommand();
+    void CaptureAttackEdges();
+    void PlayEvents();
+    void DrawWorld(Emerald::Renderer2D& renderer);
+    void DrawHud(Emerald::Renderer2D& renderer);
+    void MakeSounds();
+    void LoadArt();
+    void SpawnFx(Deadweight::SimEventKind kind, Emerald::Vec2 position, f32 amount);
+    void UpdateFx(f32 dt);
+    [[nodiscard]] const Emerald::Texture* FindSprite(const std::string& path);
+    void DrawSpriteOrFallback(Emerald::Renderer2D& renderer, const std::string& path,
+                              Emerald::Vec2 position, Emerald::Vec2 origin, Emerald::Vec4 fallback,
+                              bool flipX = false, f32 rotation = 0.0f,
+                              Emerald::Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+
+    Deadweight::Arena m_Arena;
+    Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
+    bool m_ShowInventory = false;
+    bool m_Paused = false;
+    bool m_RanFixedStep = false;
+    bool m_LightAttackLatch = false;
+    bool m_HeavyAttackLatch = false;
+    bool m_LightAttackHeld = false;
+    bool m_HeavyAttackHeld = false;
+    Deadweight::AimDevice m_AimDevice = Deadweight::AimDevice::Move;
+    Emerald::Sound m_Swing;
+    Emerald::Sound m_Hit;
+    Emerald::Sound m_Block;
+    Emerald::Sound m_Dodge;
+    Emerald::Sound m_Loot;
+    Emerald::Sound m_Hurt;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_Sprites;
+    struct FxBurst {
+        std::string Sprite;
+        Emerald::Vec2 Position{};
+        f32 Life = 0.0f;
+        f32 Rotation = 0.0f;
+    };
+    std::vector<FxBurst> m_Fx;
+    f32 m_DustCooldown = 0.0f;
+
+    static constexpr f32 kViewWidth = 640.0f;
+    static constexpr f32 kViewHeight = 360.0f;
+};

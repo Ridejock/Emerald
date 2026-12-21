@@ -30,6 +30,7 @@ Dependencies, build options, per-platform setup, presets and the sandbox command
 |---|---|---|
 | `EMERALD_BUILD_SANDBOX` | `ON` | Build the sandbox example executable |
 | `EMERALD_BUILD_EXAMPLES` | `ON` | Build the small examples. The hello-world program is [Hello, world](hello-world.md). Off when Emerald is a subproject; CI passes it on |
+| `EMERALD_BUILD_GAMES` | `ON` | Build in-tree games. Currently `games/Deadweight` (Phase 0). Off when Emerald is a subproject |
 | `EMERALD_USE_IMGUI` | `OFF` | Fetch Dear ImGui (docking) and integrate it into the app loop, with the editor tools (see [Editor tools](tools.md#editor-tools-editor-imgui-builds)) |
 | `EMERALD_BUILD_SHADERCROSS` | `ON` | Build the `shadercross` tool from source if `EMERALD_SHADERCROSS_EXECUTABLE` is empty |
 | `EMERALD_SHADERCROSS_EXECUTABLE` | *(empty)* | Use this prebuilt `shadercross` instead of building it |

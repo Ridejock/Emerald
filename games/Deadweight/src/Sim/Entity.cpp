@@ -1,0 +1,178 @@
+#include "Sim/Entity.h"
+
+namespace Deadweight {
+
+const CreatureDef& GetCreatureDef(CreaturePreset preset)
+{
+    static constexpr CreatureDef kCreatures[] = {
+        {CreaturePreset::Player, "PLAYER", kPlayerCapacity, 0.0f, kBaseMoveSpeed, 1.0f, 1.0f, 1.0f},
+        {CreaturePreset::Rat, "RAT", kRatCapacity, 2.0f, kBaseMoveSpeed * 1.10f, 1.0f, 1.10f, 0.85f},
+        {CreaturePreset::Goblin, "GOBLIN", kGoblinCapacity, 8.0f, kBaseMoveSpeed, 1.0f, 1.05f, 0.95f},
+        {CreaturePreset::Skeleton, "SKELETON", kSkeletonCapacity, 12.0f, kBaseMoveSpeed, 1.0f, 0.72f,
+         1.0f},
+        {CreaturePreset::ArmoredKnight, "ARMORED KNIGHT", kArmoredKnightCapacity, 36.0f,
+         kBaseMoveSpeed * 0.85f, 1.0f, 0.80f, 1.10f},
+        {CreaturePreset::Ogre, "OGRE", kOgreCapacity, 70.0f, kBaseMoveSpeed * 0.70f, 1.0f, 0.65f,
+         1.30f},
+    };
+    const usize index_ = static_cast<usize>(preset);
+    if (index_ >= sizeof(kCreatures) / sizeof(kCreatures[0]))
+        return kCreatures[0];
+    return kCreatures[index_];
+}
+
+bool Entity::CanCarry(f32 itemWeight) const
+{
+    return itemWeight > 0.0f && itemWeight <= m_Weight.Capacity;
+}
+
+void Entity::RefreshWeight()
+{
+    m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
+                     m_Inventory.OtherCarriedWeight(), m_Inventory.ArmorWeight());
+    if (m_Kind == EntityKind::Player)
+        m_MaxPoise = kBaseMaxPoise + m_Inventory.PoiseBonus();
+}
+
+const AttackDef& Entity::LightAttack() const
+{
+    if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
+        return GetAttack(AttackId::GoblinStab);
+    if (m_Kind == EntityKind::Skeleton)
+        return GetAttack(AttackId::SkeletonSlash);
+    if (m_Inventory.GetEquipped(EquipSlot::Weapon) == ItemId::Sword)
+        return GetAttack(AttackId::SwordHorizontal);
+    return GetAttack(AttackId::UnarmedLight);
+}
+
+const AttackDef& Entity::HeavyAttack() const
+{
+    if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
+        return GetAttack(AttackId::GoblinStab);
+    if (m_Kind == EntityKind::Skeleton)
+        return GetAttack(AttackId::SkeletonCleave);
+    if (m_Inventory.GetEquipped(EquipSlot::Weapon) == ItemId::Sword)
+        return GetAttack(AttackId::SwordOverhead);
+    return GetAttack(AttackId::UnarmedHeavy);
+}
+
+Entity MakePlayer()
+{
+    Entity player_{};
+    player_.m_Kind = EntityKind::Player;
+    player_.m_Body.Position = {150.0f, 240.0f};
+    player_.m_Body.Facing = {1.0f, 0.0f};
+    player_.m_Body.Radius = 12.0f;
+    player_.m_MaxHealth = kBaseMaxHealth;
+    player_.m_Health = kBaseMaxHealth;
+    player_.m_MaxStamina = kBaseMaxStamina;
+    player_.m_Stamina = kBaseMaxStamina;
+    const CreatureDef& playerDef_ = GetCreatureDef(CreaturePreset::Player);
+    player_.m_Weight.FrameWeight = playerDef_.FrameWeight;
+    player_.m_Weight.Capacity = playerDef_.Capacity;
+    player_.m_Weight.BaseMoveSpeed = playerDef_.BaseMoveSpeed;
+    player_.m_Weight.WeightTolerance = playerDef_.WeightTolerance;
+    player_.m_SpeedScale = playerDef_.SpeedScale;
+    player_.m_AttackTimingMultiplier = playerDef_.AttackTimingMultiplier;
+    player_.m_StaggerResist = 20.0f;
+    player_.m_Id = kPlayerHitId;
+    player_.m_Inventory.WearBackpack(ExpeditionPack());
+    player_.m_Inventory.AddToBackpack(ItemId::Sword);
+    player_.m_Inventory.EquipFromBackpack(ItemId::Sword);
+    player_.m_Inventory.AddToBackpack(ItemId::Draught);
+    player_.RefreshWeight();
+    player_.m_MaxPoise = kBaseMaxPoise + player_.m_Inventory.PoiseBonus();
+    player_.m_Poise = player_.m_MaxPoise;
+    return player_;
+}
+
+Entity MakeSkeleton(Emerald::Vec2 position)
+{
+    Entity enemy_{};
+    enemy_.m_Kind = EntityKind::Skeleton;
+    enemy_.m_Body.Position = position;
+    enemy_.m_Body.Facing = {-1.0f, 0.0f};
+    enemy_.m_Body.Radius = 13.0f;
+    enemy_.m_MaxHealth = 48.0f;
+    enemy_.m_Health = 48.0f;
+    enemy_.m_MaxStamina = 80.0f;
+    enemy_.m_Stamina = 80.0f;
+    const CreatureDef& skeletonDef_ = GetCreatureDef(CreaturePreset::Skeleton);
+    enemy_.m_Weight.FrameWeight = skeletonDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = skeletonDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = skeletonDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = skeletonDef_.WeightTolerance;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
+    enemy_.m_MaxPoise = 42.0f;
+    enemy_.m_Poise = 42.0f;
+    enemy_.m_SpeedScale = skeletonDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = skeletonDef_.AttackTimingMultiplier;
+    enemy_.m_StaggerResist = 28.0f;
+    enemy_.m_Greed.SeeksLoot = false;
+    enemy_.RefreshWeight();
+    return enemy_;
+}
+
+Entity MakeGoblin(Emerald::Vec2 position)
+{
+    Entity enemy_{};
+    enemy_.m_Kind = EntityKind::Goblin;
+    enemy_.m_Body.Position = position;
+    enemy_.m_Body.Facing = {-1.0f, 0.0f};
+    enemy_.m_Body.Radius = 10.0f;
+    enemy_.m_MaxHealth = 28.0f;
+    enemy_.m_Health = 28.0f;
+    enemy_.m_MaxStamina = 90.0f;
+    enemy_.m_Stamina = 90.0f;
+    const CreatureDef& goblinDef_ = GetCreatureDef(CreaturePreset::Goblin);
+    enemy_.m_Weight.FrameWeight = goblinDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = goblinDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = goblinDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = goblinDef_.WeightTolerance;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
+    enemy_.m_MaxPoise = 18.0f;
+    enemy_.m_Poise = 18.0f;
+    enemy_.m_SpeedScale = goblinDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = goblinDef_.AttackTimingMultiplier;
+    enemy_.m_StaggerResist = 14.0f;
+    enemy_.m_Greed.SeeksLoot = true;
+    enemy_.m_Greed.NoticeRange = 88.0f;
+    enemy_.m_Greed.PickupRange = 20.0f;
+    enemy_.m_Greed.MinGreedValue = 10.0f; // ignores junk; treasure clears this
+    enemy_.m_Greed.CautionPlayerRange = 70.0f;
+    enemy_.RefreshWeight();
+    return enemy_;
+}
+
+Entity MakeRat(Emerald::Vec2 position)
+{
+    Entity enemy_{};
+    enemy_.m_Kind = EntityKind::Rat;
+    enemy_.m_Body.Position = position;
+    enemy_.m_Body.Facing = {-1.0f, 0.0f};
+    enemy_.m_Body.Radius = 7.0f;
+    enemy_.m_MaxHealth = 12.0f;
+    enemy_.m_Health = 12.0f;
+    enemy_.m_MaxStamina = 60.0f;
+    enemy_.m_Stamina = 60.0f;
+    const CreatureDef& ratDef_ = GetCreatureDef(CreaturePreset::Rat);
+    enemy_.m_Weight.FrameWeight = ratDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = ratDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = ratDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = ratDef_.WeightTolerance;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
+    enemy_.m_MaxPoise = 8.0f;
+    enemy_.m_Poise = 8.0f;
+    enemy_.m_SpeedScale = ratDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = ratDef_.AttackTimingMultiplier;
+    enemy_.m_StaggerResist = 6.0f;
+    enemy_.m_Greed.SeeksLoot = true;
+    enemy_.m_Greed.NoticeRange = 72.0f;
+    enemy_.m_Greed.PickupRange = 16.0f;
+    enemy_.m_Greed.MinGreedValue = 0.0f;
+    enemy_.m_Greed.CautionPlayerRange = 48.0f;
+    enemy_.RefreshWeight();
+    return enemy_;
+}
+
+} // namespace Deadweight

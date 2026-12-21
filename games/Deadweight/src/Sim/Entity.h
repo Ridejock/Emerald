@@ -34,6 +34,7 @@ struct Entity {
 
     void RefreshWeight();
     [[nodiscard]] const WeightStats& Stats() const { return m_Weight.Stats; }
+    [[nodiscard]] bool IsExhausted() const { return m_Combat.Exhausted || m_Stamina <= 0.0f; }
     [[nodiscard]] const AttackDef& LightAttack() const;
     [[nodiscard]] const AttackDef& HeavyAttack() const;
 };

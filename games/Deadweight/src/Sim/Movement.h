@@ -15,6 +15,8 @@ namespace Deadweight {
 inline constexpr f32 kArenaWidth = 800.0f;
 inline constexpr f32 kArenaHeight = 480.0f;
 inline constexpr f32 kWallThickness = 24.0f;
+// Sprint is not wired in Phase 0; the cost lives here so Movement/Combat can consume it later.
+inline constexpr f32 kSprintStaminaPerSecond = 6.0f;
 
 struct Body {
     Emerald::Vec2 Position{};

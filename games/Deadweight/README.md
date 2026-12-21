@@ -65,5 +65,7 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight
 - `Movement` — eight-directional acceleration and arena collision
 - `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
-  stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash.
+  stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash. Stamina regen is
+  20/sec after a 0.6s delay; reaching 0 enters Exhausted (no dodge or heavy, weaker block,
+  light attacks still work with longer recovery).
 - `InputMap` — mouse cursor and right-stick aim resolve into the same `PlayerCommand`

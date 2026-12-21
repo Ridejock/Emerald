@@ -14,6 +14,10 @@ enum class AttackId : u8 {
     UnarmedHeavy,
     SwordHorizontal, // Phase 0 sword light
     SwordOverhead,   // Phase 0 sword heavy
+    AxeLight,
+    AxeHeavy,
+    HammerLight,
+    HammerHeavy,
     SkeletonSlash,
     SkeletonCleave,
     GoblinStab

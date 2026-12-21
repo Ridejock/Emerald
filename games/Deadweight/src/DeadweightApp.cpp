@@ -294,9 +294,11 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     DrawDebugText(renderer, {16.0f, 14.0f}, "HEALTH", {0.90f, 0.45f, 0.40f, 1.0f}, 1);
     renderer.DrawMeter({80.0f, 14.0f}, {200.0f, 10.0f}, player_.m_Health / player_.m_MaxHealth,
                        {0.85f, 0.22f, 0.20f, 1.0f});
-    DrawDebugText(renderer, {16.0f, 30.0f}, "STAMINA", {0.45f, 0.80f, 0.40f, 1.0f}, 1);
+    const bool exhausted_ = player_.IsExhausted();
+    DrawDebugText(renderer, {16.0f, 30.0f}, exhausted_ ? "EXHAUSTED" : "STAMINA",
+                  exhausted_ ? Vec4{0.90f, 0.62f, 0.28f, 1.0f} : Vec4{0.45f, 0.80f, 0.40f, 1.0f}, 1);
     renderer.DrawMeter({80.0f, 30.0f}, {200.0f, 10.0f}, player_.m_Stamina / player_.m_MaxStamina,
-                       {0.35f, 0.80f, 0.38f, 1.0f});
+                       exhausted_ ? Vec4{0.78f, 0.48f, 0.22f, 1.0f} : Vec4{0.35f, 0.80f, 0.38f, 1.0f});
 
     const std::string weightLine_ =
         "WEIGHT " + std::to_string(static_cast<int>(m_Arena.GetPlayerWeight() + 0.5f)) + " / " +

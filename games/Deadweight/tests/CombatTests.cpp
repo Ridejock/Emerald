@@ -141,14 +141,14 @@ TEST(StaminaRegenIsSlowerWhenOverloaded)
     light_.Step(kFixedStep, dodge_);
     const f32 lightStamina_ = light_.GetPlayer().m_Stamina;
     PlayerCommand idle_{};
-    StepFor(light_, 0.40f, idle_);
+    StepFor(light_, 1.10f, idle_);
     const f32 lightRegen_ = light_.GetPlayer().m_Stamina - lightStamina_;
 
     Arena overloaded_;
     overloaded_.LoadScenario(Scenario::Overloaded);
     overloaded_.Step(kFixedStep, dodge_);
     const f32 overloadedStamina_ = overloaded_.GetPlayer().m_Stamina;
-    StepFor(overloaded_, 0.40f, idle_);
+    StepFor(overloaded_, 1.10f, idle_);
     const f32 overloadedRegen_ = overloaded_.GetPlayer().m_Stamina - overloadedStamina_;
 
     CHECK(lightRegen_ > overloadedRegen_);
@@ -354,6 +354,131 @@ TEST(BackpackTreasureDoesNotChangeWeaponAttackTiming)
     CHECK_NEAR(after_.Windup, before_.Windup);
     CHECK_NEAR(after_.Active, before_.Active);
     CHECK_NEAR(after_.Recovery, before_.Recovery);
+}
+
+TEST(StaminaCostsMatchErvinTuning)
+{
+    CHECK_NEAR(GetAttack(AttackId::AxeLight).StaminaCost, 9.0f);
+    CHECK_NEAR(GetAttack(AttackId::HammerLight).StaminaCost, 12.0f);
+    CHECK_NEAR(GetAttack(AttackId::UnarmedHeavy).StaminaCost, 18.0f);
+    CHECK_NEAR(GetAttack(AttackId::SwordOverhead).StaminaCost, 22.0f);
+    CHECK_NEAR(GetAttack(AttackId::AxeHeavy).StaminaCost, 26.0f);
+    CHECK_NEAR(GetAttack(AttackId::HammerHeavy).StaminaCost, 30.0f);
+    CHECK(GetAttack(AttackId::UnarmedHeavy).StaminaCost < GetAttack(AttackId::HammerHeavy).StaminaCost);
+    CHECK_NEAR(kDodgeStaminaCost, 18.0f);
+    CHECK_NEAR(kBlockStaminaCost, 8.0f);
+    CHECK_NEAR(kSprintStaminaPerSecond, 6.0f);
+    CHECK_NEAR(kBaseStaminaRegen, 20.0f);
+    CHECK_NEAR(kStaminaRegenDelaySeconds, 0.60f);
+}
+
+TEST(StaminaRegenWaitsAfterSpendAndSlowsWithEncumbrance)
+{
+    Arena light_;
+    light_.LoadScenario(Scenario::Light);
+    light_.DebugSetPlayerStamina(50.0f);
+    PlayerCommand dodge_{};
+    dodge_.Dodge = true;
+    light_.Step(kFixedStep, dodge_);
+    const f32 afterSpend_ = light_.GetPlayer().m_Stamina;
+    CHECK(afterSpend_ < 50.0f);
+    CHECK(light_.GetPlayer().m_Combat.StaminaRegenDelay > 0.0f);
+
+    PlayerCommand idle_{};
+    StepFor(light_, 0.45f, idle_);
+    CHECK_NEAR(light_.GetPlayer().m_Stamina, afterSpend_);
+
+    StepFor(light_, 0.40f, idle_);
+    CHECK(light_.GetPlayer().m_Stamina > afterSpend_);
+
+    Arena heavy_;
+    heavy_.LoadScenario(Scenario::Overloaded);
+    heavy_.DebugSetPlayerStamina(50.0f);
+    heavy_.Step(kFixedStep, dodge_);
+    const f32 heavyAfter_ = heavy_.GetPlayer().m_Stamina;
+    StepFor(heavy_, 1.10f, idle_);
+    const f32 heavyRegen_ = heavy_.GetPlayer().m_Stamina - heavyAfter_;
+
+    Arena lightAgain_;
+    lightAgain_.LoadScenario(Scenario::Light);
+    lightAgain_.DebugSetPlayerStamina(50.0f);
+    lightAgain_.Step(kFixedStep, dodge_);
+    const f32 lightAfter_ = lightAgain_.GetPlayer().m_Stamina;
+    StepFor(lightAgain_, 1.10f, idle_);
+    const f32 lightRegen_ = lightAgain_.GetPlayer().m_Stamina - lightAfter_;
+    CHECK(lightRegen_ > heavyRegen_);
+}
+
+TEST(ExhaustionBlocksDodgeAndHeavyButAllowsLightWithRecoveryPenalty)
+{
+    Arena ready_;
+    ready_.LoadScenario(Scenario::Light);
+    ready_.DebugGivePlayerItem(ItemId::Sword);
+    PlayerCommand equip_{};
+    equip_.ToggleSword = true;
+    ready_.Step(kFixedStep, equip_);
+    PlayerCommand light_{};
+    light_.LightAttack = true;
+    ready_.Step(kFixedStep, light_);
+    CHECK(ready_.GetPlayer().m_Combat.Phase == ActionPhase::Startup);
+    while (ready_.GetPlayer().m_Combat.Phase != ActionPhase::Recovery &&
+           ready_.GetPlayer().m_Combat.Phase != ActionPhase::Idle) {
+        PlayerCommand idle_{};
+        ready_.Step(kFixedStep, idle_);
+    }
+    const f32 readyRecovery_ = ready_.GetPlayer().m_Combat.PhaseTime;
+
+    Arena exhausted_;
+    exhausted_.LoadScenario(Scenario::Light);
+    exhausted_.DebugGivePlayerItem(ItemId::Sword);
+    exhausted_.Step(kFixedStep, equip_);
+    exhausted_.DebugSetPlayerStamina(0.0f);
+    CHECK(exhausted_.GetPlayer().IsExhausted());
+
+    PlayerCommand dodge_{};
+    dodge_.Dodge = true;
+    exhausted_.Step(kFixedStep, dodge_);
+    CHECK(exhausted_.GetPlayer().m_Combat.Phase == ActionPhase::Idle);
+
+    PlayerCommand heavy_{};
+    heavy_.HeavyAttack = true;
+    exhausted_.Step(kFixedStep, heavy_);
+    CHECK(exhausted_.GetPlayer().m_Combat.Phase == ActionPhase::Idle);
+
+    exhausted_.Step(kFixedStep, light_);
+    CHECK(exhausted_.GetPlayer().m_Combat.Phase == ActionPhase::Startup);
+    while (exhausted_.GetPlayer().m_Combat.Phase != ActionPhase::Recovery &&
+           exhausted_.GetPlayer().m_Combat.Phase != ActionPhase::Idle) {
+        PlayerCommand idle_{};
+        exhausted_.Step(kFixedStep, idle_);
+    }
+    CHECK(exhausted_.GetPlayer().m_Combat.Phase == ActionPhase::Recovery);
+    CHECK(exhausted_.GetPlayer().m_Combat.PhaseTime > readyRecovery_);
+}
+
+TEST(ExhaustedBlockLetsMoreDamageThrough)
+{
+    Arena ready_;
+    ready_.LoadScenario(Scenario::Light);
+    PlayerCommand block_{};
+    block_.Block = true;
+    ready_.Step(kFixedStep, block_);
+    const f32 readyHealth_ = ready_.GetPlayer().m_Health;
+    ready_.DebugHurtPlayer(20.0f, ready_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 readyLost_ = readyHealth_ - ready_.GetPlayer().m_Health;
+
+    Arena exhausted_;
+    exhausted_.LoadScenario(Scenario::Light);
+    exhausted_.DebugSetPlayerStamina(0.0f);
+    exhausted_.Step(kFixedStep, block_);
+    CHECK(exhausted_.GetPlayer().m_Combat.Blocking);
+    const f32 exhaustedHealth_ = exhausted_.GetPlayer().m_Health;
+    exhausted_.DebugHurtPlayer(20.0f,
+                               exhausted_.GetPlayer().m_Body.Position + Emerald::Vec2(10.0f, 0.0f));
+    const f32 exhaustedLost_ = exhaustedHealth_ - exhausted_.GetPlayer().m_Health;
+
+    CHECK(readyLost_ > 0.0f);
+    CHECK(exhaustedLost_ > readyLost_);
 }
 
 TEST(HeavyArmorSlightlySlowsWeaponAttackTiming)

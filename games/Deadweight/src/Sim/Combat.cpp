@@ -65,14 +65,34 @@ void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32
     }
 }
 
-void RegenStamina(f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats, bool blocking,
-                  ActionPhase phase)
+void RefreshExhaustion(CombatState& combat, f32 stamina)
 {
+    const bool wasExhausted_ = combat.Exhausted;
+    combat.Exhausted = stamina <= 0.0f;
+    if (combat.Exhausted && !wasExhausted_)
+        combat.StaminaRegenDelay = Max(combat.StaminaRegenDelay, kStaminaRegenDelaySeconds);
+}
+
+void NoteStaminaSpent(CombatState& combat, f32 stamina)
+{
+    combat.StaminaRegenDelay = kStaminaRegenDelaySeconds;
+    RefreshExhaustion(combat, stamina);
+}
+
+void RegenStamina(CombatState& combat, f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats,
+                  bool blocking, ActionPhase phase)
+{
+    RefreshExhaustion(combat, stamina);
+    if (combat.StaminaRegenDelay > 0.0f) {
+        combat.StaminaRegenDelay = Max(0.0f, combat.StaminaRegenDelay - dt);
+        return;
+    }
     if (phase == ActionPhase::Dodge || phase == ActionPhase::Brace)
         return;
     if (blocking)
         return;
     stamina = Min(maxStamina, stamina + kBaseStaminaRegen * stats.StaminaRegenMul * dt);
+    RefreshExhaustion(combat, stamina);
 }
 
 bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
@@ -80,10 +100,18 @@ bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
 {
     if (combat.Phase != ActionPhase::Idle)
         return false;
-    const AttackDef scaled_ = ScaleAttack(attack, stats);
-    if (stamina < scaled_.StaminaCost)
+    RefreshExhaustion(combat, stamina);
+    if (attack.Heavy && combat.Exhausted)
         return false;
-    stamina -= scaled_.StaminaCost;
+
+    AttackDef scaled_ = ScaleAttack(attack, stats);
+    if (!combat.Exhausted && stamina < scaled_.StaminaCost)
+        return false;
+    if (combat.Exhausted && !attack.Heavy)
+        scaled_.Recovery *= kExhaustedLightRecoveryMul;
+
+    stamina = Max(0.0f, stamina - scaled_.StaminaCost);
+    NoteStaminaSpent(combat, stamina);
     combat.CurrentAttack = scaled_;
     combat.HeavyAttack = scaled_.Heavy;
     combat.Phase = ActionPhase::Startup;
@@ -119,10 +147,14 @@ bool TryStartDodge(CombatState& combat, f32& stamina, Vec2& facing, Vec2& veloci
 {
     if (!CanDodgeCancel(combat))
         return false;
-    const f32 cost_ = stats.DodgeStaminaCost * stats.StaminaCostMul;
+    RefreshExhaustion(combat, stamina);
+    if (combat.Exhausted)
+        return false;
+    const f32 cost_ = kDodgeStaminaCost * stats.StaminaCostMul;
     if (stamina < cost_)
         return false;
     stamina -= cost_;
+    NoteStaminaSpent(combat, stamina);
     combat.Blocking = false;
     combat.AttackConnected = false;
     const Vec2 dir_ = LengthSquared(move) > 0.01f ? Normalize(move) : SafeFacing(facing);
@@ -184,9 +216,13 @@ HitOutcome ApplyHit(CombatState& defenderCombat, f32& health, f32& stamina, f32&
         f32 blockFactor_ = 0.42f - defenderInventory.BlockBonus();
         if (bracing_)
             blockFactor_ *= 0.55f;
-        remaining_ *= Clamp(blockFactor_, 0.12f, 0.70f);
-        const f32 stamCost_ = defenderStats.BlockStaminaCost * defenderStats.StaminaCostMul;
+        RefreshExhaustion(defenderCombat, stamina);
+        if (defenderCombat.Exhausted)
+            blockFactor_ *= kExhaustedBlockChipMul;
+        remaining_ *= Clamp(blockFactor_, 0.12f, 0.85f);
+        const f32 stamCost_ = kBlockStaminaCost * defenderStats.StaminaCostMul;
         stamina = Max(0.0f, stamina - stamCost_);
+        NoteStaminaSpent(defenderCombat, stamina);
         if (stamina <= 0.0f) {
             defenderCombat.Blocking = false;
             defenderCombat.Phase = ActionPhase::Stagger;

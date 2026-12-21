@@ -28,11 +28,18 @@ struct CombatState {
     bool HeavyAttack = false;
     bool Blocking = false;
     bool AttackConnected = false;
+    bool Exhausted = false;
+    f32 StaminaRegenDelay = 0.0f;
 };
 
 inline constexpr u32 kPlayerHitId = 0xFFFFFFFFu;
 inline constexpr f32 kHeavyHitStopSeconds = 0.080f;
 inline constexpr f32 kLightHitStopSeconds = 0.0f;
+inline constexpr f32 kDodgeStaminaCost = 18.0f;
+inline constexpr f32 kBlockStaminaCost = 8.0f;
+inline constexpr f32 kStaminaRegenDelaySeconds = 0.60f;
+inline constexpr f32 kExhaustedLightRecoveryMul = 1.45f;
+inline constexpr f32 kExhaustedBlockChipMul = 1.55f;
 
 struct Hitbox {
     Emerald::Vec2 Origin{};
@@ -54,8 +61,10 @@ struct HitOutcome {
 [[nodiscard]] bool FacingToward(Emerald::Vec2 origin, Emerald::Vec2 facing, Emerald::Vec2 point);
 
 void TickCombatTimers(CombatState& combat, f32 dt, f32& poise, f32 maxPoise, f32 poiseRegen);
-void RegenStamina(f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats, bool blocking,
-                  ActionPhase phase);
+void RefreshExhaustion(CombatState& combat, f32 stamina);
+void NoteStaminaSpent(CombatState& combat, f32 stamina);
+void RegenStamina(CombatState& combat, f32& stamina, f32 maxStamina, f32 dt, const WeightStats& stats,
+                  bool blocking, ActionPhase phase);
 bool TryStartAttack(CombatState& combat, f32& stamina, const AttackDef& attack,
                     const WeightStats& stats);
 bool TryStartDodge(CombatState& combat, f32& stamina, Emerald::Vec2& facing, Emerald::Vec2& velocity,

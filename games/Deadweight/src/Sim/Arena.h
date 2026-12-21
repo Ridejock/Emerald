@@ -107,6 +107,7 @@ public:
     void DebugHurtPlayer(f32 damage, Emerald::Vec2 from);
     bool DebugForcePlayerHit(usize enemyIndex);
     void DebugGivePlayerItem(ItemId item);
+    void DebugSetPlayerStamina(f32 stamina);
     void SpawnGroundItem(ItemId item, Emerald::Vec2 position);
     [[nodiscard]] usize LivingEnemyCount() const;
     Entity* DebugEnemy(usize index);

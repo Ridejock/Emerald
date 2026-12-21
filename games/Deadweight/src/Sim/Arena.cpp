@@ -188,6 +188,7 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
             m_Player.m_Health = Emerald::Min(m_Player.m_MaxHealth, m_Player.m_Health + def_.Heal);
             m_Player.m_Stamina =
                 Emerald::Min(m_Player.m_MaxStamina, m_Player.m_Stamina + def_.StaminaRestore);
+            RefreshExhaustion(m_Player.m_Combat, m_Player.m_Stamina);
             PushEvent(SimEventKind::Loot, m_Player.m_Body.Position);
             PushText(m_Player.m_Body.Position, "DRAUGHT", {0.45f, 0.90f, 0.55f, 1.0f});
         }
@@ -202,11 +203,11 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
         return;
 
     const WeightStats& stats_ = m_Player.Stats();
-    RegenStamina(m_Player.m_Stamina, m_Player.m_MaxStamina, dt, stats_, m_Player.m_Combat.Blocking,
-                 m_Player.m_Combat.Phase);
+    RegenStamina(m_Player.m_Combat, m_Player.m_Stamina, m_Player.m_MaxStamina, dt, stats_,
+                 m_Player.m_Combat.Blocking, m_Player.m_Combat.Phase);
 
     const bool canAct_ = m_Player.m_Combat.Phase == ActionPhase::Idle;
-    m_Player.m_Combat.Blocking = command.Block && canAct_ && m_Player.m_Stamina > 1.0f;
+    m_Player.m_Combat.Blocking = command.Block && canAct_;
 
     if (command.Dodge && CanDodgeCancel(m_Player.m_Combat)) {
         if (TryStartDodge(m_Player.m_Combat, m_Player.m_Stamina, m_Player.m_Body.Facing,
@@ -260,7 +261,8 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
 
     enemy.RefreshWeight();
     const WeightStats& stats_ = enemy.Stats();
-    RegenStamina(enemy.m_Stamina, enemy.m_MaxStamina, dt, stats_, false, enemy.m_Combat.Phase);
+    RegenStamina(enemy.m_Combat, enemy.m_Stamina, enemy.m_MaxStamina, dt, stats_, false,
+                 enemy.m_Combat.Phase);
 
     UpdateGreed(enemy);
 
@@ -490,6 +492,14 @@ void Arena::DebugGivePlayerItem(ItemId item)
 {
     m_Player.m_Inventory.AddCarried(item);
     m_Player.RefreshWeight();
+}
+
+void Arena::DebugSetPlayerStamina(f32 stamina)
+{
+    m_Player.m_Stamina = Emerald::Clamp(stamina, 0.0f, m_Player.m_MaxStamina);
+    RefreshExhaustion(m_Player.m_Combat, m_Player.m_Stamina);
+    if (m_Player.m_Stamina <= 0.0f)
+        m_Player.m_Combat.StaminaRegenDelay = kStaminaRegenDelaySeconds;
 }
 
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)

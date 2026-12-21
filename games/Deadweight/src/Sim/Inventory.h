@@ -34,6 +34,7 @@ struct BackpackSpec {
     bool m_Enchanted = false;              // Pack Enchantment upgrade on Expedition / Ironbound
     u8 Pad = 0;
     u32 SlotLimit = 30;
+    Material Metal = Material::None;
 };
 
 [[nodiscard]] bool PackAllowsTheft(const BackpackSpec& spec, ThiefKind thief);
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] f32 StaminaActionCostMul() const;
     [[nodiscard]] bool HasCursedArtifact() const;
     [[nodiscard]] bool HasBoundArtifactEquipped() const;
+    [[nodiscard]] bool ArtifactIsBound(ItemInstance item) const;
+    bool CleanseEquippedArtifact();
     [[nodiscard]] bool HasShield() const { return m_Offhand.Id == ItemId::Shield; }
     // Later theft checks consult this; Phase 0 packs have TheftResist 0.
     [[nodiscard]] bool AllowsTheft() const { return PackAllowsTheft(m_BackpackSpec, ThiefKind::Other); }
@@ -132,6 +135,8 @@ public:
     ItemInstance DropLast();
     ItemInstance DropItem(ItemId item);
     ItemInstance DropItem(ItemInstance item);
+    // Removes a carried or equipped item for sale / smelting. Bound artifacts stay put.
+    ItemInstance ExtractItem(ItemInstance item);
     // Uses the first consumable in the backpack, then loose carried items.
     ItemInstance ConsumeFirst();
     [[nodiscard]] u32 Count(ItemId item) const;

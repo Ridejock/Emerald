@@ -1,9 +1,10 @@
-# Deadweight — Phase 1.5
+# Deadweight — Phase 1.6
 
-Loot and progression on the Phase 1.4 dungeon ecosystem. The public title is **Graveweight**;
+Merchant and Smelter services on the Phase 1.5 loot floor. The public title is **Graveweight**;
 internal targets stay `Deadweight` / `DeadweightTests`. Each floor is one persistent simulation.
 The carry decision is the signature: valuable loot is weighed against pack space, encumbrance,
-and build impact.
+and build impact. The Start sanctuary now hosts a Merchant and a Smelter so the loop is
+Explore -> Fight -> Loot -> Return -> Reinvest.
 
 Craftsmanship (`Worn` / `Standard` / `Fine` / `Masterwork`) lives on each equipment instance.
 Treasure now spans compact high-ratio valuables and bulky high-payout pieces. Chests, room
@@ -11,10 +12,18 @@ caches, and enemy death drops roll from the floor seed and a stable spawn identi
 or kill order never changes the result. Cursed artifacts show benefits, drawbacks, and the
 `Bound` flag before pickup, and they still activate only when equipped.
 
-Phase 1.5 does not include merchant buying or selling, boss-unique drops, crafting, dynamic
-difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still opens the original
-combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with
-encounters enabled.
+Stand next to the Merchant or Smelter and press `E` / controller interact. Those service panels
+freeze the whole simulation; `Esc` / controller cancel closes them and discards paused time.
+Tab inventory still keeps the dungeon running. Gold is weightless and shown on the HUD.
+Treasure sells at 100% of its Phase 1.5 value, plus 50% with an equipped Greed Amulet.
+Merchant stock is six equipment listings plus three Draughts, generated once per floor.
+The Smelter pays `InstanceWeight * MaterialRate`, capped at 80% of the merchant purchase
+price, and can cleanse a bound cursed artifact for 175 gold without unequipping it.
+
+Phase 1.6 does not include boss-unique drops, crafting, scrap materials, craftsmanship
+improvement, dynamic difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still
+opens the original combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path;
+the game boots with encounters enabled.
 
 ## Build and run
 

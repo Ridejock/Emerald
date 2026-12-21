@@ -9,8 +9,10 @@
 #include <Emerald/Math/Vec4.h>
 
 #include "Sim/Dungeon.h"
+#include "Sim/Economy.h"
 #include "Sim/Encounters.h"
 #include "Sim/Entity.h"
+#include "Sim/Merchant.h"
 #include "Sim/Weight.h"
 
 namespace Deadweight {
@@ -21,6 +23,16 @@ inline constexpr f32 kInventoryTimeScale = 0.5f;
 
 enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
 enum class PlayMode : u8 { Sandbox, Dungeon };
+enum class ServiceKind : u8 { None, Merchant, Smelter };
+
+enum class TradeResult : u8 {
+    Ok,
+    Rejected,
+    NeedsConfirm,
+    NoGold,
+    NoSpace,
+    Unavailable
+};
 
 enum class SimEventKind : u8 {
     Swing,
@@ -172,6 +184,25 @@ public:
     [[nodiscard]] usize LivingEnemyCount() const;
     Entity* DebugEnemy(usize index);
     [[nodiscard]] const FloorPopulation& GetPopulation() const { return m_Population; }
+    [[nodiscard]] f32 GetGold() const { return m_Gold; }
+    [[nodiscard]] ServiceKind GetOpenService() const { return m_OpenService; }
+    [[nodiscard]] bool IsServiceOpen() const { return m_OpenService != ServiceKind::None; }
+    [[nodiscard]] Emerald::Vec2 GetMerchantPosition() const { return m_MerchantPosition; }
+    [[nodiscard]] Emerald::Vec2 GetSmelterPosition() const { return m_SmelterPosition; }
+    [[nodiscard]] const MerchantStock& GetMerchantStock() const { return m_Merchant; }
+    [[nodiscard]] bool HasSanctuaryServices() const { return m_PlayMode == PlayMode::Dungeon; }
+    [[nodiscard]] ServiceKind NearbyService() const;
+    bool TryOpenNearbyService();
+    bool OpenService(ServiceKind service);
+    void CloseService();
+    TradeResult TryMerchantBuy(usize generatedIndex, bool confirmSpill = false);
+    TradeResult TryMerchantBuyback(usize buybackIndex, bool confirmSpill = false);
+    TradeResult TryMerchantSell(ItemInstance item);
+    TradeResult TrySmeltItem(ItemInstance item);
+    TradeResult TryCleanseArtifact();
+    [[nodiscard]] bool BackpackPurchaseWouldSpill(const BackpackSpec& pack) const;
+    void DebugSetGold(f32 gold);
+    void DebugSetPlayerHealth(f32 health);
 
 private:
     void SetupOrganic();
@@ -245,6 +276,14 @@ private:
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();
     void AbortWeaponSwap();
+    void PlaceSanctuaryServices();
+    TradeResult BuyOffer(MerchantOffer& offer, bool generated, usize index, bool confirmSpill);
+    bool ApplyBackpackPurchase(const BackpackSpec& pack, bool confirmSpill, TradeResult& result);
+    f32 m_Gold = 0.0f;
+    ServiceKind m_OpenService = ServiceKind::None;
+    Emerald::Vec2 m_MerchantPosition{};
+    Emerald::Vec2 m_SmelterPosition{};
+    MerchantStock m_Merchant{};
 };
 
 } // namespace Deadweight

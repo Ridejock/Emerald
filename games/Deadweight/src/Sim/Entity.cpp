@@ -4,7 +4,8 @@ namespace Deadweight {
 
 void Entity::RefreshWeight()
 {
-    m_Weight.Refresh(m_Inventory.TotalWeight());
+    m_Weight.Refresh(m_Inventory.EquippedWeight(), m_Inventory.BackpackWeight(),
+                     m_Inventory.OtherCarriedWeight());
     if (m_Kind == EntityKind::Player)
         m_MaxPoise = kBaseMaxPoise + m_Inventory.PoiseBonus();
 }
@@ -42,7 +43,7 @@ Entity MakePlayer()
     player_.m_Health = kBaseMaxHealth;
     player_.m_MaxStamina = kBaseMaxStamina;
     player_.m_Stamina = kBaseMaxStamina;
-    player_.m_Weight.BodyWeight = 0.0f;
+    player_.m_Weight.FrameWeight = 0.0f;
     player_.m_Weight.Capacity = kPlayerCapacity;
     player_.m_SpeedScale = 1.0f;
     player_.m_StaggerResist = 20.0f;
@@ -67,8 +68,9 @@ Entity MakeSkeleton(Emerald::Vec2 position)
     enemy_.m_Health = 48.0f;
     enemy_.m_MaxStamina = 80.0f;
     enemy_.m_Stamina = 80.0f;
-    enemy_.m_Weight.BodyWeight = 28.0f; // rusty mail: Heavy on its own frame
+    enemy_.m_Weight.FrameWeight = 28.0f; // rusty mail: Heavy on its own frame
     enemy_.m_Weight.Capacity = 40.0f;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
     enemy_.m_MaxPoise = 42.0f;
     enemy_.m_Poise = 42.0f;
     enemy_.m_SpeedScale = 0.72f;
@@ -89,8 +91,9 @@ Entity MakeGoblin(Emerald::Vec2 position)
     enemy_.m_Health = 28.0f;
     enemy_.m_MaxStamina = 90.0f;
     enemy_.m_Stamina = 90.0f;
-    enemy_.m_Weight.BodyWeight = 8.0f;
+    enemy_.m_Weight.FrameWeight = 8.0f;
     enemy_.m_Weight.Capacity = 20.0f;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
     enemy_.m_MaxPoise = 18.0f;
     enemy_.m_Poise = 18.0f;
     enemy_.m_SpeedScale = 1.05f;

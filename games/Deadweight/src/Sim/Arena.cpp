@@ -172,9 +172,9 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
         }
     }
     if (command.DesperateEscape) {
-        const std::vector<ItemId> dropped_ = m_Player.m_Inventory.DropBackpack();
-        if (!dropped_.empty()) {
-            m_Loot.SpawnMany(dropped_, m_Player.m_Body.Position);
+        const DroppedBackpack dropped_ = m_Player.m_Inventory.DropBackpack();
+        if (dropped_.Dropped) {
+            m_Loot.SpawnPack(dropped_, m_Player.m_Body.Position);
             PushEvent(SimEventKind::Drop, m_Player.m_Body.Position);
             PushText(m_Player.m_Body.Position, "ESCAPE", {0.45f, 0.95f, 0.70f, 1.0f});
         }
@@ -289,7 +289,8 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
     if (enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive) {
         if (enemy.m_Kind == EntityKind::Goblin) {
             const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
-            if (!enemy.m_Inventory.GetBackpack().empty() && dist_ < 90.0f)
+            if ((enemy.m_Inventory.HasBackpack() || !enemy.m_Inventory.GetOtherCarried().empty()) &&
+                dist_ < 90.0f)
                 wish_ = dist_ < 70.0f ? side_ * 0.7f - enemy.m_Body.Facing * 0.2f : enemy.m_Body.Facing;
             else if (dist_ > 78.0f)
                 wish_ = enemy.m_Body.Facing;
@@ -311,23 +312,36 @@ void Arena::UpdateGreed(Entity& enemy)
     if (!enemy.m_Greed.SeeksLoot || enemy.m_Combat.Phase != ActionPhase::Idle)
         return;
 
-    GroundItem* nearest_ =
+    GroundItem* nearestItem_ =
         m_Loot.FindNearest(enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
-    if (nearest_ == nullptr)
+    GroundPack* nearestPack_ = m_Loot.FindNearestPack(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
+                                                      enemy.m_Greed.MinGreedValue);
+    const f32 itemDist_ =
+        nearestItem_ != nullptr ? Distance(enemy.m_Body.Position, nearestItem_->Position) : 1.0e9f;
+    const f32 packDist_ =
+        nearestPack_ != nullptr ? Distance(enemy.m_Body.Position, nearestPack_->Position) : 1.0e9f;
+    if (nearestItem_ == nullptr && nearestPack_ == nullptr)
         return;
 
-    const f32 lootDist_ = Distance(enemy.m_Body.Position, nearest_->Position);
+    const bool takePack_ = nearestPack_ != nullptr && packDist_ <= itemDist_;
+    const Emerald::Vec2 lootPos_ = takePack_ ? nearestPack_->Position : nearestItem_->Position;
+    const f32 lootDist_ = takePack_ ? packDist_ : itemDist_;
     if (lootDist_ <= enemy.m_Body.Radius + enemy.m_Greed.PickupRange) {
-        if (m_Loot.TryPickupOne(enemy.m_Inventory, *nearest_)) {
+        const bool picked_ = takePack_ ? m_Loot.TryPickupPack(enemy.m_Inventory, *nearestPack_)
+                                       : m_Loot.TryPickupOne(enemy.m_Inventory, *nearestItem_);
+        if (picked_) {
             enemy.RefreshWeight();
-            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(nearest_->Id).Weight);
+            const f32 stolenWeight_ =
+                takePack_ ? enemy.m_Inventory.BackpackWeight() + enemy.m_Inventory.OtherCarriedWeight()
+                          : GetItem(nearestItem_->Id).Weight;
+            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, stolenWeight_);
             PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
         }
         return;
     }
 
     if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) > enemy.m_Greed.CautionPlayerRange)
-        enemy.m_Body.Facing = SafeFacing(nearest_->Position - enemy.m_Body.Position);
+        enemy.m_Body.Facing = SafeFacing(lootPos_ - enemy.m_Body.Position);
 }
 
 void Arena::ResolveAttack(Entity& attacker, Entity& defender)
@@ -474,7 +488,7 @@ bool Arena::DebugForcePlayerHit(usize enemyIndex)
 
 void Arena::DebugGivePlayerItem(ItemId item)
 {
-    m_Player.m_Inventory.AddToBackpack(item);
+    m_Player.m_Inventory.AddCarried(item);
     m_Player.RefreshWeight();
 }
 
@@ -521,7 +535,7 @@ bool Arena::TryLootNearby()
     if (m_ChestClosed && Distance(m_Player.m_Body.Position, m_ChestPosition) <= kPlayerLootRange) {
         m_ChestClosed = false;
         for (ItemId item_ : kChestLoot)
-            m_Player.m_Inventory.AddToBackpack(item_);
+            m_Player.m_Inventory.AddCarried(item_);
         PushEvent(SimEventKind::Loot, m_ChestPosition);
         PushText(m_ChestPosition, "LOOT", {0.98f, 0.84f, 0.28f, 1.0f});
         looted_ = true;
@@ -540,9 +554,12 @@ bool Arena::TryLootNearby()
 
 void Arena::DropEntityLoot(Entity& entity)
 {
-    const std::vector<ItemId> dropped_ = entity.m_Inventory.DropBackpack();
-    if (!dropped_.empty())
-        m_Loot.SpawnMany(dropped_, entity.m_Body.Position);
+    const DroppedBackpack dropped_ = entity.m_Inventory.DropBackpack();
+    if (dropped_.Dropped)
+        m_Loot.SpawnPack(dropped_, entity.m_Body.Position);
+    const std::vector<ItemId> loose_ = entity.m_Inventory.DumpOtherCarried();
+    if (!loose_.empty())
+        m_Loot.SpawnMany(loose_, entity.m_Body.Position);
     entity.RefreshWeight();
 }
 

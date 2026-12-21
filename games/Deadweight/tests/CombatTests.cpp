@@ -119,11 +119,15 @@ TEST(GoblinPickupAppliesSharedWeightPenalty)
 
     goblin_ = arena_.DebugEnemy(2);
     CHECK(goblin_ != nullptr);
-    CHECK(!goblin_->m_Inventory.GetBackpack().empty());
+    CHECK(!goblin_->m_Inventory.GetOtherCarried().empty() || goblin_->m_Inventory.HasBackpack());
+    CHECK(goblin_->m_Weight.OtherCarriedWeight > 0.0f || goblin_->m_Weight.BackpackWeight > 0.0f);
     CHECK(goblin_->Stats().Tier != before_ || goblin_->m_Weight.TotalWeight() > 8.0f);
     CHECK(goblin_->Stats().MoveSpeedMul < speedBefore_ ||
           goblin_->Stats().Tier == WeightTier::Overloaded);
     CHECK(goblin_->m_Weight.TotalWeight() > 8.0f);
+    CHECK_NEAR(goblin_->m_Weight.TotalWeight(), goblin_->m_Weight.EquippedWeight +
+                                                   goblin_->m_Weight.BackpackWeight +
+                                                   goblin_->m_Weight.OtherCarriedWeight);
 }
 
 TEST(StaminaRegenIsSlowerWhenOverloaded)

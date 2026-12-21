@@ -80,6 +80,10 @@ public:
     {
         return m_Loot.GetItems();
     }
+    [[nodiscard]] const std::vector<GroundPack>& GetGroundPacks() const
+    {
+        return m_Loot.GetPacks();
+    }
     [[nodiscard]] const std::vector<FloatingText>& GetFloatingTexts() const
     {
         return m_FloatingTexts;

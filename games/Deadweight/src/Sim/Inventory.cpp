@@ -9,12 +9,40 @@ BackpackSpec DefaultBackpack()
     return BackpackSpec{};
 }
 
+BackpackSpec LeatherPack()
+{
+    BackpackSpec spec_{};
+    spec_.Kind = BackpackKind::LeatherPack;
+    spec_.Name = "LEATHER PACK";
+    spec_.BaseWeight = 8.0f;
+    spec_.TheftResist = 0.25f;
+    spec_.DamageProtection = 0.10f;
+    spec_.ContentsWeightMul = 0.95f;
+    spec_.SlotLimit = 20;
+    return spec_;
+}
+
 void Inventory::Clear()
 {
     m_Weapon = ItemId::None;
     m_Offhand = ItemId::None;
     m_Armor = ItemId::None;
     m_Backpack.clear();
+    m_OtherCarried.clear();
+    m_BackpackSpec = DefaultBackpack();
+    m_HasBackpack = true;
+}
+
+void Inventory::WearBackpack(BackpackSpec spec)
+{
+    m_BackpackSpec = spec;
+    m_HasBackpack = true;
+}
+
+void Inventory::LeaveWithoutBackpack()
+{
+    m_Backpack.clear();
+    m_HasBackpack = false;
 }
 
 ItemId Inventory::GetEquipped(EquipSlot slot) const
@@ -30,7 +58,15 @@ bool Inventory::HasInBackpack(ItemId item) const
 
 bool Inventory::CanAccept(ItemId item) const
 {
-    return item != ItemId::None && m_Backpack.size() < m_BackpackSpec.SlotLimit;
+    return m_HasBackpack && item != ItemId::None && m_Backpack.size() < m_BackpackSpec.SlotLimit;
+}
+
+f32 Inventory::SumItemWeight(const std::vector<ItemId>& items)
+{
+    f32 weight_ = 0.0f;
+    for (ItemId item_ : items)
+        weight_ += GetItem(item_).Weight;
+    return weight_;
 }
 
 f32 Inventory::EquippedWeight() const
@@ -40,15 +76,19 @@ f32 Inventory::EquippedWeight() const
 
 f32 Inventory::BackpackWeight() const
 {
-    f32 weight_ = 0.0f;
-    for (ItemId item_ : m_Backpack)
-        weight_ += GetItem(item_).Weight;
-    return weight_ * m_BackpackSpec.ContentsWeightMul;
+    if (!m_HasBackpack)
+        return 0.0f;
+    return m_BackpackSpec.BaseWeight + SumItemWeight(m_Backpack) * m_BackpackSpec.ContentsWeightMul;
+}
+
+f32 Inventory::OtherCarriedWeight() const
+{
+    return SumItemWeight(m_OtherCarried);
 }
 
 f32 Inventory::TotalWeight() const
 {
-    return EquippedWeight() + BackpackWeight();
+    return EquippedWeight() + BackpackWeight() + OtherCarriedWeight();
 }
 
 f32 Inventory::ArmorRating() const
@@ -80,6 +120,21 @@ bool Inventory::AddToBackpack(ItemId item)
     return true;
 }
 
+bool Inventory::AddOtherCarried(ItemId item)
+{
+    if (item == ItemId::None)
+        return false;
+    m_OtherCarried.push_back(item);
+    return true;
+}
+
+bool Inventory::AddCarried(ItemId item)
+{
+    if (m_HasBackpack)
+        return AddToBackpack(item);
+    return AddOtherCarried(item);
+}
+
 bool Inventory::EquipFromBackpack(ItemId item)
 {
     const ItemDef& def_ = GetItem(item);
@@ -87,17 +142,26 @@ bool Inventory::EquipFromBackpack(ItemId item)
         def_.Kind != ItemKind::Armor)
         return false;
 
-    const auto found_ = std::find(m_Backpack.begin(), m_Backpack.end(), item);
-    if (found_ == m_Backpack.end())
-        return false;
+    auto found_ = std::find(m_Backpack.begin(), m_Backpack.end(), item);
+    std::vector<ItemId>* source_ = &m_Backpack;
+    if (found_ == m_Backpack.end()) {
+        found_ = std::find(m_OtherCarried.begin(), m_OtherCarried.end(), item);
+        if (found_ == m_OtherCarried.end())
+            return false;
+        source_ = &m_OtherCarried;
+    }
 
     ItemId* slot_ = SlotRef(SlotFor(def_.Kind));
     if (slot_ == nullptr)
         return false;
 
-    m_Backpack.erase(found_);
-    if (*slot_ != ItemId::None)
-        m_Backpack.push_back(*slot_);
+    source_->erase(found_);
+    if (*slot_ != ItemId::None) {
+        if (m_HasBackpack)
+            m_Backpack.push_back(*slot_);
+        else
+            m_OtherCarried.push_back(*slot_);
+    }
     *slot_ = item;
     return true;
 }
@@ -107,9 +171,13 @@ bool Inventory::Unequip(EquipSlot slot)
     ItemId* slot_ = SlotRef(slot);
     if (slot_ == nullptr || *slot_ == ItemId::None)
         return false;
-    if (!CanAccept(*slot_))
-        return false;
-    m_Backpack.push_back(*slot_);
+    if (m_HasBackpack) {
+        if (!CanAccept(*slot_))
+            return false;
+        m_Backpack.push_back(*slot_);
+    } else {
+        m_OtherCarried.push_back(*slot_);
+    }
     *slot_ = ItemId::None;
     return true;
 }
@@ -123,21 +191,29 @@ bool Inventory::ToggleGear(ItemId item)
     const EquipSlot slot_ = SlotFor(def_.Kind);
     if (GetEquipped(slot_) == item)
         return Unequip(slot_);
-    if (HasInBackpack(item))
+    if (HasInBackpack(item) ||
+        std::find(m_OtherCarried.begin(), m_OtherCarried.end(), item) != m_OtherCarried.end())
         return EquipFromBackpack(item);
     return false;
 }
 
 ItemId Inventory::ConsumeFirst()
 {
-    for (usize i_ = 0; i_ < m_Backpack.size(); ++i_) {
-        if (GetItem(m_Backpack[i_]).Kind != ItemKind::Consumable)
-            continue;
-        const ItemId item_ = m_Backpack[i_];
-        m_Backpack.erase(m_Backpack.begin() + static_cast<isize>(i_));
-        return item_;
-    }
-    return ItemId::None;
+    auto takeConsumable_ = [](std::vector<ItemId>& items) -> ItemId {
+        for (usize i_ = 0; i_ < items.size(); ++i_) {
+            if (GetItem(items[i_]).Kind != ItemKind::Consumable)
+                continue;
+            const ItemId item_ = items[i_];
+            items.erase(items.begin() + static_cast<isize>(i_));
+            return item_;
+        }
+        return ItemId::None;
+    };
+
+    const ItemId fromPack_ = takeConsumable_(m_Backpack);
+    if (fromPack_ != ItemId::None)
+        return fromPack_;
+    return takeConsumable_(m_OtherCarried);
 }
 
 u32 Inventory::Count(ItemId item) const
@@ -147,18 +223,33 @@ u32 Inventory::Count(ItemId item) const
         if (held_ == item)
             ++count_;
     }
+    for (ItemId held_ : m_OtherCarried) {
+        if (held_ == item)
+            ++count_;
+    }
     return count_;
 }
 
 ItemId Inventory::DropLast()
 {
-    for (usize i_ = m_Backpack.size(); i_ > 0; --i_) {
-        const ItemId item_ = m_Backpack[i_ - 1];
-        if (HasItemFlag(item_, ItemFlag::Bound))
-            continue;
-        m_Backpack.erase(m_Backpack.begin() + static_cast<isize>(i_ - 1));
-        return item_;
-    }
+    auto dropFrom_ = [](std::vector<ItemId>& items) -> ItemId {
+        for (usize i_ = items.size(); i_ > 0; --i_) {
+            const ItemId item_ = items[i_ - 1];
+            if (HasItemFlag(item_, ItemFlag::Bound))
+                continue;
+            items.erase(items.begin() + static_cast<isize>(i_ - 1));
+            return item_;
+        }
+        return ItemId::None;
+    };
+
+    const ItemId fromPack_ = dropFrom_(m_Backpack);
+    if (fromPack_ != ItemId::None)
+        return fromPack_;
+    const ItemId fromLoose_ = dropFrom_(m_OtherCarried);
+    if (fromLoose_ != ItemId::None)
+        return fromLoose_;
+
     if (m_Armor != ItemId::None && !HasItemFlag(m_Armor, ItemFlag::Bound)) {
         const ItemId item_ = m_Armor;
         m_Armor = ItemId::None;
@@ -177,18 +268,65 @@ ItemId Inventory::DropLast()
     return ItemId::None;
 }
 
-std::vector<ItemId> Inventory::DropBackpack()
+DroppedBackpack Inventory::DropBackpack()
 {
-    std::vector<ItemId> dropped_;
+    DroppedBackpack dropped_{};
+    if (!m_HasBackpack)
+        return dropped_;
+
+    dropped_.Dropped = true;
+    dropped_.Spec = m_BackpackSpec;
     std::vector<ItemId> kept_;
     for (ItemId item_ : m_Backpack) {
         if (HasItemFlag(item_, ItemFlag::Bound))
             kept_.push_back(item_);
         else
+            dropped_.Contents.push_back(item_);
+    }
+    m_Backpack.clear();
+    m_OtherCarried.insert(m_OtherCarried.end(), kept_.begin(), kept_.end());
+    m_HasBackpack = false;
+    return dropped_;
+}
+
+std::vector<ItemId> Inventory::DumpOtherCarried()
+{
+    std::vector<ItemId> dropped_;
+    std::vector<ItemId> kept_;
+    for (ItemId item_ : m_OtherCarried) {
+        if (HasItemFlag(item_, ItemFlag::Bound))
+            kept_.push_back(item_);
+        else
             dropped_.push_back(item_);
     }
-    m_Backpack = std::move(kept_);
+    m_OtherCarried = std::move(kept_);
     return dropped_;
+}
+
+bool Inventory::RecoverBackpack(const DroppedBackpack& pack)
+{
+    if (!pack.Dropped || m_HasBackpack)
+        return false;
+    if (pack.Contents.size() > pack.Spec.SlotLimit)
+        return false;
+    m_BackpackSpec = pack.Spec;
+    m_Backpack = pack.Contents;
+    m_HasBackpack = true;
+    return true;
+}
+
+u32 Inventory::TakePackContents(DroppedBackpack& pack)
+{
+    u32 taken_ = 0;
+    std::vector<ItemId> kept_;
+    for (ItemId item_ : pack.Contents) {
+        if (AddCarried(item_))
+            ++taken_;
+        else
+            kept_.push_back(item_);
+    }
+    pack.Contents = std::move(kept_);
+    return taken_;
 }
 
 ItemId Inventory::StealOne()

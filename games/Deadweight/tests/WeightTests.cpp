@@ -72,19 +72,39 @@ TEST(WeightStatScalingAcrossTiers)
     CHECK(overloaded_.AttackRecoveryMul > heavy_.AttackRecoveryMul);
 }
 
+TEST(WeightFormulaSumsEquippedBackpackAndOther)
+{
+    WeightComponent load_{};
+    load_.Capacity = 100.0f;
+    load_.Refresh(10.0f, 20.0f, 5.0f);
+    CHECK_NEAR(load_.EquippedWeight, 10.0f);
+    CHECK_NEAR(load_.BackpackWeight, 20.0f);
+    CHECK_NEAR(load_.OtherCarriedWeight, 5.0f);
+    CHECK_NEAR(load_.TotalWeight(), 35.0f);
+    CHECK_NEAR(load_.Stats.LoadPercent, 35.0f);
+    CHECK(load_.Stats.Tier == WeightTier::Medium);
+
+    load_.FrameWeight = 8.0f;
+    load_.Refresh(10.0f, 4.0f, 0.0f);
+    CHECK_NEAR(load_.EquippedWeight, 18.0f); // frame + gear
+    CHECK_NEAR(load_.TotalWeight(), 22.0f);
+}
+
 TEST(WeightComponentUsesSharedRules)
 {
     WeightComponent player_{};
     player_.Capacity = 100.0f;
-    player_.Refresh(10.0f);
+    player_.Refresh(10.0f, 0.0f, 0.0f);
     CHECK(player_.Stats.Tier == WeightTier::Light);
 
     WeightComponent goblin_{};
-    goblin_.BodyWeight = 8.0f;
+    goblin_.FrameWeight = 8.0f;
     goblin_.Capacity = 20.0f;
-    goblin_.Refresh(0.0f);
+    goblin_.Refresh(0.0f, 0.0f, 0.0f);
     CHECK(goblin_.Stats.Tier == WeightTier::Medium); // 8/20 = 40%
-    goblin_.Refresh(22.0f);                          // stolen gold idol
+    goblin_.Refresh(0.0f, 0.0f, 22.0f);               // stolen gold idol as Wc
+    CHECK_NEAR(goblin_.OtherCarriedWeight, 22.0f);
+    CHECK_NEAR(goblin_.TotalWeight(), 30.0f);
     CHECK(goblin_.Stats.Tier == WeightTier::Overloaded);
     CHECK(goblin_.Stats.MoveSpeedMul < StatsForTier(WeightTier::Medium).MoveSpeedMul);
 }

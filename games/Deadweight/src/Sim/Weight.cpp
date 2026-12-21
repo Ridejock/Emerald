@@ -161,9 +161,11 @@ WeightStats StatsForLoad(f32 weight, f32 capacity)
     return stats_;
 }
 
-void WeightComponent::Refresh(f32 carryWeight)
+void WeightComponent::Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight)
 {
-    CarryWeight = carryWeight;
+    EquippedWeight = FrameWeight + equippedWeight;
+    BackpackWeight = backpackWeight;
+    OtherCarriedWeight = otherCarriedWeight;
     Stats = StatsForLoad(TotalWeight(), Capacity);
 }
 

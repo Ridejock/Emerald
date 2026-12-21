@@ -4,9 +4,18 @@
 
 namespace Deadweight {
 
+f32 PackGreedValue(const DroppedBackpack& pack)
+{
+    f32 value_ = pack.Spec.BaseWeight;
+    for (ItemId item_ : pack.Contents)
+        value_ += GetItem(item_).GreedValue;
+    return value_;
+}
+
 void LootWorld::Clear()
 {
     m_Items.clear();
+    m_Packs.clear();
 }
 
 void LootWorld::Spawn(ItemId item, Emerald::Vec2 position)
@@ -27,6 +36,17 @@ void LootWorld::SpawnMany(const std::vector<ItemId>& items, Emerald::Vec2 positi
         Spawn(item_, position + Emerald::Vec2(offset_, 10.0f));
         offset_ += 14.0f;
     }
+}
+
+void LootWorld::SpawnPack(const DroppedBackpack& pack, Emerald::Vec2 position)
+{
+    if (!pack.Dropped)
+        return;
+    GroundPack ground_{};
+    ground_.Pack = pack;
+    ground_.Position = position;
+    ground_.Alive = true;
+    m_Packs.push_back(ground_);
 }
 
 GroundItem* LootWorld::FindNearest(Emerald::Vec2 position, f32 range, f32 minGreedValue)
@@ -52,18 +72,65 @@ const GroundItem* LootWorld::FindNearest(Emerald::Vec2 position, f32 range, f32 
     return const_cast<LootWorld*>(this)->FindNearest(position, range, minGreedValue);
 }
 
+GroundPack* LootWorld::FindNearestPack(Emerald::Vec2 position, f32 range, f32 minGreedValue)
+{
+    GroundPack* best_ = nullptr;
+    f32 bestDist_ = range;
+    for (GroundPack& pack_ : m_Packs) {
+        if (!pack_.Alive)
+            continue;
+        if (PackGreedValue(pack_.Pack) < minGreedValue)
+            continue;
+        const f32 dist_ = Emerald::Distance(position, pack_.Position);
+        if (dist_ <= bestDist_) {
+            bestDist_ = dist_;
+            best_ = &pack_;
+        }
+    }
+    return best_;
+}
+
+const GroundPack* LootWorld::FindNearestPack(Emerald::Vec2 position, f32 range,
+                                             f32 minGreedValue) const
+{
+    return const_cast<LootWorld*>(this)->FindNearestPack(position, range, minGreedValue);
+}
+
 bool LootWorld::TryPickupOne(Inventory& inventory, GroundItem& item)
 {
-    if (!item.Alive || !inventory.AddToBackpack(item.Id))
+    if (!item.Alive || !inventory.AddCarried(item.Id))
         return false;
     item.Alive = false;
     return true;
+}
+
+bool LootWorld::TryPickupPack(Inventory& inventory, GroundPack& pack)
+{
+    if (!pack.Alive || !pack.Pack.Dropped)
+        return false;
+    if (!inventory.HasBackpack()) {
+        if (!inventory.RecoverBackpack(pack.Pack))
+            return false;
+        pack.Alive = false;
+        return true;
+    }
+    return inventory.TakePackContents(pack.Pack) > 0;
 }
 
 u32 LootWorld::PickupNearby(Inventory& inventory, Emerald::Vec2 position, f32 range,
                             f32 minGreedValue)
 {
     u32 taken_ = 0;
+    for (GroundPack& pack_ : m_Packs) {
+        if (!pack_.Alive)
+            continue;
+        if (PackGreedValue(pack_.Pack) < minGreedValue)
+            continue;
+        if (Emerald::Distance(position, pack_.Position) > range)
+            continue;
+        if (TryPickupPack(inventory, pack_))
+            ++taken_;
+    }
     for (GroundItem& item_ : m_Items) {
         if (!item_.Alive)
             continue;

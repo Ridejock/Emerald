@@ -55,8 +55,8 @@ as the player.
 
 Phase 0 is split so later work can extend the signature mechanic without rewriting the core:
 
-- `Weight` — shared load tiers for every creature
-- `Inventory` / backpack spec — theft resist, damage protection, and pack materials as data
+- `Weight` — shared load `W = We + Wb + Wc` for every creature
+- `Inventory` / backpack spec — pack `BaseWeight`, theft resist, damage protection, and materials as data
 - `Loot` — physical ground items, pickup, drop, and greed thresholds
 - `Entity` — player, skeleton, and goblin share body, vitals, combat, and carry weight
 - `Movement` — eight-directional acceleration and arena collision

@@ -2,6 +2,11 @@
 
 // Reusable carry-weight component. Players and enemies share the same four tiers, so a goblin
 // that picks up dropped treasure slows down under the same rules as the player.
+//
+// Central load: W = We + Wb + Wc
+//   We = equipped / worn weight (gear, plus innate frame weight on creatures)
+//   Wb = backpack weight, including the pack itself
+//   Wc = other carried items (loose loot, stolen goods outside a pack)
 
 #include <Emerald/Core/Defines.h>
 
@@ -61,15 +66,21 @@ struct WeightStats {
     bool DodgeIsBrace = false;
 };
 
-// Live load on one creature: innate body/armor weight plus whatever it is carrying.
+// Live load on one creature. Movement, combat, and AI read Stats / TotalWeight from here;
+// they never recompute W themselves.
 struct WeightComponent {
-    f32 BodyWeight = 0.0f;
-    f32 CarryWeight = 0.0f;
+    f32 FrameWeight = 0.0f;          // innate worn weight, folded into We on Refresh
+    f32 EquippedWeight = 0.0f;       // We
+    f32 BackpackWeight = 0.0f;       // Wb
+    f32 OtherCarriedWeight = 0.0f;   // Wc
     f32 Capacity = kPlayerCapacity;
     WeightStats Stats{};
 
-    void Refresh(f32 carryWeight);
-    [[nodiscard]] f32 TotalWeight() const { return BodyWeight + CarryWeight; }
+    void Refresh(f32 equippedWeight, f32 backpackWeight, f32 otherCarriedWeight);
+    [[nodiscard]] f32 TotalWeight() const
+    {
+        return EquippedWeight + BackpackWeight + OtherCarriedWeight;
+    }
 };
 
 [[nodiscard]] f32 LoadPercent(f32 weight, f32 capacity);

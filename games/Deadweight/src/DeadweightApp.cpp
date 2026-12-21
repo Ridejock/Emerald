@@ -250,6 +250,17 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                       Deadweight::GetItem(item_.Id).Name, {0.90f, 0.90f, 0.85f, 1.0f}, 1);
     }
 
+    for (const Deadweight::GroundPack& pack_ : m_Arena.GetGroundPacks()) {
+        if (!pack_.Alive)
+            continue;
+        renderer.FillRect(pack_.Position - Vec2(8.0f, 7.0f), {16.0f, 14.0f},
+                          {0.55f, 0.38f, 0.18f, 1.0f});
+        renderer.DrawRect(pack_.Position - Vec2(8.0f, 7.0f), {16.0f, 14.0f},
+                          {0.28f, 0.18f, 0.08f, 1.0f});
+        DrawDebugText(renderer, pack_.Position + Vec2(-18.0f, 10.0f), pack_.Pack.Spec.Name,
+                      {0.95f, 0.82f, 0.45f, 1.0f}, 1);
+    }
+
     for (const Entity& enemy_ : m_Arena.GetEnemies()) {
         const Vec4 color_ = enemy_.m_Kind == EntityKind::Skeleton ? Vec4{0.82f, 0.82f, 0.78f, 1.0f}
                                                                : Vec4{0.38f, 0.72f, 0.32f, 1.0f};
@@ -258,7 +269,7 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
             renderer.DrawMeter(enemy_.m_Body.Position + Vec2(-12.0f, -enemy_.m_Body.Radius - 10.0f),
                                {24.0f, 4.0f}, enemy_.m_Health / enemy_.m_MaxHealth,
                                {0.85f, 0.25f, 0.22f, 1.0f});
-            if (!enemy_.m_Inventory.GetBackpack().empty()) {
+            if (enemy_.m_Inventory.HasBackpack() || !enemy_.m_Inventory.GetOtherCarried().empty()) {
                 DrawDebugText(renderer, enemy_.m_Body.Position + Vec2(-10.0f, enemy_.m_Body.Radius + 4.0f),
                               "BAG", {0.95f, 0.82f, 0.30f, 1.0f}, 1);
             }
@@ -292,6 +303,11 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
         std::to_string(static_cast<int>(player_.m_Weight.Capacity + 0.5f)) + "  " +
         std::to_string(static_cast<int>(stats_.LoadPercent + 0.5f)) + "%  " + TierName(stats_.Tier);
     DrawDebugText(renderer, {16.0f, 48.0f}, weightLine_, TierColor(stats_.Tier), 1);
+    const std::string partsLine_ =
+        "We " + std::to_string(static_cast<int>(player_.m_Weight.EquippedWeight + 0.5f)) + "  Wb " +
+        std::to_string(static_cast<int>(player_.m_Weight.BackpackWeight + 0.5f)) + "  Wc " +
+        std::to_string(static_cast<int>(player_.m_Weight.OtherCarriedWeight + 0.5f));
+    DrawDebugText(renderer, {300.0f, 48.0f}, partsLine_, {0.75f, 0.75f, 0.70f, 1.0f}, 1);
 
     const std::string gearLine_ =
         std::string("GEAR  ") + Deadweight::GetItem(inventory_.GetEquipped(EquipSlot::Weapon)).Name +
@@ -312,11 +328,17 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
     if (m_ShowInventory) {
         renderer.FillPanel({8.0f, 148.0f}, {280.0f, 150.0f}, {0.05f, 0.05f, 0.06f, 0.88f},
                            {0.45f, 0.40f, 0.32f, 1.0f});
-        DrawDebugText(renderer, {16.0f, 156.0f}, inventory_.GetBackpackSpec().Name,
+        DrawDebugText(renderer, {16.0f, 156.0f},
+                      inventory_.HasBackpack() ? inventory_.GetBackpackSpec().Name : "NO PACK",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);
         f32 y_ = 172.0f;
-        if (inventory_.GetBackpack().empty()) {
+        if (!inventory_.HasBackpack()) {
+            DrawDebugText(renderer, {16.0f, y_}, "PACK DROPPED  E TO RECOVER",
+                          {0.60f, 0.60f, 0.58f, 1.0f}, 1);
+            y_ += 14.0f;
+        } else if (inventory_.GetBackpack().empty()) {
             DrawDebugText(renderer, {16.0f, y_}, "(EMPTY)", {0.60f, 0.60f, 0.58f, 1.0f}, 1);
+            y_ += 14.0f;
         } else {
             for (ItemId item_ : inventory_.GetBackpack()) {
                 const std::string line_ =
@@ -325,6 +347,13 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                 DrawDebugText(renderer, {16.0f, y_}, line_, {0.88f, 0.88f, 0.82f, 1.0f}, 1);
                 y_ += 14.0f;
             }
+        }
+        for (ItemId item_ : inventory_.GetOtherCarried()) {
+            const std::string line_ =
+                std::string("LOOSE ") + Deadweight::GetItem(item_).Name + "  " +
+                std::to_string(static_cast<int>(Deadweight::GetItem(item_).Weight)) + "W";
+            DrawDebugText(renderer, {16.0f, y_}, line_, {0.80f, 0.78f, 0.55f, 1.0f}, 1);
+            y_ += 14.0f;
         }
     }
 

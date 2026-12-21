@@ -3,6 +3,8 @@
 // Shared creature: player, skeleton and goblin all carry the same body, vitals, weight, combat,
 // inventory and greed. Kind only selects presentation and AI, not a separate ruleset.
 
+#include <vector>
+
 #include "Sim/Attacks.h"
 #include "Sim/Combat.h"
 #include "Sim/Inventory.h"
@@ -14,6 +16,12 @@ namespace Deadweight {
 
 enum class EntityKind : u8 { Player, Skeleton, Goblin, Rat };
 enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre };
+enum class EnemyAiState : u8 { Idle, Alert, Pursue, Attack, Scavenge, Escape, Return };
+
+inline constexpr i32 kDetectTiles = 5;
+inline constexpr i32 kCombatNoiseTiles = 3;
+inline constexpr i32 kLostTargetTicks = 480;
+inline constexpr i32 kNavRefreshTicks = 30;
 
 // Shared creature weight profile. Every creature uses the same fields; presets only fill data.
 struct CreatureDef {
@@ -55,7 +63,21 @@ struct Entity {
     f32 m_StaggerResist = 16.0f;
     f32 m_BaseCarryCapacity = kPlayerCapacity;
     u32 m_Id = 0;
+    i32 m_HomeRoom = -1;
+    i32 m_FleeRoom = -1;
     bool m_Alive = true;
+    bool m_Dormant = false;
+    bool m_HasFleeTarget = false;
+    Emerald::Vec2 m_FleeTarget{};
+    std::vector<ItemId> m_PlayerOwnedLoot;
+    EnemyAiState m_AiState = EnemyAiState::Idle;
+    Emerald::Vec2 m_HomePosition{};
+    Emerald::Vec2 m_LastKnownPlayer{};
+    Emerald::Vec2 m_NavWaypoint{};
+    i32 m_LostTargetTicks = 0;
+    i32 m_NavRefreshTicks = 0;
+    bool m_HasLastKnownPlayer = false;
+    bool m_HasNavWaypoint = false;
 
     void RefreshWeight();
     [[nodiscard]] const WeightStats& Stats() const { return m_Weight.Stats; }
@@ -96,5 +118,7 @@ struct StatPreview {
 [[nodiscard]] Entity MakeSkeleton(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeGoblin(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeRat(Emerald::Vec2 position);
+void EquipCreatureArmor(Entity& entity, ItemId armor);
+[[nodiscard]] Entity MakeEncounterEnemy(EntityKind kind, Emerald::Vec2 position, ItemId armor);
 
 } // namespace Deadweight

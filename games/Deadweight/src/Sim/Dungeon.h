@@ -1,7 +1,7 @@
 #pragma once
 
 // Room-based dungeon floor: seeded layout, walkable tiles, doorways, and spatial queries.
-// Phase 1.3 generates and traverses the floor only; encounters and loot placement stay later.
+// Encounters and loot placement live in Encounters; this module stays the layout authority.
 
 #include <utility>
 #include <vector>
@@ -93,6 +93,10 @@ public:
     [[nodiscard]] bool AllRoomsReachable() const;
     [[nodiscard]] bool HasWalkablePath(Emerald::Vec2 from, Emerald::Vec2 to) const;
     [[nodiscard]] std::vector<Emerald::Vec2> FindPath(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] bool HasLineOfSight(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] i32 WalkableTileDistance(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] bool IsCornerSafeStep(i32 x, i32 y, i32 nx, i32 ny) const;
+    [[nodiscard]] bool PathIsCornerSafe(const std::vector<Emerald::Vec2>& path) const;
     [[nodiscard]] u64 LayoutHash() const;
     [[nodiscard]] i32 CountRoomsOfType(RoomType type) const;
     [[nodiscard]] bool HasVariedShapes() const;

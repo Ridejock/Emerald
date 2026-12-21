@@ -999,6 +999,127 @@ bool DungeonFloor::HasWalkablePath(Vec2 from, Vec2 to) const
     return !FindPath(from, to).empty();
 }
 
+bool DungeonFloor::IsCornerSafeStep(i32 x, i32 y, i32 nx, i32 ny) const
+{
+    if (!IsWalkableTile(x, y) || !IsWalkableTile(nx, ny))
+        return false;
+    const i32 dx_ = nx - x;
+    const i32 dy_ = ny - y;
+    if (dx_ == 0 && dy_ == 0)
+        return true;
+    if (AbsI(dx_) + AbsI(dy_) == 1)
+        return true;
+    if (AbsI(dx_) == 1 && AbsI(dy_) == 1)
+        return IsWalkableTile(x + dx_, y) && IsWalkableTile(x, y + dy_);
+    return false;
+}
+
+bool DungeonFloor::PathIsCornerSafe(const std::vector<Vec2>& path) const
+{
+    if (path.empty())
+        return false;
+    for (usize i_ = 1; i_ < path.size(); ++i_) {
+        i32 x0_ = 0;
+        i32 y0_ = 0;
+        i32 x1_ = 0;
+        i32 y1_ = 0;
+        if (!WorldToTile(path[i_ - 1], x0_, y0_) || !WorldToTile(path[i_], x1_, y1_))
+            return false;
+        if (!IsWalkableTile(x0_, y0_) || !IsWalkableTile(x1_, y1_))
+            return false;
+        if (!IsCornerSafeStep(x0_, y0_, x1_, y1_))
+            return false;
+        if (AbsI(x1_ - x0_) + AbsI(y1_ - y0_) > 1)
+            return false;
+    }
+    return true;
+}
+
+bool DungeonFloor::HasLineOfSight(Vec2 from, Vec2 to) const
+{
+    i32 x0_ = 0;
+    i32 y0_ = 0;
+    i32 x1_ = 0;
+    i32 y1_ = 0;
+    if (!WorldToTile(from, x0_, y0_) || !WorldToTile(to, x1_, y1_))
+        return false;
+
+    i32 dx_ = AbsI(x1_ - x0_);
+    i32 dy_ = AbsI(y1_ - y0_);
+    const i32 sx_ = x0_ < x1_ ? 1 : -1;
+    const i32 sy_ = y0_ < y1_ ? 1 : -1;
+    i32 err_ = dx_ - dy_;
+    i32 x_ = x0_;
+    i32 y_ = y0_;
+    while (true) {
+        if (x_ != x0_ || y_ != y0_) {
+            const TileKind kind_ = TileAt(x_, y_);
+            if (kind_ == TileKind::Wall || kind_ == TileKind::Void)
+                return false;
+        }
+        if (x_ == x1_ && y_ == y1_)
+            return true;
+        const i32 e2_ = err_ * 2;
+        i32 nextX_ = x_;
+        i32 nextY_ = y_;
+        if (e2_ > -dy_) {
+            err_ -= dy_;
+            nextX_ += sx_;
+        }
+        if (e2_ < dx_) {
+            err_ += dx_;
+            nextY_ += sy_;
+        }
+        if (nextX_ != x_ && nextY_ != y_) {
+            if (!IsCornerSafeStep(x_, y_, nextX_, nextY_))
+                return false;
+        }
+        x_ = nextX_;
+        y_ = nextY_;
+    }
+}
+
+i32 DungeonFloor::WalkableTileDistance(Vec2 from, Vec2 to) const
+{
+    i32 sx_ = 0;
+    i32 sy_ = 0;
+    i32 tx_ = 0;
+    i32 ty_ = 0;
+    if (!WorldToTile(from, sx_, sy_) || !WorldToTile(to, tx_, ty_))
+        return -1;
+    if (!IsWalkableTile(sx_, sy_) || !IsWalkableTile(tx_, ty_))
+        return -1;
+    if (sx_ == tx_ && sy_ == ty_)
+        return 0;
+
+    std::vector<i32> dist_(m_Tiles.size(), -1);
+    std::queue<i32> queue_;
+    const i32 start_ = Index(sx_, sy_);
+    dist_[static_cast<usize>(start_)] = 0;
+    queue_.push(start_);
+    while (!queue_.empty()) {
+        const i32 current_ = queue_.front();
+        queue_.pop();
+        const i32 cx_ = current_ % m_Width;
+        const i32 cy_ = current_ / m_Width;
+        const i32 base_ = dist_[static_cast<usize>(current_)];
+        for (const auto& dir_ : kDirs) {
+            const i32 nx_ = cx_ + dir_[0];
+            const i32 ny_ = cy_ + dir_[1];
+            if (!IsWalkableTile(nx_, ny_))
+                continue;
+            const i32 next_ = Index(nx_, ny_);
+            if (dist_[static_cast<usize>(next_)] >= 0)
+                continue;
+            dist_[static_cast<usize>(next_)] = base_ + 1;
+            if (nx_ == tx_ && ny_ == ty_)
+                return base_ + 1;
+            queue_.push(next_);
+        }
+    }
+    return -1;
+}
+
 u64 DungeonFloor::LayoutHash() const
 {
     u64 hash_ = m_Seed ^ 0xD3AD1003C0FFEEULL;

@@ -1,12 +1,24 @@
-# Deadweight — Phase 1.3
+# Deadweight — Phase 1.4
 
-Room-based procedural dungeon generation and traversal, built on the Phase 1.2b weight-driven
-combat sandbox. Each floor is one persistent simulation: rooms, corridors, dropped packs, and
-loose items stay in place while you walk the whole layout.
+Room encounters, loot placement, and multi-room emergence on the Phase 1.3 seeded dungeon.
+Each floor is one persistent simulation: rooms, corridors, dropped packs, and loose items stay
+in place while you walk the whole layout. Doorways stay open during combat so you can retreat,
+kite, or chase a fleeing goblin. Retreating never resets enemy HP, stamina, stolen items, or
+positions, and more than one room can be `Contested` at once. Enemy awareness stays local:
+5-tile line of sight and 3-tile wall-blocked combat noise. Crossing a doorway does not wake a
+whole room or the rest of the floor. Goblins and rats keep scavenging with the shared weight
+system: stolen loot slows them, Ironbound packs stay rat-proof, and leaving the camera or
+current room never despawns an enemy.
 
-Phase 1.3 generates and traverses the floor only. Enemy encounters, room-clearing locks, and
-loot placement belong to Phase 1.4. Room roles (`Start`, `Combat`, `Loot`, `Boss`) are metadata
-and visual accents for now.
+The `Start` room is a sanctuary. Hostile enemies cannot cross its entrance, attacks cannot
+damage across that boundary, and retreating into `Start` does not heal the player or reset
+enemy HP. Safe-room rerolling is reserved for a later phase; `N` still rolls a playtest seed
+and `R` resets the current floor. The `Boss` chamber stays empty until Phase 1.7.
+
+Phase 1.4 does not include boss combat, merchant services, randomized loot progression,
+enemy reinforcements, dynamic difficulty scaling, faction warfare, dungeon rerolling, or
+floor transitions. `F6` still opens the original combat sandbox for isolated mechanical tests.
+`LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with encounters enabled.
 
 ## Build and run
 
@@ -44,9 +56,16 @@ Weapon swap: `C` on keyboard or `RB` on controller. `Q` stays Draught. `1`/`2`/`
 Skirmisher / Adventurer / Juggernaut. `Z`/`X`/`V` toggle sword / shield / armor, `G` drops the
 last item, Enter quits from pause.
 
-Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, and `F6` toggles the
-Phase 0/1.2 combat sandbox. The minimap in the top-right shows room roles (Start green, Combat
-stone, Loot gold, Boss crimson), corridors, the player, dropped packs, and the current seed.
+Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, `F6` toggles the
+Phase 0/1.2 combat sandbox, and `F7` toggles the developer minimap role reveal. By default the
+minimap hides undiscovered room roles behind faint dashed gray silhouettes. Discovered Start
+rooms are green, Loot rooms gold, Contested rooms crimson, and Cleared rooms slate with a white
+check. Corridors are muted gray, the player is a white dot, and dropped packs stay marked. `F7`
+restores the full role-colored debug map. Combat rooms use the
+Bone Patrol / Rat Nest / Goblin Ambush / Mixed Patrol / Infested Guardroom / Treasure Raiders
+templates. Loot rooms hold a treasure chest with the existing fixed chest contents and at most
+two light guards. Opened chests stay open for the rest of the floor. Randomized loot tables and
+equipment upgrades stay in Phase 1.5.
 
 Tab / D-pad Down opens the interactive inventory. The dungeon keeps running at 50% speed. WASD /
 arrows / D-pad move the selection, Enter / A / E confirm, left/right pick Equip, Unequip,
@@ -83,6 +102,8 @@ Phase 0 is split so later work can extend the signature mechanic without rewriti
   refresh encumbrance, then flee.
 - `Movement` — eight-directional acceleration and wall collision
 - `Dungeon` — seeded room graph (6–8 rooms), corridors, doorways, tile queries, and wall sliding
+- `Encounters` — deterministic room packs, loot caches, doorway-clear spawn validation, and
+  room state (`Undiscovered` / `Discovered` / `Contested` / `Cleared`)
 - `Combat` / `Attacks` — per-attack data (windup, active, recovery, damage, stamina, knockback,
   stagger). The Phase 0 sword moveset is Horizontal Slash and Overhead Slash. Stamina regen is
   20/sec after a 0.6s delay; reaching 0 enters Exhausted (no dodge or heavy, weaker block,

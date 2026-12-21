@@ -9,6 +9,7 @@
 #include <Emerald/Math/Vec4.h>
 
 #include "Sim/Dungeon.h"
+#include "Sim/Encounters.h"
 #include "Sim/Entity.h"
 
 namespace Deadweight {
@@ -78,7 +79,7 @@ public:
 
     void Reset();
     void LoadScenario(Scenario scenario);
-    void LoadDungeon(u64 seed, DungeonConfig config = {});
+    void LoadDungeon(u64 seed, DungeonConfig config = {}, bool populateEncounters = false);
     void EnterSandbox();
     void RerollDungeon();
     void Step(f32 dt, const PlayerCommand& command);
@@ -117,6 +118,16 @@ public:
     [[nodiscard]] Emerald::Vec2 GetWorldSize() const;
     [[nodiscard]] i32 FindRoomAt(Emerald::Vec2 position) const;
     [[nodiscard]] bool IsWalkable(Emerald::Vec2 position) const;
+    [[nodiscard]] bool IsSanctuary(Emerald::Vec2 position) const;
+    [[nodiscard]] RoomState GetRoomState(i32 roomId) const;
+    [[nodiscard]] i32 CountRoomsInState(RoomState state) const;
+    [[nodiscard]] const std::vector<ChestSpawn>& GetChests() const { return m_Chests; }
+    [[nodiscard]] i32 LivingEnemiesInRoom(i32 roomId) const;
+    [[nodiscard]] i32 SurvivingOriginalEnemies(i32 roomId) const;
+    [[nodiscard]] bool PopulatesEncounters() const { return m_PopulateEncounters; }
+    [[nodiscard]] bool HasLineOfSight(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] i32 WalkableTileDistance(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] EnemyAiState GetEnemyAiState(usize index) const;
     [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
     [[nodiscard]] bool CanEditEquipment() const;
     void SetInventoryOpen(bool open);
@@ -144,13 +155,18 @@ public:
     void SpawnGroundItem(ItemId item, Emerald::Vec2 position);
     void SpawnGroundPack(const DroppedBackpack& pack, Emerald::Vec2 position);
     usize DebugSpawnRat(Emerald::Vec2 position);
+    usize DebugSpawnGoblin(Emerald::Vec2 position);
     void DebugKillEnemy(usize index);
+    void DebugKillAllEnemies();
+    void DebugWakeAllEnemies();
     [[nodiscard]] usize LivingEnemyCount() const;
     Entity* DebugEnemy(usize index);
+    [[nodiscard]] const FloorPopulation& GetPopulation() const { return m_Population; }
 
 private:
     void SetupOrganic();
     void SetupDungeon();
+    void PopulateDungeonFloor();
     void ApplyDungeonLoadout(Scenario scenario);
     void ConstrainLoot();
     void SpawnEnemies();
@@ -159,7 +175,26 @@ private:
     void UpdatePlayer(f32 dt, const PlayerCommand& command);
     void UpdateEnemies(f32 dt);
     void UpdateEnemy(f32 dt, Entity& enemy);
+    void UpdateDungeonEnemy(f32 dt, Entity& enemy);
     void UpdateGreed(Entity& enemy);
+    [[nodiscard]] bool EnemyDetectsPlayer(const Entity& enemy) const;
+    [[nodiscard]] bool EnemyHearsCombatNoise(const Entity& enemy) const;
+    void RefreshEnemyNavigation(Entity& enemy, Emerald::Vec2 target);
+    void BroadcastCombatNoise(Emerald::Vec2 position);
+    void UpdateFloorProgress();
+    void UpdateRoomLifecycle();
+    void DiscoverRoom(i32 roomId);
+    void RefreshRoomState(i32 roomId);
+    void SpawnClearReward(i32 roomId);
+    bool TryOpenDungeonChest();
+    void ResetFloorProgress();
+    [[nodiscard]] bool EnemyIsCarryingLoot(const Entity& enemy) const;
+    [[nodiscard]] Emerald::Vec2 SteerEnemy(const Entity& enemy, Emerald::Vec2 target) const;
+    [[nodiscard]] Emerald::Vec2 ChooseFleeTarget(const Entity& enemy) const;
+    void RememberStolenItem(Entity& enemy, ItemId item, bool playerOwned);
+    void KeepEnemyOutOfSanctuary(Entity& enemy);
+    [[nodiscard]] Emerald::Vec2 SanctuaryHoldPosition() const;
+    [[nodiscard]] bool AttackCrossesSanctuary(const Entity& attacker, const Entity& defender) const;
     void ResolveAttack(Entity& attacker, Entity& defender);
     void ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& attack);
     void MoveEntity(Entity& entity, f32 dt, Emerald::Vec2 wish);
@@ -185,11 +220,18 @@ private:
     DungeonFloor m_Dungeon{};
     DungeonConfig m_DungeonConfig{};
     u64 m_DungeonSeed = kDefaultDungeonSeed;
+    bool m_PopulateEncounters = false;
     bool m_QueuedSwap = false;
     bool m_SwapPending = false;
     bool m_InventoryOpen = false;
     f32 m_InventoryTimeBank = 0.0f;
     ItemId m_SwapFrom = ItemId::None;
+    FloorPopulation m_Population{};
+    std::vector<ChestSpawn> m_Chests;
+    std::vector<RoomState> m_RoomStates;
+    std::vector<u8> m_ClearRewardSpawned;
+    bool m_CombatNoiseActive = false;
+    Emerald::Vec2 m_CombatNoisePosition{};
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();
     void AbortWeaponSwap();

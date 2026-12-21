@@ -379,11 +379,12 @@ const Emerald::Texture* DeadweightApp::FindSprite(const std::string& path)
 
 void DeadweightApp::DrawSpriteOrFallback(Emerald::Renderer2D& renderer, const std::string& path,
                                          Vec2 position, Vec2 origin, Vec4 fallback, bool flipX,
-                                         f32 rotation, Vec4 tint)
+                                         f32 rotation, Vec4 tint, Vec2 scale)
 {
     if (const Emerald::Texture* texture_ = FindSprite(path)) {
         renderer.DrawSprite(*texture_, position,
-                            {.Rotation = rotation,
+                            {.Scale = scale,
+                             .Rotation = rotation,
                              .Origin = origin,
                              .Tint = tint,
                              .FlipX = flipX,
@@ -606,10 +607,15 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                                  fallback_, face_.FlipX, 0.0f, tint_);
             if (entity_.m_Alive && entity_.m_Combat.Phase == ActionPhase::Active) {
                 const bool heavy_ = entity_.m_Combat.CurrentAttack.Heavy;
+                const bool thrust_ =
+                    entity_.m_Combat.CurrentAttack.Shape == Deadweight::AttackShape::ThrustCapsule;
                 const f32 aim_ = std::atan2(entity_.m_Body.Facing.y, entity_.m_Body.Facing.x);
+                const Vec2 fxAt_ = thrust_ ? entity_.m_Body.Position + entity_.m_Body.Facing * 14.0f
+                                           : entity_.m_Body.Position;
+                const Vec2 fxScale_ = thrust_ ? Vec2{0.72f, 0.28f} : Vec2{1.0f, 1.0f};
                 DrawSpriteOrFallback(renderer, heavy_ ? "fx/fx_slash_heavy.png" : "fx/fx_slash_light.png",
-                                     entity_.m_Body.Position, {0.5f, 0.5f}, {1.0f, 0.95f, 0.55f, 1.0f},
-                                     false, aim_);
+                                     fxAt_, {0.5f, 0.5f}, {1.0f, 0.95f, 0.55f, 1.0f}, false, aim_,
+                                     {1.0f, 1.0f, 1.0f, 1.0f}, fxScale_);
             }
             if (entity_.m_Alive && draw_.Kind == 3) {
                 renderer.DrawMeter(entity_.m_Body.Position + Vec2(-12.0f, -36.0f), {24.0f, 4.0f},

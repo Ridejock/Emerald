@@ -46,7 +46,10 @@ TEST(WeaponDefsMatchLockedMovesets)
     CHECK_NEAR(dagger_.Light.Active, 0.06f);
     CHECK_NEAR(dagger_.Light.Recovery, 0.12f);
     CHECK_NEAR(dagger_.Light.StaminaCost, 5.0f);
-    CHECK_NEAR(dagger_.Light.Damage, 12.0f);
+    CHECK_NEAR(dagger_.Light.Damage, 8.0f);
+    CHECK_NEAR(dagger_.Heavy.Damage, 16.0f);
+    CHECK_NEAR(dagger_.Light.LungeImpulse, 48.0f);
+    CHECK_NEAR(dagger_.Heavy.LungeImpulse, 105.0f);
     CHECK_NEAR(dagger_.Light.Stagger, 10.0f);
     CHECK(dagger_.Light.MaxTargets == 1);
     CHECK_NEAR(dagger_.Light.MoveMul, 0.85f);

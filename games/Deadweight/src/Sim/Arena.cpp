@@ -89,7 +89,7 @@ void Arena::SetupOrganic()
     m_Loot.Clear();
     m_Loot.Spawn(ItemId::Dagger, {96.0f, 168.0f});
     m_Loot.Spawn(ItemId::Sword, {128.0f, 168.0f});
-    m_Loot.Spawn(ItemId::Axe, {160.0f, 168.0f});
+    m_Loot.Spawn(ItemId::Axe, {146.0f, 148.0f});
     m_Loot.Spawn(ItemId::Warhammer, {192.0f, 168.0f});
     m_Loot.Spawn(ItemId::Shield, {118.0f, 200.0f});
     m_Loot.Spawn(ItemId::LightArmor, {96.0f, 248.0f});

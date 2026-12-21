@@ -95,11 +95,11 @@ const AttackDef kGoblinStab =
                1.0f, false, true);
 const AttackDef kDaggerLight =
     MakeAttack(AttackId::DaggerStab, "THRUST", AttackShape::ThrustCapsule, 0.08f, 0.06f, 0.12f, 5.0f,
-               12.0f, 10.0f, 80.0f, 38.0f, 0.0f, 14.0f, 0.0f, 0.0f, 1, 0.85f, 72.0f, 0.50f, 0.50f,
+               8.0f, 10.0f, 80.0f, 38.0f, 0.0f, 14.0f, 0.0f, 0.0f, 1, 0.85f, 48.0f, 0.50f, 0.50f,
                1.0f, false, true);
 const AttackDef kDaggerHeavy =
     MakeAttack(AttackId::DaggerDouble, "LUNGE STAB", AttackShape::ThrustCapsule, 0.16f, 0.08f, 0.20f,
-               14.0f, 24.0f, 22.0f, 110.0f, 46.0f, 0.0f, 16.0f, 0.0f, 0.0f, 1, 0.65f, 140.0f, 0.50f,
+               14.0f, 16.0f, 22.0f, 110.0f, 46.0f, 0.0f, 16.0f, 0.0f, 0.0f, 1, 0.65f, 105.0f, 0.50f,
                0.50f, 1.0f, true, false);
 
 const AttackDef* AttackTable()

@@ -8,6 +8,7 @@
 
 #include <Emerald/Math/Vec4.h>
 
+#include "Sim/Dungeon.h"
 #include "Sim/Entity.h"
 
 namespace Deadweight {
@@ -17,6 +18,7 @@ inline constexpr f32 kFixedStep = 1.0f / 120.0f;
 inline constexpr f32 kInventoryTimeScale = 0.5f;
 
 enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
+enum class PlayMode : u8 { Sandbox, Dungeon };
 
 enum class SimEventKind : u8 {
     Swing,
@@ -76,6 +78,9 @@ public:
 
     void Reset();
     void LoadScenario(Scenario scenario);
+    void LoadDungeon(u64 seed, DungeonConfig config = {});
+    void EnterSandbox();
+    void RerollDungeon();
     void Step(f32 dt, const PlayerCommand& command);
 
     [[nodiscard]] const Entity& GetPlayer() const { return m_Player; }
@@ -105,6 +110,13 @@ public:
     [[nodiscard]] f32 GetHitStop() const { return m_HitStop; }
     [[nodiscard]] f32 GetShake() const { return m_Shake; }
     [[nodiscard]] Scenario GetScenario() const { return m_Scenario; }
+    [[nodiscard]] PlayMode GetPlayMode() const { return m_PlayMode; }
+    [[nodiscard]] bool IsDungeonMode() const { return m_PlayMode == PlayMode::Dungeon; }
+    [[nodiscard]] const DungeonFloor& GetDungeon() const { return m_Dungeon; }
+    [[nodiscard]] u64 GetDungeonSeed() const { return m_DungeonSeed; }
+    [[nodiscard]] Emerald::Vec2 GetWorldSize() const;
+    [[nodiscard]] i32 FindRoomAt(Emerald::Vec2 position) const;
+    [[nodiscard]] bool IsWalkable(Emerald::Vec2 position) const;
     [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
     [[nodiscard]] bool CanEditEquipment() const;
     void SetInventoryOpen(bool open);
@@ -138,6 +150,9 @@ public:
 
 private:
     void SetupOrganic();
+    void SetupDungeon();
+    void ApplyDungeonLoadout(Scenario scenario);
+    void ConstrainLoot();
     void SpawnEnemies();
     void HandleMetaCommands(const PlayerCommand& command);
     void HandleInventoryCommands(const PlayerCommand& command);
@@ -166,6 +181,10 @@ private:
     f32 m_HitStop = 0.0f;
     f32 m_Shake = 0.0f;
     Scenario m_Scenario = Scenario::Organic;
+    PlayMode m_PlayMode = PlayMode::Sandbox;
+    DungeonFloor m_Dungeon{};
+    DungeonConfig m_DungeonConfig{};
+    u64 m_DungeonSeed = kDefaultDungeonSeed;
     bool m_QueuedSwap = false;
     bool m_SwapPending = false;
     bool m_InventoryOpen = false;

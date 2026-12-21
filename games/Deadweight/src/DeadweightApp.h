@@ -25,7 +25,10 @@ private:
     void CaptureAttackEdges();
     void PlayEvents();
     void DrawWorld(Emerald::Renderer2D& renderer);
+    void DrawDungeon(Emerald::Renderer2D& renderer);
     void DrawHud(Emerald::Renderer2D& renderer);
+    void DrawMinimap(Emerald::Renderer2D& renderer);
+    void SyncCameraToWorld();
     void HandleInventoryUi();
     void DrawInventoryPanel(Emerald::Renderer2D& renderer);
     void RebuildInventoryRows();

@@ -61,8 +61,41 @@ BackpackSpec EnchantedPack()
     spec_.BaseWeight = 6.0f;
     spec_.m_ContentsWeightMultiplier = 0.5f;
     spec_.m_RatProof = false;
+    spec_.m_Enchanted = true;
     spec_.SlotLimit = 40;
     return spec_;
+}
+
+BackpackSpec PouchPack()
+{
+    BackpackSpec spec_{};
+    spec_.Kind = BackpackKind::Pouch;
+    spec_.Name = "POUCH";
+    spec_.Capacity = 12.0f;
+    spec_.BaseWeight = 1.0f;
+    spec_.m_ContentsWeightMultiplier = 1.0f;
+    spec_.m_RatProof = false;
+    spec_.m_Enchanted = false;
+    spec_.SlotLimit = 12;
+    return spec_;
+}
+
+bool PackCanEnchant(BackpackKind kind)
+{
+    return kind == BackpackKind::Expedition || kind == BackpackKind::Ironbound;
+}
+
+BackpackSpec EnchantPack(BackpackSpec spec)
+{
+    if (!PackCanEnchant(spec.Kind))
+        return spec;
+    spec.m_Enchanted = true;
+    spec.m_ContentsWeightMultiplier = 0.5f;
+    if (spec.Kind == BackpackKind::Expedition)
+        spec.Name = "ENCHANTED EXPEDITION";
+    else
+        spec.Name = "ENCHANTED IRONBOUND";
+    return spec;
 }
 
 BackpackSpec DefaultBackpack()
@@ -73,6 +106,7 @@ BackpackSpec DefaultBackpack()
 void Inventory::Clear()
 {
     m_Weapon = ItemId::None;
+    m_Secondary = ItemId::None;
     m_Offhand = ItemId::None;
     m_Armor = ItemId::None;
     m_Backpack.clear();
@@ -127,7 +161,8 @@ f32 Inventory::SumItemWeight(const std::vector<ItemId>& items)
 
 f32 Inventory::EquippedWeight() const
 {
-    return GetItem(m_Weapon).Weight + GetItem(m_Offhand).Weight + GetItem(m_Armor).Weight;
+    return GetItem(m_Weapon).Weight + GetItem(m_Secondary).Weight + GetItem(m_Offhand).Weight +
+           GetItem(m_Armor).Weight;
 }
 
 f32 Inventory::ArmorWeight() const
@@ -155,7 +190,8 @@ f32 Inventory::TotalWeight() const
 
 f32 Inventory::ArmorRating() const
 {
-    return GetItem(m_Weapon).Armor + GetItem(m_Offhand).Armor + GetItem(m_Armor).Armor;
+    return GetItem(m_Weapon).Armor + GetItem(m_Secondary).Armor + GetItem(m_Offhand).Armor +
+           GetItem(m_Armor).Armor;
 }
 
 f32 Inventory::BlockBonus() const
@@ -170,8 +206,102 @@ f32 Inventory::DamageBonus() const
 
 f32 Inventory::PoiseBonus() const
 {
-    return GetItem(m_Weapon).PoiseBonus + GetItem(m_Offhand).PoiseBonus +
-           GetItem(m_Armor).PoiseBonus;
+    // Only equipped armor contributes poise. Backpack contents and loose treasure add none.
+    return GetItem(m_Armor).PoiseBonus;
+}
+
+ArmorTier Inventory::GetArmorTier() const
+{
+    return ArmorTierOf(m_Armor);
+}
+
+f32 Inventory::CursedStaminaRegenMul() const
+{
+    f32 mul_ = 1.0f;
+    auto apply_ = [&](ItemId item) {
+        if (IsCursed(item))
+            mul_ *= GetItem(item).StaminaRegenMul;
+    };
+    apply_(m_Weapon);
+    apply_(m_Secondary);
+    apply_(m_Offhand);
+    apply_(m_Armor);
+    for (ItemId item_ : m_Backpack)
+        apply_(item_);
+    for (ItemId item_ : m_OtherCarried)
+        apply_(item_);
+    return mul_;
+}
+
+f32 Inventory::CursedStaminaCostMul() const
+{
+    f32 mul_ = 1.0f;
+    auto apply_ = [&](ItemId item) {
+        if (IsCursed(item))
+            mul_ *= GetItem(item).StaminaCostMul;
+    };
+    apply_(m_Weapon);
+    apply_(m_Secondary);
+    apply_(m_Offhand);
+    apply_(m_Armor);
+    for (ItemId item_ : m_Backpack)
+        apply_(item_);
+    for (ItemId item_ : m_OtherCarried)
+        apply_(item_);
+    return mul_;
+}
+
+f32 Inventory::CursedDamageMul() const
+{
+    f32 mul_ = 1.0f;
+    auto apply_ = [&](ItemId item) {
+        if (IsCursed(item))
+            mul_ *= GetItem(item).DamageMul;
+    };
+    apply_(m_Weapon);
+    apply_(m_Secondary);
+    apply_(m_Offhand);
+    apply_(m_Armor);
+    for (ItemId item_ : m_Backpack)
+        apply_(item_);
+    for (ItemId item_ : m_OtherCarried)
+        apply_(item_);
+    return mul_;
+}
+
+bool Inventory::HasCursedArtifact() const
+{
+    auto cursed_ = [](ItemId item) { return IsCursed(item); };
+    if (cursed_(m_Weapon) || cursed_(m_Secondary) || cursed_(m_Offhand) || cursed_(m_Armor))
+        return true;
+    for (ItemId item_ : m_Backpack) {
+        if (cursed_(item_))
+            return true;
+    }
+    for (ItemId item_ : m_OtherCarried) {
+        if (cursed_(item_))
+            return true;
+    }
+    return false;
+}
+
+bool Inventory::HoldsWeapon(ItemId item) const
+{
+    return item != ItemId::None && (m_Weapon == item || m_Secondary == item);
+}
+
+bool Inventory::StoreUnequipped(ItemId item)
+{
+    if (item == ItemId::None)
+        return true;
+    if (m_HasBackpack) {
+        if (!CanAccept(item))
+            return false;
+        m_Backpack.push_back(item);
+        return true;
+    }
+    m_OtherCarried.push_back(item);
+    return true;
 }
 
 bool Inventory::AddToBackpack(ItemId item)
@@ -213,20 +343,34 @@ bool Inventory::EquipFromBackpack(ItemId item)
         source_ = &m_OtherCarried;
     }
 
+    if (def_.Kind == ItemKind::Weapon) {
+        source_->erase(found_);
+        if (m_Weapon == ItemId::None) {
+            m_Weapon = item;
+            return true;
+        }
+        if (m_Secondary == ItemId::None) {
+            m_Secondary = item;
+            return true;
+        }
+        const ItemId previous_ = m_Weapon;
+        if (!StoreUnequipped(previous_)) {
+            source_->push_back(item);
+            return false;
+        }
+        m_Weapon = item;
+        return true;
+    }
+
     ItemId* slot_ = SlotRef(SlotFor(def_.Kind));
     if (slot_ == nullptr)
         return false;
 
     source_->erase(found_);
     if (*slot_ != ItemId::None) {
-        if (m_HasBackpack) {
-            if (!CanAccept(*slot_)) {
-                source_->push_back(item);
-                return false;
-            }
-            m_Backpack.push_back(*slot_);
-        } else {
-            m_OtherCarried.push_back(*slot_);
+        if (!StoreUnequipped(*slot_)) {
+            source_->push_back(item);
+            return false;
         }
     }
     *slot_ = item;
@@ -238,15 +382,31 @@ bool Inventory::Unequip(EquipSlot slot)
     ItemId* slot_ = SlotRef(slot);
     if (slot_ == nullptr || *slot_ == ItemId::None)
         return false;
-    if (m_HasBackpack) {
-        if (!CanAccept(*slot_))
-            return false;
-        m_Backpack.push_back(*slot_);
-    } else {
-        m_OtherCarried.push_back(*slot_);
-    }
+    if (!StoreUnequipped(*slot_))
+        return false;
     *slot_ = ItemId::None;
+    if (slot == EquipSlot::Weapon && m_Secondary != ItemId::None) {
+        m_Weapon = m_Secondary;
+        m_Secondary = ItemId::None;
+    }
     return true;
+}
+
+bool Inventory::SwapWeapons()
+{
+    const ItemId previous_ = m_Weapon;
+    m_Weapon = m_Secondary;
+    m_Secondary = previous_;
+    return true;
+}
+
+bool Inventory::SelectWeaponSlot(bool secondary)
+{
+    if (!secondary)
+        return true;
+    if (m_Secondary == ItemId::None)
+        return false;
+    return SwapWeapons();
 }
 
 bool Inventory::ToggleGear(ItemId item)
@@ -255,6 +415,16 @@ bool Inventory::ToggleGear(ItemId item)
     if (def_.Kind != ItemKind::Weapon && def_.Kind != ItemKind::Offhand &&
         def_.Kind != ItemKind::Armor)
         return false;
+    if (def_.Kind == ItemKind::Weapon) {
+        if (m_Weapon == item)
+            return Unequip(EquipSlot::Weapon);
+        if (m_Secondary == item)
+            return Unequip(EquipSlot::Secondary);
+        if (HasInBackpack(item) ||
+            std::find(m_OtherCarried.begin(), m_OtherCarried.end(), item) != m_OtherCarried.end())
+            return EquipFromBackpack(item);
+        return false;
+    }
     const EquipSlot slot_ = SlotFor(def_.Kind);
     if (GetEquipped(slot_) == item)
         return Unequip(slot_);
@@ -327,6 +497,11 @@ ItemId Inventory::DropLast()
         m_Offhand = ItemId::None;
         return item_;
     }
+    if (m_Secondary != ItemId::None && !HasItemFlag(m_Secondary, ItemFlag::Bound)) {
+        const ItemId item_ = m_Secondary;
+        m_Secondary = ItemId::None;
+        return item_;
+    }
     if (m_Weapon != ItemId::None && !HasItemFlag(m_Weapon, ItemFlag::Bound)) {
         const ItemId item_ = m_Weapon;
         m_Weapon = ItemId::None;
@@ -382,6 +557,23 @@ bool Inventory::RecoverBackpack(const DroppedBackpack& pack)
     return true;
 }
 
+bool Inventory::SwapBackpack(const DroppedBackpack& incoming, DroppedBackpack& outgoing)
+{
+    outgoing = {};
+    if (!incoming.Dropped)
+        return false;
+    if (!m_HasBackpack)
+        return RecoverBackpack(incoming);
+    outgoing = DropBackpack();
+    if (!RecoverBackpack(incoming)) {
+        if (outgoing.Dropped)
+            RecoverBackpack(outgoing);
+        outgoing = {};
+        return false;
+    }
+    return outgoing.Dropped;
+}
+
 u32 Inventory::TakePackContents(DroppedBackpack& pack)
 {
     u32 taken_ = 0;
@@ -419,6 +611,8 @@ ItemId* Inventory::SlotRef(EquipSlot slot)
         return &m_Offhand;
     case EquipSlot::Armor:
         return &m_Armor;
+    case EquipSlot::Secondary:
+        return &m_Secondary;
     }
     return nullptr;
 }
@@ -432,6 +626,8 @@ const ItemId* Inventory::SlotRef(EquipSlot slot) const
         return &m_Offhand;
     case EquipSlot::Armor:
         return &m_Armor;
+    case EquipSlot::Secondary:
+        return &m_Secondary;
     }
     return nullptr;
 }

@@ -40,6 +40,7 @@ if(EMERALD_BUILD_TESTS)
         tests/CombatTests.cpp
         tests/InputTests.cpp
         tests/InventoryTests.cpp
+        tests/Phase12Tests.cpp
         tests/WeightTests.cpp
     )
     target_include_directories(DeadweightTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)

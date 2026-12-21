@@ -34,7 +34,8 @@ private:
     void DrawSpriteOrFallback(Emerald::Renderer2D& renderer, const std::string& path,
                               Emerald::Vec2 position, Emerald::Vec2 origin, Emerald::Vec4 fallback,
                               bool flipX = false, f32 rotation = 0.0f,
-                              Emerald::Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+                              Emerald::Vec4 tint = {1.0f, 1.0f, 1.0f, 1.0f},
+                              Emerald::Vec2 scale = {1.0f, 1.0f});
 
     Deadweight::Arena m_Arena;
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};

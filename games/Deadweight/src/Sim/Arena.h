@@ -56,6 +56,9 @@ struct PlayerCommand {
     bool LoadHeavy = false;
     bool LoadOverloaded = false;
     bool Reset = false;
+    bool SwapWeapon = false;
+    bool SelectPrimary = false;
+    bool SelectSecondary = false;
 };
 
 struct FloatingText {
@@ -107,7 +110,12 @@ public:
     void DebugHurtPlayer(f32 damage, Emerald::Vec2 from);
     bool DebugForcePlayerHit(usize enemyIndex);
     void DebugGivePlayerItem(ItemId item);
+    void DebugEquipPlayerItem(ItemId item);
     void DebugSetPlayerStamina(f32 stamina);
+    [[nodiscard]] bool IsPlayerSwapping() const
+    {
+        return m_Player.m_Combat.Phase == ActionPhase::Swap;
+    }
     void SpawnGroundItem(ItemId item, Emerald::Vec2 position);
     void SpawnGroundPack(const DroppedBackpack& pack, Emerald::Vec2 position);
     usize DebugSpawnRat(Emerald::Vec2 position);
@@ -145,6 +153,12 @@ private:
     f32 m_HitStop = 0.0f;
     f32 m_Shake = 0.0f;
     Scenario m_Scenario = Scenario::Organic;
+    bool m_QueuedSwap = false;
+    bool m_SwapPending = false;
+    ItemId m_SwapFrom = ItemId::None;
+    void BeginWeaponSwap(ItemId incoming);
+    void FinishWeaponSwap();
+    void AbortWeaponSwap();
 };
 
 } // namespace Deadweight

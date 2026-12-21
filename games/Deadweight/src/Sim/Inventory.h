@@ -14,20 +14,22 @@
 
 namespace Deadweight {
 
-enum class EquipSlot : u8 { Weapon, Offhand, Armor };
+enum class EquipSlot : u8 { Weapon, Offhand, Armor, Secondary };
 
-enum class BackpackKind : u8 { Leather, Ironbound, Expedition, Enchanted };
+enum class BackpackKind : u8 { Leather, Ironbound, Expedition, Enchanted, Pouch };
 enum class ThiefKind : u8 { Rat, Goblin, Other };
 
 struct BackpackSpec {
     BackpackKind Kind = BackpackKind::Leather;
     const char* Name = "LEATHER PACK";
-    f32 Capacity = 30.0f;                   // pack carry capacity
-    f32 BaseWeight = 4.0f;                  // empty pack weight
-    f32 TheftResist = 0.0f;                 // 0 = contents can be stolen; 1 = immune
-    f32 DamageProtection = 0.0f;            // later: fraction of pack contents that survive a hit
-    f32 m_ContentsWeightMultiplier = 1.0f;  // Enchanted packs make contents weigh less
-    bool m_RatProof = false;                // Ironbound: rats cannot steal through the pack
+    f32 Capacity = 30.0f;                  // pack carry capacity
+    f32 BaseWeight = 4.0f;                 // empty pack weight
+    f32 TheftResist = 0.0f;                // 0 = contents can be stolen; 1 = immune
+    f32 DamageProtection = 0.0f;           // later: fraction of pack contents that survive a hit
+    f32 m_ContentsWeightMultiplier = 1.0f; // Enchanted packs make contents weigh less
+    bool m_RatProof = false;               // Ironbound: rats cannot steal through the pack
+    bool m_Enchanted = false;              // Pack Enchantment upgrade on Expedition / Ironbound
+    u8 Pad = 0;
     u32 SlotLimit = 30;
 };
 
@@ -44,6 +46,9 @@ struct DroppedBackpack {
 [[nodiscard]] BackpackSpec IronboundPack();
 [[nodiscard]] BackpackSpec ExpeditionPack();
 [[nodiscard]] BackpackSpec EnchantedPack();
+[[nodiscard]] BackpackSpec PouchPack();
+[[nodiscard]] BackpackSpec EnchantPack(BackpackSpec spec);
+[[nodiscard]] bool PackCanEnchant(BackpackKind kind);
 
 class Inventory {
 public:
@@ -55,6 +60,9 @@ public:
     [[nodiscard]] const BackpackSpec& GetBackpackSpec() const { return m_BackpackSpec; }
     [[nodiscard]] bool HasBackpack() const { return m_HasBackpack; }
     [[nodiscard]] ItemId GetEquipped(EquipSlot slot) const;
+    [[nodiscard]] ItemId GetPrimaryWeapon() const { return m_Weapon; }
+    [[nodiscard]] ItemId GetSecondaryWeapon() const { return m_Secondary; }
+    [[nodiscard]] ItemId GetActiveWeapon() const { return m_Weapon; }
     [[nodiscard]] const std::vector<ItemId>& GetBackpack() const { return m_Backpack; }
     [[nodiscard]] const std::vector<ItemId>& GetOtherCarried() const { return m_OtherCarried; }
     [[nodiscard]] bool HasInBackpack(ItemId item) const;
@@ -69,6 +77,11 @@ public:
     [[nodiscard]] f32 BlockBonus() const;
     [[nodiscard]] f32 DamageBonus() const;
     [[nodiscard]] f32 PoiseBonus() const;
+    [[nodiscard]] ArmorTier GetArmorTier() const;
+    [[nodiscard]] f32 CursedStaminaRegenMul() const;
+    [[nodiscard]] f32 CursedStaminaCostMul() const;
+    [[nodiscard]] f32 CursedDamageMul() const;
+    [[nodiscard]] bool HasCursedArtifact() const;
     [[nodiscard]] bool HasShield() const { return m_Offhand == ItemId::Shield; }
     // Later theft checks consult this; Phase 0 packs have TheftResist 0.
     [[nodiscard]] bool AllowsTheft() const { return PackAllowsTheft(m_BackpackSpec, ThiefKind::Other); }
@@ -84,6 +97,8 @@ public:
     bool EquipFromBackpack(ItemId item);
     bool Unequip(EquipSlot slot);
     bool ToggleGear(ItemId item);
+    bool SwapWeapons();
+    bool SelectWeaponSlot(bool secondary);
     // Removes the last backpack item, then loose carried items, then unequips armor, shield,
     // then sword. Bound items are skipped. Returns ItemId::None when nothing can be dropped.
     ItemId DropLast();
@@ -96,6 +111,9 @@ public:
     std::vector<ItemId> DumpOtherCarried();
     // Puts a dropped pack back on. Fails if a pack is already worn.
     bool RecoverBackpack(const DroppedBackpack& pack);
+    // Wears a dropped pack. If one is already worn, the old pack is returned so the caller can
+    // leave it on the ground. Fails when the dropped pack is not marked Dropped.
+    bool SwapBackpack(const DroppedBackpack& incoming, DroppedBackpack& outgoing);
     // Moves as many ground-pack contents as will fit into this inventory.
     u32 TakePackContents(DroppedBackpack& pack);
     // Removes one backpack item if theft is allowed. Returns None when the pack refuses.
@@ -109,7 +127,11 @@ private:
 
     BackpackSpec m_BackpackSpec = DefaultBackpack();
     bool m_HasBackpack = true;
+    bool StoreUnequipped(ItemId item);
+    [[nodiscard]] bool HoldsWeapon(ItemId item) const;
+
     ItemId m_Weapon = ItemId::None;
+    ItemId m_Secondary = ItemId::None;
     ItemId m_Offhand = ItemId::None;
     ItemId m_Armor = ItemId::None;
     std::vector<ItemId> m_Backpack;

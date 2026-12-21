@@ -29,7 +29,13 @@ inline constexpr f32 kBaseDodgeDuration = 0.22f;  // seconds
 inline constexpr f32 kBaseStaminaRegen = 20.0f;
 inline constexpr f32 kBaseMaxHealth = 100.0f;
 inline constexpr f32 kBaseMaxStamina = 100.0f;
-inline constexpr f32 kBaseMaxPoise = 36.0f;
+inline constexpr f32 kBaseMaxPoise = 55.0f;
+inline constexpr f32 kRatMaxPoise = 15.0f;
+inline constexpr f32 kSkeletonMaxPoise = 30.0f;
+inline constexpr f32 kGoblinMaxPoise = 35.0f;
+inline constexpr f32 kHeavyBruiserMaxPoise = 90.0f;
+inline constexpr f32 kPoiseRegenDelaySeconds = 1.5f;
+inline constexpr f32 kStaggerStunSeconds = 0.45f;
 
 // Medium-tier combat baselines. Live WeightStats values are tier profiles anchored here.
 inline constexpr f32 kDodgeStaminaCost = 18.0f;

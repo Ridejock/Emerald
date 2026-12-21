@@ -16,12 +16,22 @@ enum class ItemId : u8 {
     CoinSack,
     JeweledCrown,
     RelicCoffer,
-    Draught
+    Draught,
+    Dagger,
+    Axe,
+    Warhammer,
+    LightArmor,
+    MediumArmor,
+    CursedIdol,
+    BloodCharm,
+    GreedAmulet
 };
 
-enum class ItemKind : u8 { None, Weapon, Offhand, Armor, Treasure, Consumable };
+enum class ItemKind : u8 { None, Weapon, Offhand, Armor, Treasure, Consumable, Cursed };
 
-// Flags are the seam for later cursed / quest / protected loot. Phase 0 leaves them clear.
+enum class ArmorTier : u8 { None, Light, Medium, Heavy };
+
+// Flags are the seam for later cursed / quest / protected loot.
 enum class ItemFlag : u8 {
     None = 0,
     Cursed = 1 << 0,
@@ -41,12 +51,21 @@ struct ItemDef {
     f32 Heal = 0.0f;
     f32 StaminaRestore = 0.0f;
     u8 Flags = 0;
+    ArmorTier Tier = ArmorTier::None;
+    f32 StaminaRegenMul = 1.0f;
+    f32 StaminaCostMul = 1.0f;
+    f32 DamageMul = 1.0f;
 };
 
 [[nodiscard]] const ItemDef& GetItem(ItemId id);
 [[nodiscard]] bool IsTreasure(ItemId id);
 [[nodiscard]] bool IsGear(ItemId id);
+[[nodiscard]] bool IsWeapon(ItemId id);
+[[nodiscard]] bool IsArmor(ItemId id);
+[[nodiscard]] bool IsCursed(ItemId id);
 [[nodiscard]] bool HasItemFlag(ItemId id, ItemFlag flag);
+[[nodiscard]] ArmorTier ArmorTierOf(ItemId id);
+[[nodiscard]] const char* ArmorTierName(ArmorTier tier);
 
 // Chest contents: enough treasure to push a geared or ungeared player into Overloaded.
 inline constexpr ItemId kChestLoot[] = {ItemId::GoldIdol, ItemId::CoinSack, ItemId::JeweledCrown,

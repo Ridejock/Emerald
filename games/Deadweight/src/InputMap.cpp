@@ -83,6 +83,9 @@ PlayerCommand ReadPlayerCommand(const Emerald::Input& input, const Emerald::Came
     command_.LoadHeavy = input.WasActionPressed("HeavyScenario");
     command_.LoadOverloaded = input.WasActionPressed("OverloadedScenario");
     command_.Reset = input.WasActionPressed("Reset");
+    command_.SwapWeapon = input.WasActionPressed("SwapWeapon");
+    command_.SelectPrimary = input.WasActionPressed("SelectPrimary");
+    command_.SelectSecondary = input.WasActionPressed("SelectSecondary");
 
     AimIntent intent_{};
     intent_.Move = command_.Move;

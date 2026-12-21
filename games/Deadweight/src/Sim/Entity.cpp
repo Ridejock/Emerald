@@ -36,7 +36,7 @@ void Entity::RefreshWeight()
 
 const AttackDef& Entity::LightAttack() const
 {
-    if (m_Kind == EntityKind::Goblin)
+    if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
         return GetAttack(AttackId::GoblinStab);
     if (m_Kind == EntityKind::Skeleton)
         return GetAttack(AttackId::SkeletonSlash);
@@ -47,7 +47,7 @@ const AttackDef& Entity::LightAttack() const
 
 const AttackDef& Entity::HeavyAttack() const
 {
-    if (m_Kind == EntityKind::Goblin)
+    if (m_Kind == EntityKind::Goblin || m_Kind == EntityKind::Rat)
         return GetAttack(AttackId::GoblinStab);
     if (m_Kind == EntityKind::Skeleton)
         return GetAttack(AttackId::SkeletonCleave);
@@ -140,6 +140,37 @@ Entity MakeGoblin(Emerald::Vec2 position)
     enemy_.m_Greed.PickupRange = 20.0f;
     enemy_.m_Greed.MinGreedValue = 10.0f; // ignores junk; treasure clears this
     enemy_.m_Greed.CautionPlayerRange = 70.0f;
+    enemy_.RefreshWeight();
+    return enemy_;
+}
+
+Entity MakeRat(Emerald::Vec2 position)
+{
+    Entity enemy_{};
+    enemy_.m_Kind = EntityKind::Rat;
+    enemy_.m_Body.Position = position;
+    enemy_.m_Body.Facing = {-1.0f, 0.0f};
+    enemy_.m_Body.Radius = 7.0f;
+    enemy_.m_MaxHealth = 12.0f;
+    enemy_.m_Health = 12.0f;
+    enemy_.m_MaxStamina = 60.0f;
+    enemy_.m_Stamina = 60.0f;
+    const CreatureDef& ratDef_ = GetCreatureDef(CreaturePreset::Rat);
+    enemy_.m_Weight.FrameWeight = ratDef_.FrameWeight;
+    enemy_.m_Weight.Capacity = ratDef_.Capacity;
+    enemy_.m_Weight.BaseMoveSpeed = ratDef_.BaseMoveSpeed;
+    enemy_.m_Weight.WeightTolerance = ratDef_.WeightTolerance;
+    enemy_.m_Inventory.LeaveWithoutBackpack();
+    enemy_.m_MaxPoise = 8.0f;
+    enemy_.m_Poise = 8.0f;
+    enemy_.m_SpeedScale = ratDef_.SpeedScale;
+    enemy_.m_AttackTimingMultiplier = ratDef_.AttackTimingMultiplier;
+    enemy_.m_StaggerResist = 6.0f;
+    enemy_.m_Greed.SeeksLoot = true;
+    enemy_.m_Greed.NoticeRange = 72.0f;
+    enemy_.m_Greed.PickupRange = 16.0f;
+    enemy_.m_Greed.MinGreedValue = 0.0f;
+    enemy_.m_Greed.CautionPlayerRange = 48.0f;
     enemy_.RefreshWeight();
     return enemy_;
 }

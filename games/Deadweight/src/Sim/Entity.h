@@ -12,7 +12,7 @@
 
 namespace Deadweight {
 
-enum class EntityKind : u8 { Player, Skeleton, Goblin };
+enum class EntityKind : u8 { Player, Skeleton, Goblin, Rat };
 enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre };
 
 // Shared creature weight profile. Every creature uses the same fields; presets only fill data.
@@ -72,5 +72,6 @@ struct Entity {
 [[nodiscard]] Entity MakePlayer();
 [[nodiscard]] Entity MakeSkeleton(Emerald::Vec2 position);
 [[nodiscard]] Entity MakeGoblin(Emerald::Vec2 position);
+[[nodiscard]] Entity MakeRat(Emerald::Vec2 position);
 
 } // namespace Deadweight

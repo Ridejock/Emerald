@@ -25,6 +25,7 @@ if(EMERALD_BUILD_TESTS)
     add_executable(DeadweightTests
         ${PROJECT_SOURCE_DIR}/tests/TestMain.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/InputMap.cpp
+        tests/ArenaRegressionTests.cpp
         tests/CombatTests.cpp
         tests/InputTests.cpp
         tests/InventoryTests.cpp

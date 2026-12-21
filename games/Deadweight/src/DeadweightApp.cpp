@@ -296,8 +296,11 @@ void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
     }
 
     for (const Entity& enemy_ : m_Arena.GetEnemies()) {
-        const Vec4 color_ = enemy_.m_Kind == EntityKind::Skeleton ? Vec4{0.82f, 0.82f, 0.78f, 1.0f}
-                                                               : Vec4{0.38f, 0.72f, 0.32f, 1.0f};
+        Vec4 color_ = {0.38f, 0.72f, 0.32f, 1.0f};
+        if (enemy_.m_Kind == EntityKind::Skeleton)
+            color_ = {0.82f, 0.82f, 0.78f, 1.0f};
+        else if (enemy_.m_Kind == EntityKind::Rat)
+            color_ = {0.62f, 0.48f, 0.32f, 1.0f};
         DrawEntity(renderer, enemy_, color_);
         if (enemy_.m_Alive) {
             renderer.DrawMeter(enemy_.m_Body.Position + Vec2(-12.0f, -enemy_.m_Body.Radius - 10.0f),

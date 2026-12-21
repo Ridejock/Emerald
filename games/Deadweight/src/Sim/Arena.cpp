@@ -295,7 +295,7 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
 
     Vec2 wish_{};
     if (enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive) {
-        if (enemy.m_Kind == EntityKind::Goblin) {
+        if (enemy.m_Kind == EntityKind::Goblin || enemy.m_Kind == EntityKind::Rat) {
             const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
             if ((enemy.m_Inventory.HasBackpack() || !enemy.m_Inventory.GetOtherCarried().empty()) &&
                 dist_ < 90.0f) {
@@ -339,8 +339,10 @@ void Arena::UpdateGreed(Entity& enemy)
     if (lootDist_ <= enemy.m_Body.Radius + enemy.m_Greed.PickupRange) {
         if (takePack_) {
             // 1 detect pack, 2 capacity check, 3 select best item, 4 take it, 5 refresh weight.
+            const ThiefKind thief_ =
+                enemy.m_Kind == EntityKind::Rat ? ThiefKind::Rat : ThiefKind::Goblin;
             const ItemId stolen_ = m_Loot.StealBestFromPack(
-                enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity(), ThiefKind::Goblin);
+                enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity(), thief_);
             if (stolen_ != ItemId::None) {
                 enemy.RefreshWeight();
                 PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, GetItem(stolen_).Weight);
@@ -524,6 +526,14 @@ void Arena::SpawnGroundItem(ItemId item, Vec2 position)
 void Arena::SpawnGroundPack(const DroppedBackpack& pack, Vec2 position)
 {
     m_Loot.SpawnPack(pack, position);
+}
+
+usize Arena::DebugSpawnRat(Vec2 position)
+{
+    Entity rat_ = MakeRat(position);
+    rat_.m_Id = static_cast<u32>(m_Enemies.size() + 1);
+    m_Enemies.push_back(rat_);
+    return m_Enemies.size() - 1;
 }
 
 void Arena::DebugKillEnemy(usize index)

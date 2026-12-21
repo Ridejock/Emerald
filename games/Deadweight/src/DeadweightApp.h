@@ -7,6 +7,7 @@
 #include <Emerald/Emerald.h>
 
 #include "InputMap.h"
+#include "ServiceUi.h"
 #include "Sim/Arena.h"
 
 class DeadweightApp final : public Emerald::Application {
@@ -31,6 +32,11 @@ private:
     void SyncCameraToWorld();
     void HandleInventoryUi();
     void DrawInventoryPanel(Emerald::Renderer2D& renderer);
+    void HandleServiceUi();
+    [[nodiscard]] int CountServiceRows() const;
+    void CloseServiceMenu();
+    void DrawServicePanel(Emerald::Renderer2D& renderer);
+    void DrawSanctuaryServices(Emerald::Renderer2D& renderer);
     void RebuildInventoryRows();
     [[nodiscard]] Deadweight::ItemInstance SelectedInventoryItem() const;
     void DrawGroundInspect(Emerald::Renderer2D& renderer);
@@ -52,6 +58,12 @@ private:
     Emerald::Camera2D m_Camera{{kViewWidth, kViewHeight}};
     bool m_ShowInventory = false;
     bool m_Paused = false;
+    Deadweight::ServiceUiState m_ServiceUi{};
+    bool m_ServiceStickUp = false;
+    bool m_ServiceStickDown = false;
+    bool m_ServiceStickLeft = false;
+    bool m_ServiceStickRight = false;
+    int m_SuppressGameplayFrames = 0;
     bool m_RevealMinimapRoles = false;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;

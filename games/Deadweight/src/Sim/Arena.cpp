@@ -6,7 +6,9 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Sim/Economy.h"
 #include "Sim/Encounters.h"
+#include "Sim/Merchant.h"
 #include "Sim/Movement.h"
 #include "Sim/Rng.h"
 
@@ -168,11 +170,15 @@ void Arena::SetupDungeon()
     m_SwapFrom = ItemId::None;
     m_InventoryOpen = false;
     m_InventoryTimeBank = 0.0f;
+    m_Gold = 0.0f;
+    m_OpenService = ServiceKind::None;
     m_Player.RefreshWeight();
     ResetFloorProgress();
     ClearBossState();
     CacheBossEntrance();
     PopulateDungeonFloor();
+    PlaceSanctuaryServices();
+    m_Merchant.Generate(m_DungeonSeed);
 }
 
 void Arena::ResetFloorProgress()
@@ -317,6 +323,11 @@ void Arena::SetupOrganic()
     m_InventoryOpen = false;
     m_InventoryTimeBank = 0.0f;
     m_SwapFrom = ItemId::None;
+    m_Gold = 0.0f;
+    m_OpenService = ServiceKind::None;
+    m_Merchant.Clear();
+    m_MerchantPosition = {};
+    m_SmelterPosition = {};
     SpawnEnemies();
 }
 
@@ -380,6 +391,13 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
 
     HandleMetaCommands(command);
     if (command.Reset || command.LoadLight || command.LoadHeavy || command.LoadOverloaded)
+        return;
+
+    // Service panels freeze the whole simulation and discard this frame's dt.
+    if (m_OpenService != ServiceKind::None)
+        return;
+
+    if (command.Interact && TryOpenNearbyService())
         return;
 
     if (command.InventoryOpen)
@@ -632,8 +650,10 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
             PushText(m_Player.m_Body.Position, "ESCAPE", {0.45f, 0.95f, 0.70f, 1.0f});
         }
     }
-    if (command.Interact)
-        TryLootNearby();
+    if (command.Interact) {
+        if (!TryOpenNearbyService())
+            TryLootNearby();
+    }
     if (command.UseConsumable) {
         const ItemId used_ = m_Player.m_Inventory.ConsumeFirst();
         if (used_ != ItemId::None) {
@@ -1158,6 +1178,17 @@ void Arena::DebugSetPlayerStamina(f32 stamina)
     RefreshExhaustion(m_Player.m_Combat, m_Player.m_Stamina);
     if (m_Player.m_Stamina <= 0.0f)
         m_Player.m_Combat.StaminaRegenDelay = kStaminaRegenDelaySeconds;
+}
+
+void Arena::DebugSetGold(f32 gold)
+{
+    m_Gold = Max(0.0f, gold);
+}
+
+void Arena::DebugSetPlayerHealth(f32 health)
+{
+    m_Player.m_Health = Emerald::Clamp(health, 0.0f, m_Player.m_MaxHealth);
+    m_Player.m_Alive = m_Player.m_Health > 0.0f;
 }
 
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)
@@ -2299,6 +2330,196 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
         warden.m_AiState = EnemyAiState::Pursue;
     }
     MoveEntity(warden, dt, ClampWish(wish_));
+}
+
+void Arena::PlaceSanctuaryServices()
+{
+    m_MerchantPosition = {};
+    m_SmelterPosition = {};
+    if (m_PlayMode != PlayMode::Dungeon)
+        return;
+    const Vec2 spawn_ = m_Dungeon.GetStartSpawn();
+    m_MerchantPosition = m_Dungeon.ClampPoint(spawn_ + Vec2(-40.0f, 20.0f), 10.0f);
+    m_SmelterPosition = m_Dungeon.ClampPoint(spawn_ + Vec2(40.0f, 20.0f), 10.0f);
+    if (!IsSanctuary(m_MerchantPosition))
+        m_MerchantPosition = spawn_;
+    if (!IsSanctuary(m_SmelterPosition))
+        m_SmelterPosition = spawn_;
+}
+
+ServiceKind Arena::NearbyService() const
+{
+    if (m_PlayMode != PlayMode::Dungeon || !m_Player.m_Alive)
+        return ServiceKind::None;
+    const f32 merchantDist_ = Distance(m_Player.m_Body.Position, m_MerchantPosition);
+    const f32 smelterDist_ = Distance(m_Player.m_Body.Position, m_SmelterPosition);
+    const bool nearMerchant_ = merchantDist_ <= kPlayerLootRange;
+    const bool nearSmelter_ = smelterDist_ <= kPlayerLootRange;
+    if (nearMerchant_ && nearSmelter_)
+        return merchantDist_ <= smelterDist_ ? ServiceKind::Merchant : ServiceKind::Smelter;
+    if (nearMerchant_)
+        return ServiceKind::Merchant;
+    if (nearSmelter_)
+        return ServiceKind::Smelter;
+    return ServiceKind::None;
+}
+
+bool Arena::TryOpenNearbyService()
+{
+    return OpenService(NearbyService());
+}
+
+bool Arena::OpenService(ServiceKind service)
+{
+    if (service == ServiceKind::None || m_PlayMode != PlayMode::Dungeon || !m_Player.m_Alive)
+        return false;
+    m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
+    m_OpenService = service;
+    return true;
+}
+
+void Arena::CloseService()
+{
+    m_OpenService = ServiceKind::None;
+}
+
+bool Arena::BackpackPurchaseWouldSpill(const BackpackSpec& pack) const
+{
+    if (!m_Player.m_Inventory.HasBackpack())
+        return false;
+    const Inventory& inventory_ = m_Player.m_Inventory;
+    return inventory_.GetBackpack().size() > pack.SlotLimit ||
+           inventory_.BackpackContentsWeight() > pack.Capacity + 0.001f;
+}
+
+bool Arena::ApplyBackpackPurchase(const BackpackSpec& pack, bool confirmSpill, TradeResult& result)
+{
+    if (BackpackPurchaseWouldSpill(pack) && !confirmSpill) {
+        result = TradeResult::NeedsConfirm;
+        return false;
+    }
+    if (m_Player.m_Inventory.HasBackpack()) {
+        DroppedBackpack old_{};
+        old_.Dropped = true;
+        old_.Spec = m_Player.m_Inventory.GetBackpackSpec();
+        Vec2 packAt_ = m_Player.m_Body.Position + Vec2(16.0f, 0.0f);
+        packAt_ = m_Dungeon.ClampPoint(packAt_, 10.0f);
+        m_Loot.SpawnPack(old_, packAt_, true);
+    }
+    m_Player.m_Inventory.WearBackpack(pack);
+    const std::vector<ItemInstance> spilled_ = m_Player.m_Inventory.SpillOverflow();
+    m_Loot.SpillItems(spilled_, m_Player.m_Body.Position, true);
+    m_Player.RefreshWeight();
+    result = TradeResult::Ok;
+    return true;
+}
+
+TradeResult Arena::BuyOffer(MerchantOffer& offer, bool generated, usize index, bool confirmSpill)
+{
+    if (!offer.Available)
+        return TradeResult::Unavailable;
+    if (m_Gold + 0.001f < offer.Price)
+        return TradeResult::NoGold;
+    if (offer.Kind == MerchantOfferKind::Backpack) {
+        TradeResult spill_ = TradeResult::Ok;
+        if (!ApplyBackpackPurchase(offer.Pack, confirmSpill, spill_))
+            return spill_;
+        m_Gold -= offer.Price;
+        if (generated)
+            m_Merchant.MarkGeneratedSold(index);
+        else
+            m_Merchant.MarkBuybackSold(index);
+        return TradeResult::Ok;
+    }
+    if (!m_Player.m_Inventory.CanAccept(offer.Item))
+        return TradeResult::NoSpace;
+    if (!m_Player.m_Inventory.AddCarried(offer.Item))
+        return TradeResult::NoSpace;
+    m_Gold -= offer.Price;
+    if (generated)
+        m_Merchant.MarkGeneratedSold(index);
+    else
+        m_Merchant.MarkBuybackSold(index);
+    m_Player.RefreshWeight();
+    return TradeResult::Ok;
+}
+
+TradeResult Arena::TryMerchantBuy(usize generatedIndex, bool confirmSpill)
+{
+    if (m_OpenService != ServiceKind::Merchant)
+        return TradeResult::Rejected;
+    if (generatedIndex >= m_Merchant.GetGenerated().size())
+        return TradeResult::Unavailable;
+    MerchantOffer offer_ = m_Merchant.GetGenerated()[generatedIndex];
+    return BuyOffer(offer_, true, generatedIndex, confirmSpill);
+}
+
+TradeResult Arena::TryMerchantBuyback(usize buybackIndex, bool confirmSpill)
+{
+    if (m_OpenService != ServiceKind::Merchant)
+        return TradeResult::Rejected;
+    if (buybackIndex >= m_Merchant.GetBuyback().size())
+        return TradeResult::Unavailable;
+    MerchantOffer offer_ = m_Merchant.GetBuyback()[buybackIndex];
+    return BuyOffer(offer_, false, buybackIndex, confirmSpill);
+}
+
+TradeResult Arena::TryMerchantSell(ItemInstance item)
+{
+    if (m_OpenService != ServiceKind::Merchant)
+        return TradeResult::Rejected;
+    if (item.Empty() || InstanceIsBound(item))
+        return TradeResult::Rejected;
+    if (IsTreasure(item.Id)) {
+        const ItemInstance taken_ = m_Player.m_Inventory.ExtractItem(item);
+        if (taken_.Empty())
+            return TradeResult::Rejected;
+        m_Gold += TreasureMerchantPayout(taken_, m_Player.m_Inventory);
+        m_Player.RefreshWeight();
+        return TradeResult::Ok;
+    }
+    if (!UsesCraftsmanship(item.Id) && !IsArtifact(item.Id))
+        return TradeResult::Rejected;
+    const ItemInstance taken_ = m_Player.m_Inventory.ExtractItem(item);
+    if (taken_.Empty())
+        return TradeResult::Rejected;
+    m_Gold += MerchantResalePayout(taken_);
+    m_Merchant.AddBuybackItem(taken_, MerchantPurchasePrice(taken_));
+    m_Player.RefreshWeight();
+    return TradeResult::Ok;
+}
+
+TradeResult Arena::TrySmeltItem(ItemInstance item)
+{
+    if (m_OpenService != ServiceKind::Smelter)
+        return TradeResult::Rejected;
+    if (!CanSmelt(item))
+        return TradeResult::Rejected;
+    const ItemInstance taken_ = m_Player.m_Inventory.ExtractItem(item);
+    if (taken_.Empty() || !CanSmelt(taken_)) {
+        if (!taken_.Empty())
+            m_Player.m_Inventory.AddCarried(taken_);
+        return TradeResult::Rejected;
+    }
+    m_Gold += SmeltPayout(taken_);
+    m_Player.RefreshWeight();
+    return TradeResult::Ok;
+}
+
+TradeResult Arena::TryCleanseArtifact()
+{
+    if (m_OpenService != ServiceKind::Smelter)
+        return TradeResult::Rejected;
+    if (!m_Player.m_Inventory.HasBoundArtifactEquipped())
+        return TradeResult::Rejected;
+    if (m_Gold + 0.001f < kCurseCleanseCost)
+        return TradeResult::NoGold;
+    if (!m_Player.m_Inventory.CleanseEquippedArtifact())
+        return TradeResult::Rejected;
+    m_Gold -= kCurseCleanseCost;
+    m_Player.RefreshWeight();
+    return TradeResult::Ok;
 }
 
 } // namespace Deadweight

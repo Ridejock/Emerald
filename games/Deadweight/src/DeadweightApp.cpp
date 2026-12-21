@@ -23,6 +23,7 @@
 #include <Emerald/Math/Math.h>
 
 #include "InputMap.h"
+#include "ServiceUi.h"
 
 namespace {
 
@@ -391,6 +392,12 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
 {
     if (m_Paused)
         return;
+    if (m_Arena.IsServiceOpen()) {
+        m_RanFixedStep = true;
+        m_LightAttackLatch = false;
+        m_HeavyAttackLatch = false;
+        return;
+    }
     CaptureAttackEdges();
     Deadweight::PlayerCommand command_ = ReadCommand();
     command_.LightAttack = command_.LightAttack || m_LightAttackLatch;
@@ -406,8 +413,24 @@ void DeadweightApp::OnFixedUpdate(f32 dt)
         command_.Block = false;
         command_.SwapWeapon = false;
     }
+    if (m_SuppressGameplayFrames > 0) {
+        command_.Move = {};
+        command_.LightAttack = false;
+        command_.HeavyAttack = false;
+        command_.Dodge = false;
+        command_.Block = false;
+        command_.Interact = false;
+        command_.Drop = false;
+        command_.DesperateEscape = false;
+        command_.UseConsumable = false;
+        command_.SwapWeapon = false;
+        --m_SuppressGameplayFrames;
+    }
     m_RanFixedStep = true;
+    const bool serviceWasOpen_ = m_Arena.IsServiceOpen();
     m_Arena.Step(dt, command_);
+    if (!serviceWasOpen_ && m_Arena.IsServiceOpen())
+        Deadweight::ResetServiceUi(m_ServiceUi);
     SyncCameraToWorld();
     if (m_ShowInventory && !m_Arena.IsInventoryOpen())
         m_ShowInventory = false;
@@ -435,7 +458,7 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
         CaptureAttackEdges();
     m_RanFixedStep = false;
 
-    if (GetInput().WasActionPressed("Pause"))
+    if (!m_Arena.IsServiceOpen() && GetInput().WasActionPressed("Pause"))
         m_Paused = !m_Paused;
     if (m_Paused && GetInput().WasActionPressed("Quit"))
         Quit();
@@ -460,7 +483,7 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
     }
     if (!m_Paused && GetInput().WasActionPressed("ToggleMinimapReveal"))
         m_RevealMinimapRoles = !m_RevealMinimapRoles;
-    if (!m_Paused && GetInput().WasActionPressed("Inventory")) {
+    if (!m_Paused && !m_Arena.IsServiceOpen() && GetInput().WasActionPressed("Inventory")) {
         const bool padToggle_ =
             GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
         if (!m_ShowInventory) {
@@ -475,6 +498,8 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
     }
     if (!m_Paused && m_ShowInventory)
         HandleInventoryUi();
+    if (!m_Paused && m_Arena.IsServiceOpen())
+        HandleServiceUi();
 }
 
 void DeadweightApp::OnRender2D(Emerald::Renderer2D& renderer)
@@ -718,6 +743,7 @@ void DeadweightApp::DrawDungeon(Emerald::Renderer2D& renderer)
     for (const Deadweight::ShedPlate& plate_ : m_Arena.GetShedPlates())
         renderer.FillRect(plate_.Position - Vec2(7.0f, 5.0f), {14.0f, 10.0f},
                           {0.55f, 0.58f, 0.64f, 1.0f});
+    DrawSanctuaryServices(renderer);
 }
 
 void DeadweightApp::DrawWorld(Emerald::Renderer2D& renderer)
@@ -1012,6 +1038,8 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                   inventory_.HasCursedArtifact() ? Vec4{0.85f, 0.40f, 0.85f, 1.0f}
                                                  : Vec4{0.55f, 0.90f, 0.55f, 1.0f},
                   1);
+    DrawDebugText(renderer, {300.0f, 96.0f},
+                  "GOLD  " + FormatWhole(m_Arena.GetGold()) + " G", {0.95f, 0.84f, 0.28f, 1.0f}, 1);
     DrawDebugText(renderer, {16.0f, 112.0f}, "WASD MOVE  MOUSE AIM  LMB LIGHT  RMB HEAVY  SPACE DODGE",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
     DrawDebugText(renderer, {16.0f, 128.0f}, "SHIFT BLOCK  E USE  Q DRAUGHT  F DROP PACK  C SWAP",
@@ -1067,7 +1095,9 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
         DrawDebugText(renderer, panel_ + Vec2(12.0f, 48.0f), stage_, {0.78f, 0.82f, 0.90f, 1.0f}, 1);
     }
 
-    if (m_ShowInventory)
+    if (m_Arena.IsServiceOpen())
+        DrawServicePanel(renderer);
+    else if (m_ShowInventory)
         DrawInventoryPanel(renderer);
     else
         DrawGroundInspect(renderer);
@@ -1526,6 +1556,277 @@ void DeadweightApp::DrawGroundInspect(Emerald::Renderer2D& renderer)
     renderer.FillPanel({8.0f, 188.0f}, {620.0f, 92.0f}, {0.04f, 0.04f, 0.05f, 0.88f},
                        {0.70f, 0.62f, 0.40f, 1.0f});
     DrawSacrificePreview(renderer, nearest_->Item, true);
+}
+
+void DeadweightApp::DrawSanctuaryServices(Emerald::Renderer2D& renderer)
+{
+    if (!m_Arena.HasSanctuaryServices())
+        return;
+    const Vec2 merchant_ = m_Arena.GetMerchantPosition();
+    const Vec2 smelter_ = m_Arena.GetSmelterPosition();
+    renderer.FillRect(merchant_ - Vec2(10.0f, 10.0f), {20.0f, 20.0f}, {0.82f, 0.68f, 0.22f, 0.95f});
+    renderer.FillRect(smelter_ - Vec2(10.0f, 10.0f), {20.0f, 20.0f}, {0.72f, 0.38f, 0.22f, 0.95f});
+    DrawDebugText(renderer, merchant_ + Vec2(-28.0f, -24.0f), "MERCHANT", {0.98f, 0.86f, 0.40f, 1.0f},
+                  1);
+    DrawDebugText(renderer, smelter_ + Vec2(-24.0f, -24.0f), "SMELTER", {0.95f, 0.55f, 0.32f, 1.0f}, 1);
+    const Deadweight::ServiceKind nearby_ = m_Arena.NearbyService();
+    if (nearby_ == Deadweight::ServiceKind::Merchant)
+        DrawDebugText(renderer, merchant_ + Vec2(-18.0f, 14.0f), "E OPEN", {0.90f, 0.90f, 0.80f, 1.0f},
+                      1);
+    else if (nearby_ == Deadweight::ServiceKind::Smelter)
+        DrawDebugText(renderer, smelter_ + Vec2(-18.0f, 14.0f), "E OPEN", {0.90f, 0.90f, 0.80f, 1.0f},
+                      1);
+}
+
+int DeadweightApp::CountServiceRows() const
+{
+    if (m_Arena.GetOpenService() == Deadweight::ServiceKind::Merchant) {
+        if (m_ServiceUi.Tab == 0)
+            return static_cast<int>(m_Arena.GetMerchantStock().GetGenerated().size());
+        if (m_ServiceUi.Tab == 2)
+            return static_cast<int>(m_Arena.GetMerchantStock().GetBuyback().size());
+        int count_ = 0;
+        const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+        auto consider_ = [&](Deadweight::ItemInstance item) {
+            if (!item.Empty() && !Deadweight::InstanceIsBound(item) &&
+                (Deadweight::IsTreasure(item.Id) || Deadweight::UsesCraftsmanship(item.Id) ||
+                 Deadweight::IsArtifact(item.Id)))
+                ++count_;
+        };
+        consider_(inventory_.GetPrimaryWeapon());
+        consider_(inventory_.GetSecondaryWeapon());
+        consider_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+        consider_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+        consider_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+        for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+            consider_(item_);
+        for (Deadweight::ItemInstance item_ : inventory_.GetOtherCarried())
+            consider_(item_);
+        return count_;
+    }
+    if (m_ServiceUi.Tab == 1)
+        return 1;
+    int count_ = 0;
+    const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+    auto considerSmelt_ = [&](Deadweight::ItemInstance item) {
+        if (Deadweight::CanSmelt(item))
+            ++count_;
+    };
+    considerSmelt_(inventory_.GetPrimaryWeapon());
+    considerSmelt_(inventory_.GetSecondaryWeapon());
+    considerSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+    considerSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+    considerSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+    for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+        considerSmelt_(item_);
+    return count_;
+}
+
+void DeadweightApp::CloseServiceMenu()
+{
+    m_Arena.CloseService();
+    m_ServiceUi = {};
+    m_SuppressGameplayFrames = 2;
+}
+
+void DeadweightApp::HandleServiceUi()
+{
+    Emerald::Input& input_ = GetInput();
+    const Emerald::Keyboard& keys_ = input_.GetKeyboard();
+    const Emerald::Gamepads& pads_ = input_.GetGamepads();
+    const f32 stickX_ = pads_.GetAxis(GamepadAxis::LeftX);
+    const f32 stickY_ = pads_.GetAxis(GamepadAxis::LeftY);
+    const bool stickUp_ = stickY_ <= -0.55f;
+    const bool stickDown_ = stickY_ >= 0.55f;
+    const bool stickLeft_ = stickX_ <= -0.55f;
+    const bool stickRight_ = stickX_ >= 0.55f;
+
+    Deadweight::ServiceUiInput nav_{};
+    nav_.Up = keys_.WasKeyPressed(Key::Up) || keys_.WasKeyPressed(Key::W) ||
+              pads_.WasButtonPressed(GamepadButton::DPadUp) || (stickUp_ && !m_ServiceStickUp);
+    nav_.Down = keys_.WasKeyPressed(Key::Down) || keys_.WasKeyPressed(Key::S) ||
+                pads_.WasButtonPressed(GamepadButton::DPadDown) || (stickDown_ && !m_ServiceStickDown);
+    nav_.Left = keys_.WasKeyPressed(Key::Left) || keys_.WasKeyPressed(Key::A) ||
+                pads_.WasButtonPressed(GamepadButton::DPadLeft) || (stickLeft_ && !m_ServiceStickLeft);
+    nav_.Right = keys_.WasKeyPressed(Key::Right) || keys_.WasKeyPressed(Key::D) ||
+                 pads_.WasButtonPressed(GamepadButton::DPadRight) ||
+                 (stickRight_ && !m_ServiceStickRight);
+    nav_.Confirm = keys_.WasKeyPressed(Key::Enter) || pads_.WasButtonPressed(GamepadButton::South);
+    nav_.Cancel = keys_.WasKeyPressed(Key::Escape) || input_.WasActionPressed("Pause") ||
+                  pads_.WasButtonPressed(GamepadButton::East) ||
+                  pads_.WasButtonPressed(GamepadButton::Back);
+    m_ServiceStickUp = stickUp_;
+    m_ServiceStickDown = stickDown_;
+    m_ServiceStickLeft = stickLeft_;
+    m_ServiceStickRight = stickRight_;
+
+    const Deadweight::ServiceUiAction action_ = Deadweight::ApplyServiceUiInput(
+        m_ServiceUi, nav_, m_Arena.GetOpenService(), CountServiceRows());
+    if (action_ == Deadweight::ServiceUiAction::Close) {
+        CloseServiceMenu();
+        return;
+    }
+    if (action_ != Deadweight::ServiceUiAction::Confirm)
+        return;
+
+    if (m_Arena.GetOpenService() == Deadweight::ServiceKind::Merchant) {
+        if (m_ServiceUi.Tab == 0) {
+            const auto& stock_ = m_Arena.GetMerchantStock().GetGenerated();
+            if (m_ServiceUi.Index >= 0 && m_ServiceUi.Index < static_cast<int>(stock_.size())) {
+                const Deadweight::TradeResult result_ = m_Arena.TryMerchantBuy(
+                    static_cast<usize>(m_ServiceUi.Index), m_ServiceUi.ConfirmSpill);
+                m_ServiceUi.ConfirmSpill = result_ == Deadweight::TradeResult::NeedsConfirm;
+            }
+        } else if (m_ServiceUi.Tab == 1) {
+            std::vector<Deadweight::ItemInstance> sellable_;
+            const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+            auto push_ = [&](Deadweight::ItemInstance item) {
+                if (!item.Empty() && !Deadweight::InstanceIsBound(item) &&
+                    (Deadweight::IsTreasure(item.Id) || Deadweight::UsesCraftsmanship(item.Id) ||
+                     Deadweight::IsArtifact(item.Id)))
+                    sellable_.push_back(item);
+            };
+            push_(inventory_.GetPrimaryWeapon());
+            push_(inventory_.GetSecondaryWeapon());
+            push_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+            push_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+            push_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+            for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+                push_(item_);
+            for (Deadweight::ItemInstance item_ : inventory_.GetOtherCarried())
+                push_(item_);
+            if (m_ServiceUi.Index >= 0 && m_ServiceUi.Index < static_cast<int>(sellable_.size()))
+                m_Arena.TryMerchantSell(sellable_[static_cast<usize>(m_ServiceUi.Index)]);
+        } else {
+            const auto& buyback_ = m_Arena.GetMerchantStock().GetBuyback();
+            if (m_ServiceUi.Index >= 0 && m_ServiceUi.Index < static_cast<int>(buyback_.size())) {
+                const Deadweight::TradeResult result_ = m_Arena.TryMerchantBuyback(
+                    static_cast<usize>(m_ServiceUi.Index), m_ServiceUi.ConfirmSpill);
+                m_ServiceUi.ConfirmSpill = result_ == Deadweight::TradeResult::NeedsConfirm;
+            }
+        }
+        return;
+    }
+
+    if (m_ServiceUi.Tab == 1) {
+        m_Arena.TryCleanseArtifact();
+        return;
+    }
+    std::vector<Deadweight::ItemInstance> smeltable_;
+    const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+    auto pushSmelt_ = [&](Deadweight::ItemInstance item) {
+        if (Deadweight::CanSmelt(item))
+            smeltable_.push_back(item);
+    };
+    pushSmelt_(inventory_.GetPrimaryWeapon());
+    pushSmelt_(inventory_.GetSecondaryWeapon());
+    pushSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+    pushSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+    pushSmelt_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+    for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+        pushSmelt_(item_);
+    if (m_ServiceUi.Index >= 0 && m_ServiceUi.Index < static_cast<int>(smeltable_.size()))
+        m_Arena.TrySmeltItem(smeltable_[static_cast<usize>(m_ServiceUi.Index)]);
+}
+
+void DeadweightApp::DrawServicePanel(Emerald::Renderer2D& renderer)
+{
+    renderer.FillPanel({40.0f, 120.0f}, {1200.0f, 560.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
+                       {0.70f, 0.62f, 0.40f, 1.0f});
+    const bool merchant_ = m_Arena.GetOpenService() == Deadweight::ServiceKind::Merchant;
+    DrawDebugText(renderer, {56.0f, 136.0f}, merchant_ ? "MERCHANT  (TIME FROZEN)" : "SMELTER  (TIME FROZEN)",
+                  {0.95f, 0.86f, 0.45f, 1.0f}, 2);
+    DrawDebugText(renderer, {56.0f, 168.0f}, "GOLD  " + FormatWhole(m_Arena.GetGold()) + " G",
+                  {0.95f, 0.84f, 0.28f, 1.0f}, 1);
+    if (merchant_) {
+        const char* tabs_[] = {"BUY", "SELL", "BUYBACK"};
+        DrawDebugText(renderer, {240.0f, 168.0f},
+                      std::string(tabs_[0]) + "   " + tabs_[1] + "   " + tabs_[2] + "    TAB " +
+                          tabs_[std::max(0, std::min(2, m_ServiceUi.Tab))],
+                      {0.80f, 0.82f, 0.90f, 1.0f}, 1);
+    } else {
+        DrawDebugText(renderer, {240.0f, 168.0f}, m_ServiceUi.Tab == 1 ? "CLEANSE" : "SMELT",
+                      {0.80f, 0.82f, 0.90f, 1.0f}, 1);
+    }
+
+    f32 y_ = 200.0f;
+    int row_ = 0;
+    auto drawRow_ = [&](const std::string& label, bool selected) {
+        DrawDebugText(renderer, {56.0f, y_}, label,
+                      selected ? Vec4{0.95f, 0.86f, 0.45f, 1.0f} : Vec4{0.85f, 0.85f, 0.80f, 1.0f}, 1);
+        y_ += 18.0f;
+        ++row_;
+    };
+
+    if (merchant_ && m_ServiceUi.Tab == 0) {
+        for (const Deadweight::MerchantOffer& offer_ : m_Arena.GetMerchantStock().GetGenerated()) {
+            std::string label_ = offer_.Available ? "" : "SOLD  ";
+            if (offer_.Kind == Deadweight::MerchantOfferKind::Backpack)
+                label_ += std::string(offer_.Pack.Name) + "  " + FormatWhole(offer_.Price) + " G";
+            else
+                label_ += FormatLootLine(offer_.Item) + "  " + FormatWhole(offer_.Price) + " G";
+            drawRow_(label_, row_ == m_ServiceUi.Index);
+        }
+    } else if (merchant_ && m_ServiceUi.Tab == 2) {
+        for (const Deadweight::MerchantOffer& offer_ : m_Arena.GetMerchantStock().GetBuyback()) {
+            std::string label_ = offer_.Available ? "" : "SOLD  ";
+            label_ += FormatLootLine(offer_.Item) + "  " + FormatWhole(offer_.Price) + " G";
+            drawRow_(label_, row_ == m_ServiceUi.Index);
+        }
+    } else if (merchant_) {
+        const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+        auto sellLabel_ = [&](Deadweight::ItemInstance item) {
+            if (item.Empty() || Deadweight::InstanceIsBound(item))
+                return;
+            if (!(Deadweight::IsTreasure(item.Id) || Deadweight::UsesCraftsmanship(item.Id) ||
+                  Deadweight::IsArtifact(item.Id)))
+                return;
+            const f32 payout_ = Deadweight::IsTreasure(item.Id)
+                                    ? Deadweight::TreasureMerchantPayout(item, inventory_)
+                                    : Deadweight::MerchantResalePayout(item);
+            drawRow_(FormatLootLine(item) + "  SELL " + FormatWhole(payout_) + " G",
+                     row_ == m_ServiceUi.Index);
+        };
+        sellLabel_(inventory_.GetPrimaryWeapon());
+        sellLabel_(inventory_.GetSecondaryWeapon());
+        sellLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+        sellLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+        sellLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+        for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+            sellLabel_(item_);
+        for (Deadweight::ItemInstance item_ : inventory_.GetOtherCarried())
+            sellLabel_(item_);
+    } else if (m_ServiceUi.Tab == 1) {
+        drawRow_(std::string("CLEANSE BOUND ARTIFACT  ") + FormatWhole(Deadweight::kCurseCleanseCost) +
+                     " G",
+                 true);
+        if (m_Arena.GetInventory().HasBoundArtifactEquipped())
+            DrawDebugText(renderer, {56.0f, y_ + 8.0f}, "EQUIPPED ARTIFACT STAYS ON AFTER CLEANSING",
+                          {0.90f, 0.40f, 0.85f, 1.0f}, 1);
+    } else {
+        const Deadweight::Inventory& inventory_ = m_Arena.GetInventory();
+        auto smeltLabel_ = [&](Deadweight::ItemInstance item) {
+            if (!Deadweight::CanSmelt(item))
+                return;
+            drawRow_(FormatLootLine(item) + "  " + Deadweight::MaterialName(Deadweight::GetItem(item).Metal) +
+                         "  SMELT " + FormatWhole(Deadweight::SmeltPayout(item)) + " G",
+                     row_ == m_ServiceUi.Index);
+        };
+        smeltLabel_(inventory_.GetPrimaryWeapon());
+        smeltLabel_(inventory_.GetSecondaryWeapon());
+        smeltLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Offhand));
+        smeltLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Armor));
+        smeltLabel_(inventory_.GetEquipped(Deadweight::EquipSlot::Artifact));
+        for (Deadweight::ItemInstance item_ : inventory_.GetBackpack())
+            smeltLabel_(item_);
+    }
+
+    if (m_ServiceUi.ConfirmSpill)
+        DrawDebugText(renderer, {56.0f, 640.0f}, "PACK OVERFLOW  PRESS ENTER AGAIN TO SPILL CONTENTS",
+                      {0.95f, 0.42f, 0.32f, 1.0f}, 1);
+    DrawDebugText(renderer, {56.0f, 656.0f},
+                  "ARROWS SELECT   ENTER/A CONFIRM   ESC/B CLOSE   LEFT/RIGHT TAB",
+                  {0.65f, 0.65f, 0.62f, 1.0f}, 1);
 }
 
 void DeadweightApp::MakeSounds()

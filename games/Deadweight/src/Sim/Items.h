@@ -41,6 +41,8 @@ enum class ArmorTier : u8 { None, Light, Medium, Heavy };
 
 enum class Craftsmanship : u8 { Worn = 0, Standard, Fine, Masterwork };
 
+enum class Material : u8 { None = 0, Iron, Steel, PreciousMetal };
+
 // Flags are the seam for later cursed / quest / protected loot.
 enum class ItemFlag : u8 {
     None = 0,
@@ -72,12 +74,14 @@ struct ItemDef {
     f32 BlockChipResist = 0.0f;
     f32 CarryCapacityMul = 1.0f;
     f32 TreasureSaleMul = 1.0f;
+    Material Metal = Material::None;
 };
 
 // Per-instance loot. ItemId conversions keep Standard as the default for older flows.
 struct ItemInstance {
     ItemId Id = ItemId::None;
     Craftsmanship Quality = Craftsmanship::Standard;
+    bool Unbound = false; // Smelter cleanse; re-equipping restores the binding
 
     ItemInstance() = default;
     ItemInstance(ItemId id) : Id(id) {}
@@ -144,6 +148,9 @@ inline constexpr f32 kMaxCraftedBlockBonus = 0.40f;
 [[nodiscard]] f32 BaseSaleValue(ItemId id);
 [[nodiscard]] const char* ArtifactBenefitText(ItemId id);
 [[nodiscard]] const char* ArtifactDrawbackText(ItemId id);
+[[nodiscard]] const char* MaterialName(Material material);
+[[nodiscard]] bool InstanceIsBound(ItemInstance item);
+[[nodiscard]] bool IsSmeltable(ItemId id);
 
 // Sandbox chest / Overloaded scenario: bulky payouts that still force a carry debate.
 inline constexpr ItemId kChestLoot[] = {ItemId::GoldIdol, ItemId::CoinSack, ItemId::JeweledCrown,

@@ -36,6 +36,7 @@ BackpackSpec IronboundPack()
     spec_.m_ContentsWeightMultiplier = 1.0f;
     spec_.m_RatProof = true;
     spec_.SlotLimit = 25;
+    spec_.Metal = Material::Iron;
     return spec_;
 }
 
@@ -339,7 +340,20 @@ bool Inventory::HasCursedArtifact() const
 
 bool Inventory::HasBoundArtifactEquipped() const
 {
-    return !m_Artifact.Empty() && HasItemFlag(m_Artifact.Id, ItemFlag::Bound);
+    return ArtifactIsBound(m_Artifact);
+}
+
+bool Inventory::ArtifactIsBound(ItemInstance item) const
+{
+    return InstanceIsBound(item);
+}
+
+bool Inventory::CleanseEquippedArtifact()
+{
+    if (m_Artifact.Empty() || !InstanceIsBound(m_Artifact))
+        return false;
+    m_Artifact.Unbound = true;
+    return true;
 }
 
 bool Inventory::ArtifactLocked() const
@@ -480,7 +494,7 @@ bool Inventory::EquipFromBackpackImpl(ItemInstance item)
         return false;
     }
 
-    const ItemInstance held_ = (*source_)[static_cast<usize>(index_)];
+    ItemInstance held_ = (*source_)[static_cast<usize>(index_)];
     source_->erase(source_->begin() + index_);
 
     if (def_.Kind == ItemKind::Weapon) {
@@ -526,7 +540,7 @@ bool Inventory::EquipFromBackpackImpl(ItemInstance item)
         return false;
     }
     if (!slotRef_->Empty()) {
-        if (slot_ == EquipSlot::Artifact && HasItemFlag(slotRef_->Id, ItemFlag::Bound)) {
+        if (slot_ == EquipSlot::Artifact && InstanceIsBound(*slotRef_)) {
             source_->push_back(held_);
             return false;
         }
@@ -535,6 +549,8 @@ bool Inventory::EquipFromBackpackImpl(ItemInstance item)
             return false;
         }
     }
+    if (slot_ == EquipSlot::Artifact)
+        held_.Unbound = false;
     *slotRef_ = held_;
     return true;
 }
@@ -600,7 +616,7 @@ bool Inventory::EquipToSlot(ItemInstance item, EquipSlot slot)
     } else if (!RemoveFromCarry(item.Id, source_, index_) || source_ == nullptr) {
         return false;
     }
-    const ItemInstance held_ = (*source_)[static_cast<usize>(index_)];
+    ItemInstance held_ = (*source_)[static_cast<usize>(index_)];
     source_->erase(source_->begin() + index_);
 
     ItemInstance* slotRef_ = SlotRef(slot);
@@ -617,7 +633,7 @@ bool Inventory::EquipToSlot(ItemInstance item, EquipSlot slot)
         return false;
     }
     if (!slotRef_->Empty()) {
-        if (slot == EquipSlot::Artifact && HasItemFlag(slotRef_->Id, ItemFlag::Bound)) {
+        if (slot == EquipSlot::Artifact && InstanceIsBound(*slotRef_)) {
             *this = snapshot_;
             return false;
         }
@@ -626,6 +642,8 @@ bool Inventory::EquipToSlot(ItemInstance item, EquipSlot slot)
             return false;
         }
     }
+    if (slot == EquipSlot::Artifact)
+        held_.Unbound = false;
     *slotRef_ = held_;
     return true;
 }
@@ -635,7 +653,7 @@ bool Inventory::UnequipImpl(EquipSlot slot)
     ItemInstance* slot_ = SlotRef(slot);
     if (slot_ == nullptr || slot_->Empty())
         return false;
-    if (slot == EquipSlot::Artifact && HasItemFlag(slot_->Id, ItemFlag::Bound))
+    if (slot == EquipSlot::Artifact && InstanceIsBound(*slot_))
         return false;
     if (!StoreUnequipped(*slot_))
         return false;
@@ -848,16 +866,14 @@ ItemInstance Inventory::DropItem(ItemId item)
 ItemInstance Inventory::DropItem(ItemInstance item)
 {
     item = Normalize(item);
-    if (item.Empty() || HasItemFlag(item.Id, ItemFlag::Bound))
-        return {};
-    if (m_Artifact.Id == item.Id)
+    if (item.Empty())
         return {};
 
     auto dropFrom_ = [item](std::vector<ItemInstance>& items) -> ItemInstance {
         auto found_ = item.Quality == Craftsmanship::Standard
                           ? std::find(items.begin(), items.end(), item.Id)
                           : std::find(items.begin(), items.end(), item);
-        if (found_ == items.end())
+        if (found_ == items.end() || InstanceIsBound(*found_))
             return {};
         const ItemInstance dropped_ = *found_;
         items.erase(found_);
@@ -871,7 +887,7 @@ ItemInstance Inventory::DropItem(ItemInstance item)
         return fromLoose_;
 
     auto dropSlot_ = [item](ItemInstance& slot) -> ItemInstance {
-        if (slot.Id != item.Id)
+        if (slot.Id != item.Id || InstanceIsBound(slot))
             return {};
         if (item.Quality != Craftsmanship::Standard && slot != item)
             return {};
@@ -879,6 +895,8 @@ ItemInstance Inventory::DropItem(ItemInstance item)
         slot = {};
         return dropped_;
     };
+    if (m_Artifact.Id == item.Id)
+        return dropSlot_(m_Artifact);
     if (m_Armor.Id == item.Id)
         return dropSlot_(m_Armor);
     if (m_Offhand.Id == item.Id)
@@ -896,12 +914,17 @@ ItemInstance Inventory::DropItem(ItemInstance item)
     return {};
 }
 
+ItemInstance Inventory::ExtractItem(ItemInstance item)
+{
+    return DropItem(item);
+}
+
 ItemInstance Inventory::DropLast()
 {
     auto dropFrom_ = [](std::vector<ItemInstance>& items) -> ItemInstance {
         for (usize i_ = items.size(); i_ > 0; --i_) {
             const ItemInstance item_ = items[i_ - 1];
-            if (HasItemFlag(item_.Id, ItemFlag::Bound))
+            if (InstanceIsBound(item_))
                 continue;
             items.erase(items.begin() + static_cast<isize>(i_ - 1));
             return item_;
@@ -916,7 +939,7 @@ ItemInstance Inventory::DropLast()
     if (!fromLoose_.Empty())
         return fromLoose_;
 
-    if (!m_Artifact.Empty() && !HasItemFlag(m_Artifact.Id, ItemFlag::Bound)) {
+    if (!m_Artifact.Empty() && !InstanceIsBound(m_Artifact)) {
         const ItemInstance item_ = m_Artifact;
         m_Artifact = {};
         return item_;
@@ -954,7 +977,7 @@ DroppedBackpack Inventory::DropBackpack()
     dropped_.Spec = m_BackpackSpec;
     std::vector<ItemInstance> kept_;
     for (ItemInstance item_ : m_Backpack) {
-        if (HasItemFlag(item_.Id, ItemFlag::Bound))
+        if (InstanceIsBound(item_))
             kept_.push_back(item_);
         else
             dropped_.Contents.push_back(item_);
@@ -970,7 +993,7 @@ std::vector<ItemInstance> Inventory::DumpOtherCarried()
     std::vector<ItemInstance> dropped_;
     std::vector<ItemInstance> kept_;
     for (ItemInstance item_ : m_OtherCarried) {
-        if (HasItemFlag(item_.Id, ItemFlag::Bound))
+        if (InstanceIsBound(item_))
             kept_.push_back(item_);
         else
             dropped_.push_back(item_);
@@ -983,7 +1006,7 @@ std::vector<ItemInstance> Inventory::DumpEquipped()
 {
     std::vector<ItemInstance> dropped_;
     auto take_ = [&](ItemInstance& slot) {
-        if (slot.Empty() || HasItemFlag(slot.Id, ItemFlag::Bound))
+        if (slot.Empty() || InstanceIsBound(slot))
             return;
         dropped_.push_back(slot);
         slot = {};
@@ -1057,7 +1080,7 @@ ItemInstance Inventory::StealOne(ThiefKind thief)
         return {};
     for (usize i_ = m_Backpack.size(); i_ > 0; --i_) {
         const ItemInstance item_ = m_Backpack[i_ - 1];
-        if (HasItemFlag(item_.Id, ItemFlag::Bound))
+        if (InstanceIsBound(item_))
             continue;
         m_Backpack.erase(m_Backpack.begin() + static_cast<isize>(i_ - 1));
         return item_;

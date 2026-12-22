@@ -1188,6 +1188,10 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
                   snap_.RecentDamage, snap_.RetreatElapsed, snap_.ReengageCooldownRemaining,
                   snap_.RetreatCornered ? "YES" : "NO");
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "STA THREAT %.2f  STA DANGER %.2f  EXHAUSTED %s",
+                  snap_.StaminaThreat, snap_.StaminaDanger, snap_.Exhausted ? "YES" : "NO");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
     y_ += 20.0f;
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_),
                   "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG", {0.60f, 0.70f, 0.75f, 1.0f}, 1);

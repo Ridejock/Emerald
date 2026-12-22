@@ -78,6 +78,9 @@ struct AiInspectorSnapshot {
     f32 OpeningExploitation = 0.0f;
     f32 Danger = 0.0f;
     f32 RecentDamage = 0.0f;
+    f32 StaminaThreat = 0.0f;
+    f32 StaminaDanger = 0.0f;
+    bool Exhausted = false;
     f32 RetreatEnterThreshold = 1.0f;
     f32 RetreatExitThreshold = 0.0f;
     f32 RetreatElapsed = 0.0f;

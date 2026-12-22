@@ -612,6 +612,8 @@ TEST(GWP2004_InspectorShowsPersonalityContributions)
     CHECK_NEAR(snap_.Greed, personality_.Greed);
     CHECK_NEAR(snap_.SelfPreservation, personality_.SelfPreservation);
     CHECK_NEAR(snap_.Danger, arena_.GetEnemies()[goblin_].m_Ai.Danger);
+    CHECK_NEAR(snap_.StaminaThreat, StaminaThreat(arena_.GetEnemies()[goblin_].m_Ai.Board));
+    CHECK_NEAR(snap_.StaminaDanger, kAiDangerStaminaWeight * snap_.StaminaThreat);
     CHECK_NEAR(snap_.RetreatEnterThreshold, personality_.RetreatEnterThreshold);
     bool sawScore_ = false;
     for (i32 i_ = 0; i_ < kAiBehaviorCount; ++i_) {
@@ -719,6 +721,89 @@ TEST(GWP2004_SkeletonAndWardenNeverFearRetreatAtLowHealth)
     EvaluateAiBehaviors(board_, GetAiPersonality(EntityKind::Warden), evals_);
     CHECK(!evals_[AiBehaviorIndex(EnemyAiState::Retreat)].Eligible);
     CHECK(evals_[AiBehaviorIndex(EnemyAiState::Attack)].Eligible);
+}
+
+TEST(GWP2004_StaminaDepletionRaisesDanger)
+{
+    AiBlackboard full_ = MakeCombatBoard();
+    full_.Stamina = full_.MaxStamina;
+    full_.Exhausted = false;
+    AiBlackboard depleted_ = full_;
+    depleted_.Stamina = 0.0f;
+    depleted_.Exhausted = true;
+    CHECK(ComputeDanger(depleted_) > ComputeDanger(full_));
+    CHECK(StaminaThreat(depleted_) > StaminaThreat(full_));
+    CHECK_NEAR(StaminaThreat(full_), 0.0f);
+    CHECK_NEAR(StaminaThreat(depleted_), 1.0f);
+
+    Arena goblinArena_;
+    goblinArena_.LoadDungeon(2026, {}, true);
+    goblinArena_.DebugKillAllEnemies();
+    const Emerald::Vec2 spawn_ = goblinArena_.GetDungeon().GetRooms()[1].Spawn;
+    const usize goblin_ = goblinArena_.DebugSpawnGoblin(spawn_);
+    goblinArena_.DebugSetPlayerPosition(spawn_ + Emerald::Vec2(20.0f, 0.0f));
+    StepIdle(goblinArena_, 8);
+    const f32 goblinFull_ = goblinArena_.GetEnemyAiRuntime(goblin_)->Danger;
+    goblinArena_.DebugEnemy(goblin_)->m_Stamina = 0.0f;
+    goblinArena_.DebugEnemy(goblin_)->m_Combat.Exhausted = true;
+    goblinArena_.DebugEnemy(goblin_)->m_Combat.StaminaRegenDelay = 4.0f;
+    StepIdle(goblinArena_, 2);
+    CHECK(goblinArena_.GetEnemyAiRuntime(goblin_)->Danger > goblinFull_);
+    CHECK(goblinArena_.CaptureAiInspector(goblin_).StaminaThreat > 0.90f);
+
+    Arena ratArena_;
+    ratArena_.LoadDungeon(2026, {}, true);
+    ratArena_.DebugKillAllEnemies();
+    const usize rat_ = ratArena_.DebugSpawnRat(spawn_);
+    ratArena_.DebugSetPlayerPosition(spawn_ + Emerald::Vec2(20.0f, 0.0f));
+    StepIdle(ratArena_, 8);
+    const f32 ratFull_ = ratArena_.GetEnemyAiRuntime(rat_)->Danger;
+    ratArena_.DebugEnemy(rat_)->m_Stamina = 0.0f;
+    ratArena_.DebugEnemy(rat_)->m_Combat.Exhausted = true;
+    ratArena_.DebugEnemy(rat_)->m_Combat.StaminaRegenDelay = 4.0f;
+    StepIdle(ratArena_, 2);
+    CHECK(ratArena_.GetEnemyAiRuntime(rat_)->Danger > ratFull_);
+}
+
+TEST(GWP2004_FearlessEnemiesIgnoreStaminaRetreat)
+{
+    AiBlackboard board_ = MakeCombatBoard();
+    board_.Health = 4.0f;
+    board_.MaxHealth = 48.0f;
+    board_.RecentDamage = 20.0f;
+    board_.Stamina = 0.0f;
+    board_.Exhausted = true;
+    board_.Danger = ComputeDanger(board_);
+    CHECK(board_.Danger > 0.60f);
+    CHECK(!UpdateRetreatLatch(false, board_.Danger, GetAiPersonality(EntityKind::Skeleton)));
+    CHECK(!UpdateRetreatLatch(false, board_.Danger, GetAiPersonality(EntityKind::Warden)));
+
+    AiCandidateEval evals_[kAiBehaviorCount]{};
+    EvaluateAiBehaviors(board_, GetAiPersonality(EntityKind::Skeleton), evals_);
+    CHECK(!evals_[AiBehaviorIndex(EnemyAiState::Retreat)].Eligible);
+    CHECK(evals_[AiBehaviorIndex(EnemyAiState::Retreat)].Reject == AiRejectReason::RetreatDisabled);
+
+    board_.MaxHealth = 300.0f;
+    board_.Health = 20.0f;
+    board_.Danger = ComputeDanger(board_);
+    EvaluateAiBehaviors(board_, GetAiPersonality(EntityKind::Warden), evals_);
+    CHECK(!evals_[AiBehaviorIndex(EnemyAiState::Retreat)].Eligible);
+    CHECK(evals_[AiBehaviorIndex(EnemyAiState::Attack)].Eligible);
+
+    Arena arena_;
+    arena_.EnterSandbox();
+    CHECK(!arena_.GetEnemies().empty());
+    arena_.DebugEnemy(0)->m_Stamina = 0.0f;
+    arena_.DebugEnemy(0)->m_Combat.Exhausted = true;
+    arena_.DebugEnemy(0)->m_Health = 6.0f;
+    bool retreated_ = false;
+    for (int i_ = 0; i_ < 120; ++i_) {
+        StepIdle(arena_, 1);
+        if (arena_.GetEnemies()[0].m_AiState == EnemyAiState::Retreat)
+            retreated_ = true;
+    }
+    CHECK(!retreated_);
+    CHECK(!GetAiPersonality(EntityKind::Skeleton).FearDrivenRetreat);
 }
 
 TEST(GWP2004_HiddenThreatCannotDriveRetreatDestination)

@@ -79,6 +79,7 @@ struct AiBlackboard {
     bool Dormant = false;
     bool Alive = true;
     bool ConfirmedHostile = false;
+    bool Exhausted = false;
     bool FearDrivenRetreat = false;
     bool RetreatLatched = false;
     bool RetreatCornered = false;

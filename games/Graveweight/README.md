@@ -65,10 +65,10 @@ before utility scoring. Observable player recovery and stagger raise attack oppo
 draws preferred ranges and candidate destinations.
 
 GW-P2-004 adds immutable personality preferences for Skeleton, Goblin, Rat, and Iron Warden.
-Utility scores are scaled by `M = 0.5 + P` after eligibility, danger uses perceived threat and
-recent damage, and goblins/rats can enter shared Retreat with hysteresis. Skeletons and the
-Warden stay fearless. The F8 inspector reports live traits, danger, retreat thresholds, and
-per-behavior base, modifier, and final scores.
+Utility scores are scaled by `M = 0.5 + P` after eligibility, danger uses perceived threat,
+recent damage, and the enemy's own stamina, and goblins/rats can enter shared Retreat with
+hysteresis. Skeletons and the Warden stay fearless. The F8 inspector reports live traits,
+danger, stamina threat, retreat thresholds, and per-behavior base, modifier, and final scores.
 
 ## Build and run
 

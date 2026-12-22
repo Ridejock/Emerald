@@ -1691,6 +1691,9 @@ AiInspectorSnapshot Arena::CaptureAiInspector(usize index) const
     snap_.OpeningExploitation = personality_.OpeningExploitation;
     snap_.Danger = runtime_.Danger;
     snap_.RecentDamage = runtime_.RecentDamage;
+    snap_.StaminaThreat = StaminaThreat(runtime_.Board);
+    snap_.StaminaDanger = kAiDangerStaminaWeight * snap_.StaminaThreat;
+    snap_.Exhausted = runtime_.Board.Exhausted;
     snap_.RetreatEnterThreshold = personality_.RetreatEnterThreshold;
     snap_.RetreatExitThreshold = personality_.RetreatExitThreshold;
     snap_.RetreatElapsed = runtime_.RetreatElapsed;
@@ -1719,6 +1722,7 @@ void Arena::InitEnemyAi(Entity& enemy)
     enemy.m_Ai.Board.MaxHealth = enemy.m_MaxHealth;
     enemy.m_Ai.Board.Stamina = enemy.m_Stamina;
     enemy.m_Ai.Board.MaxStamina = enemy.m_MaxStamina;
+    enemy.m_Ai.Board.Exhausted = enemy.IsExhausted();
     enemy.m_Ai.Board.EquippedWeapon = enemy.m_Inventory.GetActiveWeapon();
     enemy.m_Ai.Behavior = enemy.m_AiState;
 }
@@ -1773,6 +1777,7 @@ void Arena::PerceiveEnemy(Entity& enemy, bool sandbox)
     board_.MaxHealth = enemy.m_MaxHealth;
     board_.Stamina = enemy.m_Stamina;
     board_.MaxStamina = enemy.m_MaxStamina;
+    board_.Exhausted = enemy.IsExhausted();
     board_.Encumbrance = enemy.CurrentWeight();
     board_.CarryCapacity = enemy.CarryCapacity();
     board_.EquippedWeapon = enemy.m_Inventory.GetActiveWeapon();

@@ -24,11 +24,15 @@ inline constexpr f32 kAiDangerHealthWeight = 0.40f;
 inline constexpr f32 kAiDangerDamageWeight = 0.35f;
 inline constexpr f32 kAiDangerProximityWeight = 0.15f;
 inline constexpr f32 kAiDangerObservedWeight = 0.10f;
+// Own stamina is added on top of the original mix so injury-based retreat
+// thresholds stay calibrated. Exhaustion counts as a full stamina threat.
+inline constexpr f32 kAiDangerStaminaWeight = 0.20f;
 inline constexpr f32 kAiThreatenedScavengeGreed = 0.50f;
 
 [[nodiscard]] f32 PersonalityPreference(const AiPersonality& personality, EnemyAiState behavior,
                                         const AiBlackboard& board);
 [[nodiscard]] f32 PersonalityModifier(f32 preference);
+[[nodiscard]] f32 StaminaThreat(const AiBlackboard& board);
 [[nodiscard]] f32 ComputeDanger(const AiBlackboard& board);
 [[nodiscard]] bool UpdateRetreatLatch(bool latched, f32 danger, const AiPersonality& personality);
 [[nodiscard]] f32 RecentDamageTotal(const DamageSample* samples, i32 count, u32 nowTick);

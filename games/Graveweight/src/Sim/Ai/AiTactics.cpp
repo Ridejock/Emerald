@@ -68,11 +68,20 @@ f32 PersonalityModifier(f32 preference)
     return kAiPersonalityMulBase + AiClamp01(preference);
 }
 
+f32 StaminaThreat(const AiBlackboard& board)
+{
+    if (board.Exhausted || board.Stamina <= 0.0f)
+        return 1.0f;
+    const f32 maxStamina_ = board.MaxStamina > 1.0f ? board.MaxStamina : 1.0f;
+    return AiClamp01(1.0f - board.Stamina / maxStamina_);
+}
+
 f32 ComputeDanger(const AiBlackboard& board)
 {
     const f32 maxHealth_ = board.MaxHealth > 1.0f ? board.MaxHealth : 1.0f;
     const f32 healthThreat_ = AiClamp01(1.0f - board.Health / maxHealth_);
     const f32 recent_ = AiClamp01(board.RecentDamage / maxHealth_);
+    const f32 staminaThreat_ = StaminaThreat(board);
     f32 proximity_ = 0.0f;
     if (board.SeesTarget && board.ApproachThreshold > 1.0f)
         proximity_ = AiClamp01(1.0f - board.DistanceToTarget / (board.ApproachThreshold * 2.0f));
@@ -88,7 +97,8 @@ f32 ComputeDanger(const AiBlackboard& board)
             observed_ = 0.15f;
     }
     return AiClamp01(kAiDangerHealthWeight * healthThreat_ + kAiDangerDamageWeight * recent_ +
-                     kAiDangerProximityWeight * proximity_ + kAiDangerObservedWeight * observed_);
+                     kAiDangerProximityWeight * proximity_ + kAiDangerObservedWeight * observed_ +
+                     kAiDangerStaminaWeight * staminaThreat_);
 }
 
 bool UpdateRetreatLatch(bool latched, f32 danger, const AiPersonality& personality)

@@ -808,10 +808,11 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
         bang_.LightAttack = true;
         wallNoise_.Step(kFixedStep, bang_);
         const i32 walk_ = wallNoise_.WalkableTileDistance(wallA_, wallB_);
-        if (walk_ < 0 || walk_ > kCombatNoiseTiles)
+        if (walk_ < 0 || walk_ > kCombatNoiseTiles) {
             CHECK(wallNoise_.GetEnemyAiState(blockedListener_) == EnemyAiState::Idle ||
                   wallNoise_.GetEnemyAiState(blockedListener_) == EnemyAiState::Scavenge);
-            CHECK(!wallNoise_.GetEnemyAiRuntime(blockedListener_)->Board.HearsNoise);
+        }
+        CHECK(!wallNoise_.GetEnemyAiRuntime(blockedListener_)->Board.HearsNoise);
     }
 }
 

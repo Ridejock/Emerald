@@ -16,7 +16,7 @@ You get a window, a batched 2D renderer, sprites and animation, a camera, tilema
 - **`Emerald::Math`**: a header-only math library (vectors, `Mat4`, optional SSE on x86/x64).
 - **`sandbox/`**: an example app on the scene stack (title, camera demo, tilemap room, entity swarm, platformer, pause, options, lighting, dialogue, particles, pop-ups).
 - **`examples/hello/`**: the smallest program, a window and one line of debug text. [Hello, world](docs/hello-world.md) walks through it.
-- **`games/Deadweight/`**: Phase 0 single-arena prototype of the weight-driven action roguelike.
+- **`games/Graveweight/`**: Phase 1 weight-driven action roguelike. See [games/Graveweight/README.md](games/Graveweight/README.md).
 - **`tests/`**: unit tests, run with `ctest`.
 
 ## Features
@@ -156,7 +156,7 @@ Phase work also has a GitHub issue. The lists after the phases (core and renderi
 ```
 docs/              Documentation (one file per topic, see above)
 examples/hello/    Smallest public-API program (EMERALD_BUILD_EXAMPLES). Walkthrough: docs/hello-world.md
-games/Deadweight/  Phase 0 Deadweight prototype (EMERALD_BUILD_GAMES)
+games/Graveweight/  Phase 1 Graveweight roguelike (EMERALD_BUILD_GAMES)
 include/Emerald/   Public headers (Assets/, Audio/, Core/, Dialogue/, Editor/, Entity/, Input/, IO/, Math/, Memory/, Particles/, Physics/, Renderer/, Save/, Scene/, Tilemap/, Tween/, UI/)
 src/               Engine implementation. SDL translation headers live in src/Platform/ and are not on the public include path
 shaders/           Engine HLSL (lines, sprites, lit sprites, tint, CRT), compiled at build time for every app

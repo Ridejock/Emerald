@@ -5,6 +5,7 @@
 
 #include <Emerald/Math/Vec2.h>
 
+#include "Sim/Ai/AiCombat.h"
 #include "Sim/Ai/AiTypes.h"
 #include "Sim/Items.h"
 
@@ -29,6 +30,11 @@ struct AiBlackboard {
     f32 DistanceToHome = 0.0f;
     f32 DistanceToLoot = 0.0f;
     f32 AttackReach = 0.0f;
+    f32 PreferredMin = 0.0f;
+    f32 PreferredIdeal = 0.0f;
+    f32 PreferredMax = 0.0f;
+    f32 ApproachThreshold = 0.0f;
+    f32 ReactionDelayRemaining = 0.0f;
     f32 AwarenessMeter = 0.0f;
     f32 ObservationAge = -1.0f;
     f32 MemoryRemaining = 0.0f;
@@ -37,6 +43,8 @@ struct AiBlackboard {
     EnemyAiState CurrentBehavior = EnemyAiState::Idle;
     AwarenessState Awareness = AwarenessState::Unaware;
     StimulusKind LastStimulus = StimulusKind::None;
+    ObservedTargetState ObservedTarget = ObservedTargetState::LostContact;
+    AttackId SelectedAttack = AttackId::UnarmedLight;
     i32 LostTargetTicks = 0;
     i32 MemoryRemainingTicks = 0;
     i32 SearchRemainingTicks = 0;
@@ -52,10 +60,20 @@ struct AiBlackboard {
     bool CombatBusy = false;
     bool AttackReady = false;
     bool CanAffordAttack = false;
+    bool HasEligibleAttack = false;
+    bool HasAttackCandidates = false;
+    bool AttackPathClear = true;
+    bool AttackAligned = true;
+    bool TooClose = false;
+    bool InPreferredRange = false;
+    bool OutsideApproach = false;
+    bool RepositionLimited = false;
+    bool HasCombatDestination = false;
     bool IntendedAttackUnaffordable = false;
     bool Dormant = false;
     bool Alive = true;
     bool ConfirmedHostile = false;
+    Emerald::Vec2 CombatDestination{};
 };
 
 } // namespace Graveweight

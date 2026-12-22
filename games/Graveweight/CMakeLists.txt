@@ -3,6 +3,7 @@
 
 add_library(GraveweightCore STATIC
     src/Sim/Ai/Ai.cpp
+    src/Sim/Ai/AiCombat.cpp
     src/Sim/Ai/AiPerception.cpp
     src/Sim/Arena.cpp
     src/Sim/Attacks.cpp
@@ -47,6 +48,7 @@ if(EMERALD_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/RunUi.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ServiceUi.cpp
         tests/AiTests.cpp
+        tests/CombatAiTests.cpp
         tests/PerceptionTests.cpp
         tests/ArenaRegressionTests.cpp
         tests/AssetManifestTests.cpp

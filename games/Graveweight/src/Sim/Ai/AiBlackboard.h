@@ -39,6 +39,12 @@ struct AiBlackboard {
     f32 ObservationAge = -1.0f;
     f32 MemoryRemaining = 0.0f;
     f32 SearchRemaining = 0.0f;
+    f32 Danger = 0.0f;
+    f32 RecentDamage = 0.0f;
+    f32 RetreatEnterThreshold = 1.0f;
+    f32 RetreatExitThreshold = 0.0f;
+    f32 RetreatElapsed = 0.0f;
+    f32 ReengageCooldownRemaining = 0.0f;
     ItemId EquippedWeapon = ItemId::None;
     EnemyAiState CurrentBehavior = EnemyAiState::Idle;
     AwarenessState Awareness = AwarenessState::Unaware;
@@ -73,7 +79,14 @@ struct AiBlackboard {
     bool Dormant = false;
     bool Alive = true;
     bool ConfirmedHostile = false;
+    bool FearDrivenRetreat = false;
+    bool RetreatLatched = false;
+    bool RetreatCornered = false;
+    bool HasRetreatDestination = false;
+    bool HasPerceivedThreat = false;
     Emerald::Vec2 CombatDestination{};
+    Emerald::Vec2 RetreatDestination{};
+    Emerald::Vec2 PerceivedThreat{};
 };
 
 } // namespace Graveweight

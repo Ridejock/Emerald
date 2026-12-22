@@ -110,7 +110,8 @@ TEST(GWP2003_EngagementDistancesDeriveFromAttackGeometry)
     const AttackDef& slam_ = GetAttack(AttackId::WardenOverhead);
     CHECK_NEAR(AttackGeometricReach(slam_, kPlayerRadius, 0.0f),
                slam_.ImpactOffset + slam_.ImpactRadius + kPlayerRadius);
-    CHECK(kAiBehaviorCount == 13);
+    CHECK(kAiBehaviorCount == 14);
+    CHECK(std::strcmp(AiBehaviorName(EnemyAiState::Retreat), "Retreat") == 0);
     CHECK(std::strcmp(AiBehaviorName(EnemyAiState::HoldPosition), "HoldPosition") == 0);
     CHECK(std::strcmp(AiBehaviorName(EnemyAiState::Reposition), "Reposition") == 0);
     CHECK(std::strcmp(AiBehaviorName(EnemyAiState::CreateDistance), "CreateDistance") == 0);

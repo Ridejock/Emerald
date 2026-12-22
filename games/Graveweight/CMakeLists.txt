@@ -5,6 +5,7 @@ add_library(GraveweightCore STATIC
     src/Sim/Ai/Ai.cpp
     src/Sim/Ai/AiCombat.cpp
     src/Sim/Ai/AiPerception.cpp
+    src/Sim/Ai/AiTactics.cpp
     src/Sim/Arena.cpp
     src/Sim/Attacks.cpp
     src/Sim/Dungeon.cpp
@@ -50,6 +51,7 @@ if(EMERALD_BUILD_TESTS)
         tests/AiTests.cpp
         tests/CombatAiTests.cpp
         tests/PerceptionTests.cpp
+        tests/PersonalityTests.cpp
         tests/ArenaRegressionTests.cpp
         tests/AssetManifestTests.cpp
         tests/CombatTests.cpp

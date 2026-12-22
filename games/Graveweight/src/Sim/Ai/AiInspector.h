@@ -2,6 +2,7 @@
 
 // Read-only AI Inspector snapshot. Capturing this view never writes simulation state.
 
+#include "Sim/Ai/AiCombat.h"
 #include "Sim/Ai/AiRuntime.h"
 #include "Sim/Entity.h"
 
@@ -49,7 +50,24 @@ struct AiInspectorSnapshot {
     f32 VisionRange = 0.0f;
     f32 FieldOfViewDeg = 0.0f;
     f32 ProximityRange = 0.0f;
+    f32 TargetDistance = 0.0f;
+    f32 PreferredMin = 0.0f;
+    f32 PreferredIdeal = 0.0f;
+    f32 PreferredMax = 0.0f;
+    f32 ApproachThreshold = 0.0f;
+    f32 ReactionDelayRemaining = 0.0f;
+    f32 StaminaPercent = 0.0f;
+    ObservedTargetState ObservedTarget = ObservedTargetState::LostContact;
+    AttackId SelectedAttack = AttackId::UnarmedLight;
+    const char* SelectedAttackName = "";
+    const char* ArmorStage = "";
+    i32 AttackCount = 0;
+    bool HasCombatDestination = false;
+    Emerald::Vec2 CombatDestination{};
+    Emerald::Vec2 RepositionCandidates[kAiRepositionCandidateCount]{};
+    bool RepositionValid[kAiRepositionCandidateCount]{};
     AiCandidateEval Candidates[kAiBehaviorCount]{};
+    AttackCandidateEval AttackCandidates[kAiMaxAttacks]{};
 };
 
 } // namespace Graveweight

@@ -1070,7 +1070,7 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     const Graveweight::AiInspectorSnapshot snap_ =
         m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
     const Vec2 panel_{16.0f, 196.0f};
-    renderer.FillPanel(panel_, {430.0f, 392.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
+    renderer.FillPanel(panel_, {470.0f, 620.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
                        {0.45f, 0.70f, 0.80f, 1.0f});
 
     char line_[160];
@@ -1125,6 +1125,39 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     std::snprintf(line_, sizeof(line_), "OBS AGE %.2fs  MEMORY %.2fs  SEARCH %.2fs",
                   snap_.LastObservationAge, snap_.MemoryRemaining, snap_.SearchRemaining);
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
+    y_ += 18.0f;
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "AI INSPECTOR — COMBAT",
+                  {0.70f, 0.90f, 0.95f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "ARMOR %s  DIST %.1f  PREF %.1f-%.1f",
+                  snap_.ArmorStage != nullptr ? snap_.ArmorStage : "None", snap_.TargetDistance,
+                  snap_.PreferredMin, snap_.PreferredMax);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "OBSERVED %s  REACT %.2fs  STA %.0f%%",
+                  Graveweight::ObservedTargetStateName(snap_.ObservedTarget),
+                  snap_.ReactionDelayRemaining, snap_.StaminaPercent * 100.0f);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    y_ += 16.0f;
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "Attack candidates", {0.78f, 0.82f, 0.70f, 1.0f},
+                  1);
+    y_ += 16.0f;
+    for (i32 i_ = 0; i_ < snap_.AttackCount; ++i_) {
+        const Graveweight::AttackCandidateEval& attack_ = snap_.AttackCandidates[i_];
+        if (attack_.Eligible)
+            std::snprintf(line_, sizeof(line_), "%-16s  %.2f", attack_.Name, attack_.Score);
+        else
+            std::snprintf(line_, sizeof(line_), "%-16s  --  %s", attack_.Name,
+                          Graveweight::AttackRejectReasonName(attack_.Reject));
+        const Vec4 color_ = attack_.Attack == snap_.SelectedAttack
+                                ? Vec4{0.95f, 0.86f, 0.40f, 1.0f}
+                                : Vec4{0.72f, 0.74f, 0.70f, 1.0f};
+        DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, color_, 1);
+        y_ += 16.0f;
+    }
+    std::snprintf(line_, sizeof(line_), "SELECTED %s",
+                  snap_.SelectedAttackName != nullptr ? snap_.SelectedAttackName : "None");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.95f, 0.86f, 0.40f, 1.0f}, 1);
     y_ += 20.0f;
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_),
                   "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG", {0.60f, 0.70f, 0.75f, 1.0f}, 1);
@@ -1177,6 +1210,26 @@ void GraveweightApp::DrawPerceptionDebug(Emerald::Renderer2D& renderer)
 
     for (const Graveweight::NoiseEvent& noise_ : m_Arena.GetNoiseEvents())
         renderer.DrawCircle(noise_.Origin, noise_.Radius, {0.70f, 0.55f, 0.95f, 0.55f}, 24);
+
+    if (snap_.HasLastKnownTarget && snap_.PreferredIdeal > 0.0f) {
+        renderer.DrawCircle(snap_.LastKnownTarget, snap_.PreferredMin, {0.85f, 0.35f, 0.28f, 0.55f},
+                            24);
+        renderer.DrawCircle(snap_.LastKnownTarget, snap_.PreferredIdeal, {0.45f, 0.80f, 0.42f, 0.70f},
+                            28);
+        renderer.DrawCircle(snap_.LastKnownTarget, snap_.PreferredMax, {0.45f, 0.80f, 0.42f, 0.40f},
+                            28);
+        renderer.DrawCircle(snap_.LastKnownTarget, snap_.ApproachThreshold,
+                            {0.40f, 0.62f, 0.90f, 0.40f}, 28);
+        for (i32 i_ = 0; i_ < Graveweight::kAiRepositionCandidateCount; ++i_) {
+            const Vec4 color_ = snap_.RepositionValid[i_] ? Vec4{0.55f, 0.78f, 0.90f, 0.85f}
+                                                         : Vec4{0.85f, 0.30f, 0.28f, 0.80f};
+            renderer.DrawCircle(snap_.RepositionCandidates[i_], 5.0f, color_, 10);
+        }
+        if (snap_.HasCombatDestination) {
+            renderer.DrawCircle(snap_.CombatDestination, 7.0f, {0.40f, 0.90f, 0.45f, 0.95f}, 12);
+            renderer.DrawLine(snap_.Position, snap_.CombatDestination, {0.40f, 0.90f, 0.45f, 0.70f});
+        }
+    }
 }
 
 void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)

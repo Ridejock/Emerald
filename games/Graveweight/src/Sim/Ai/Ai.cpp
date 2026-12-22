@@ -1,3 +1,4 @@
+#include "Sim/Ai/AiCombat.h"
 #include "Sim/Ai/AiPersonality.h"
 #include "Sim/Ai/AiPerception.h"
 #include "Sim/Ai/AiRuntime.h"
@@ -20,31 +21,40 @@ constexpr AiPersonality kSkeletonPersonality{
     false,
     true,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+     1.00f}};
 constexpr AiPersonality kGoblinPersonality{
     EntityKind::Goblin,
     "GOBLIN",
     true,
     false,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+     1.00f}};
 constexpr AiPersonality kRatPersonality{
-    EntityKind::Rat, "RAT", true,
-    false,           false, {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    EntityKind::Rat,
+    "RAT",
+    true,
+    false,
+    false,
+    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+     1.00f}};
 constexpr AiPersonality kWardenPersonality{
     EntityKind::Warden,
     "IRON WARDEN",
     false,
     true,
     true,
-    {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f, 0.90f, 0.90f}};
+    {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f, 0.90f, 0.90f, 1.00f, 1.00f,
+     1.00f}};
 constexpr AiPersonality kFallbackPersonality{
     EntityKind::Skeleton,
     "CREATURE",
     false,
     false,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+     1.00f}};
 
 void SetReject(AiCandidateEval& eval, EnemyAiState behavior, AiRejectReason reason)
 {
@@ -110,6 +120,12 @@ const char* AiBehaviorName(EnemyAiState behavior)
         return "Investigate";
     case EnemyAiState::Search:
         return "Search";
+    case EnemyAiState::HoldPosition:
+        return "HoldPosition";
+    case EnemyAiState::Reposition:
+        return "Reposition";
+    case EnemyAiState::CreateDistance:
+        return "CreateDistance";
     }
     return "Idle";
 }
@@ -159,6 +175,22 @@ const char* AiRejectReasonName(AiRejectReason reason)
         return "NotSearching";
     case AiRejectReason::NoMemory:
         return "NoMemory";
+    case AiRejectReason::PoorAlignment:
+        return "PoorAlignment";
+    case AiRejectReason::Obstructed:
+        return "Obstructed";
+    case AiRejectReason::AttackUnavailable:
+        return "AttackUnavailable";
+    case AiRejectReason::CombatStateLocked:
+        return "CombatStateLocked";
+    case AiRejectReason::TooFar:
+        return "TooFar";
+    case AiRejectReason::TooClose:
+        return "TooClose";
+    case AiRejectReason::NoBenefit:
+        return "NoBenefit";
+    case AiRejectReason::RepositionLimited:
+        return "RepositionLimited";
     }
     return "None";
 }
@@ -314,9 +346,21 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     const bool suspicious_ = BoardSuspicious(board);
     const bool threatened_ = engaged_ || searching_ || suspicious_ || board.SeesTarget ||
                              board.HearsNoise;
+    const f32 approach_ =
+        board.ApproachThreshold > 0.0f ? board.ApproachThreshold : board.AttackReach;
+    const f32 preferredMax_ = board.PreferredMax > 0.0f ? board.PreferredMax : board.AttackReach;
+    const f32 preferredMin_ = board.PreferredMin;
     const bool inReach_ = board.SeesTarget && board.DistanceToTarget < board.AttackReach;
+    const bool inPreferred_ = board.SeesTarget && board.DistanceToTarget >= preferredMin_ &&
+                              board.DistanceToTarget <= preferredMax_;
+    const bool tooClose_ = board.SeesTarget && preferredMin_ > 0.0f &&
+                           board.DistanceToTarget < preferredMin_;
+    const bool outsideApproach_ = board.SeesTarget && board.DistanceToTarget > approach_;
     const bool awayFromHome_ = board.DistanceToHome > kAiHomeArriveDistance;
     const bool memoryLive_ = BoardHasMemory(board);
+    const bool opening_ = board.ObservedTarget == ObservedTargetState::AttackRecovery ||
+                          board.ObservedTarget == ObservedTargetState::Stagger;
+    const bool threatenedBySwing_ = board.ObservedTarget == ObservedTargetState::ActiveAttack;
 
     // Idle
     if (board.CombatBusy)
@@ -338,8 +382,8 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     if (board.HasTarget && !board.TargetAlive)
         SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::TargetInvalid);
     else if (board.SeesTarget)
-        SetScore(candidates[2], EnemyAiState::Pursue, inReach_ ? 0.55f : 0.86f,
-                 personality.ScoreBias[2]);
+        SetScore(candidates[2], EnemyAiState::Pursue,
+                 outsideApproach_ || !inReach_ ? 0.86f : 0.42f, personality.ScoreBias[2]);
     else if (engaged_ && memoryLive_)
         SetScore(candidates[2], EnemyAiState::Pursue, 0.70f, personality.ScoreBias[2]);
     else if (searching_)
@@ -355,10 +399,17 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
                   board.HasTarget ? AiRejectReason::TargetLost : AiRejectReason::NoTarget);
     else if (!inReach_)
         SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::OutOfRange);
+    else if (!board.AttackPathClear)
+        SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::Obstructed);
+    else if (!board.AttackAligned)
+        SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::PoorAlignment);
     else if (!board.CanAffordAttack)
         SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::InsufficientStamina);
+    else if (board.HasAttackCandidates && !board.HasEligibleAttack)
+        SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::AttackUnavailable);
     else
-        SetScore(candidates[3], EnemyAiState::Attack, 0.92f, personality.ScoreBias[3]);
+        SetScore(candidates[3], EnemyAiState::Attack, opening_ ? 0.96f : 0.92f,
+                 personality.ScoreBias[3]);
 
     // Scavenge
     if (!personality.SeeksLoot)
@@ -413,6 +464,53 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         SetReject(candidates[9], EnemyAiState::Search, AiRejectReason::NoMemory);
     else
         SetScore(candidates[9], EnemyAiState::Search, 0.82f, personality.ScoreBias[9]);
+
+    // HoldPosition
+    if (!board.SeesTarget)
+        SetReject(candidates[10], EnemyAiState::HoldPosition,
+                  board.HasTarget ? AiRejectReason::TargetLost : AiRejectReason::NoTarget);
+    else if (board.CombatBusy)
+        SetReject(candidates[10], EnemyAiState::HoldPosition, AiRejectReason::CombatCommitted);
+    else if (outsideApproach_)
+        SetReject(candidates[10], EnemyAiState::HoldPosition, AiRejectReason::TooFar);
+    else if (tooClose_ && !board.HasEligibleAttack)
+        SetReject(candidates[10], EnemyAiState::HoldPosition, AiRejectReason::TooClose);
+    else
+        SetScore(candidates[10], EnemyAiState::HoldPosition,
+                 inPreferred_ ? (board.HasEligibleAttack ? 0.58f : 0.74f) : 0.64f,
+                 personality.ScoreBias[10]);
+
+    // Reposition
+    if (!board.SeesTarget)
+        SetReject(candidates[11], EnemyAiState::Reposition,
+                  board.HasTarget ? AiRejectReason::TargetLost : AiRejectReason::NoTarget);
+    else if (board.CombatBusy)
+        SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::CombatCommitted);
+    else if (board.RepositionLimited)
+        SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::RepositionLimited);
+    else if (!board.HasCombatDestination)
+        SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::NoBenefit);
+    else if (!board.AttackAligned || !board.AttackPathClear || threatenedBySwing_)
+        SetScore(candidates[11], EnemyAiState::Reposition, threatenedBySwing_ ? 0.84f : 0.80f,
+                 personality.ScoreBias[11]);
+    else if (!inPreferred_ && !outsideApproach_)
+        SetScore(candidates[11], EnemyAiState::Reposition, 0.68f, personality.ScoreBias[11]);
+    else
+        SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::NoBenefit);
+
+    // CreateDistance
+    if (!board.SeesTarget)
+        SetReject(candidates[12], EnemyAiState::CreateDistance,
+                  board.HasTarget ? AiRejectReason::TargetLost : AiRejectReason::NoTarget);
+    else if (board.CombatBusy)
+        SetReject(candidates[12], EnemyAiState::CreateDistance, AiRejectReason::CombatCommitted);
+    else if (!tooClose_ && !threatenedBySwing_)
+        SetReject(candidates[12], EnemyAiState::CreateDistance, AiRejectReason::NoBenefit);
+    else if (board.HasEligibleAttack && !threatenedBySwing_)
+        SetScore(candidates[12], EnemyAiState::CreateDistance, 0.48f, personality.ScoreBias[12]);
+    else
+        SetScore(candidates[12], EnemyAiState::CreateDistance, threatenedBySwing_ ? 0.88f : 0.76f,
+                 personality.ScoreBias[12]);
 
     // Threatened scavengers keep the Phase 1 priority: fight or chase before loot.
     if (threatened_ && candidates[4].Eligible)
@@ -485,7 +583,8 @@ bool AiCurrentBehaviorValid(const AiBlackboard& board, EnemyAiState behavior)
     case EnemyAiState::Attack:
         return board.CombatBusy ||
                (board.SeesTarget && board.DistanceToTarget < board.AttackReach &&
-                board.CanAffordAttack);
+                board.CanAffordAttack && board.AttackPathClear && board.AttackAligned &&
+                (!board.HasAttackCandidates || board.HasEligibleAttack));
     case EnemyAiState::Scavenge:
         return board.HasNearbyLoot && !board.CarryingLoot && !board.SeesTarget && !board.HearsNoise &&
                board.Awareness == AwarenessState::Unaware;
@@ -501,6 +600,16 @@ bool AiCurrentBehaviorValid(const AiBlackboard& board, EnemyAiState behavior)
     case EnemyAiState::Search:
         return memoryLive_ && !board.SeesTarget &&
                (board.Awareness == AwarenessState::Searching || board.ConfirmedHostile);
+    case EnemyAiState::HoldPosition:
+        return board.SeesTarget && !board.CombatBusy &&
+               board.DistanceToTarget <=
+                   (board.ApproachThreshold > 0.0f ? board.ApproachThreshold : board.AttackReach);
+    case EnemyAiState::Reposition:
+        return board.SeesTarget && !board.CombatBusy && board.HasCombatDestination &&
+               !board.RepositionLimited;
+    case EnemyAiState::CreateDistance:
+        return board.SeesTarget && !board.CombatBusy &&
+               (board.TooClose || board.ObservedTarget == ObservedTargetState::ActiveAttack);
     }
     return false;
 }

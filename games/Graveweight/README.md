@@ -57,6 +57,13 @@ directional cone plus close-proximity awareness, hear discrete noise events, and
 last-known position after contact is lost. Utility evaluation consumes perceived information only.
 `F11` toggles the optional read-only world-space perception overlay.
 
+GW-P2-003 adds shared combat positioning and attack selection. Engagement distances come from
+each attack's hit geometry and actor radii. Enemies HoldPosition, Reposition, or CreateDistance
+instead of always chasing, and attacks must pass range, alignment, stamina, and path checks
+before utility scoring. Observable player recovery and stagger raise attack opportunity after a
+0.20s reaction delay. The F8 inspector shows live attack scores and rejection reasons; F11 also
+draws preferred ranges and candidate destinations.
+
 ## Build and run
 
 From the Emerald repository root:

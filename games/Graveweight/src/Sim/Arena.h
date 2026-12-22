@@ -8,6 +8,7 @@
 
 #include <Emerald/Math/Vec4.h>
 
+#include "Sim/Ai/AiCombat.h"
 #include "Sim/Ai/AiInspector.h"
 #include "Sim/Ai/AiPerception.h"
 #include "Sim/Dungeon.h"
@@ -304,6 +305,12 @@ private:
     void PerceiveEnemy(Entity& enemy, bool sandbox);
     void SampleEnemyPerception(Entity& enemy, bool sandbox, bool immediate);
     void WritePerceptionBlackboard(Entity& enemy);
+    void UpdateCombatObservation(Entity& enemy);
+    void EvaluateEnemyAttacks(Entity& enemy);
+    void RefreshCombatPositioning(Entity& enemy);
+    [[nodiscard]] bool CombatDestinationValid(const Entity& enemy, Emerald::Vec2 destination) const;
+    [[nodiscard]] f32 NearestOtherActorDistance(const Entity& enemy, Emerald::Vec2 point) const;
+    bool TryCommitEnemyAttack(Entity& enemy, const AttackDef& attack, f32 cooldown);
     void DecideEnemy(Entity& enemy, bool criticalEvent);
     [[nodiscard]] bool AiShouldPerceive(const Entity& enemy, bool immediate) const;
     void ExecuteDungeonBehavior(f32 dt, Entity& enemy);

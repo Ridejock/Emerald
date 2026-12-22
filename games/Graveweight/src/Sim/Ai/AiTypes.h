@@ -17,10 +17,13 @@ enum class EnemyAiState : u8 {
     Return,
     Recovery,
     Investigate,
-    Search
+    Search,
+    HoldPosition,
+    Reposition,
+    CreateDistance
 };
 
-inline constexpr i32 kAiBehaviorCount = 10;
+inline constexpr i32 kAiBehaviorCount = 13;
 inline constexpr f32 kAiDecisionInterval = 0.10f;
 inline constexpr i32 kAiDecisionTicks = 12;
 inline constexpr f32 kAiCommitSeconds = 0.30f;
@@ -74,7 +77,15 @@ enum class AiRejectReason : u8 {
     NotRecovering,
     Unaware,
     NotSearching,
-    NoMemory
+    NoMemory,
+    PoorAlignment,
+    Obstructed,
+    AttackUnavailable,
+    CombatStateLocked,
+    TooFar,
+    TooClose,
+    NoBenefit,
+    RepositionLimited
 };
 
 [[nodiscard]] const char* AiBehaviorName(EnemyAiState behavior);

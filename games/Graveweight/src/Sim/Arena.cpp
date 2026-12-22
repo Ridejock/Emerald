@@ -6,6 +6,8 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Sim/Ai/AiPersonality.h"
+#include "Sim/Ai/AiUtility.h"
 #include "Sim/Economy.h"
 #include "Sim/Encounters.h"
 #include "Sim/Merchant.h"
@@ -172,6 +174,8 @@ void Arena::RebuildFloorContents()
 {
     m_Loot.Clear();
     m_Enemies.clear();
+    m_SimTick = 0;
+    m_SimTime = 0.0f;
     m_Chests.clear();
     m_FloatingTexts.clear();
     m_Events.clear();
@@ -228,12 +232,14 @@ void Arena::PopulateDungeonFloor()
         enemy_.m_HomePosition = spawn_.Position;
         enemy_.m_Dormant = true;
         enemy_.m_AiState = EnemyAiState::Idle;
+        InitEnemyAi(enemy_);
         m_Enemies.push_back(enemy_);
     }
     for (const LootSpawn& loot_ : m_Population.Loot) {
         if (loot_.ClearReward)
             continue;
-        m_Loot.Spawn(loot_.Item.Empty() ? ItemInstance{loot_.Id} : loot_.Item, loot_.Position, false);
+        m_Loot.Spawn(loot_.Item.Empty() ? ItemInstance{loot_.Id} : loot_.Item, loot_.Position,
+                     false);
     }
     m_Chests = m_Population.Chests;
     DiscoverRoom(m_Dungeon.GetStartRoom());
@@ -400,8 +406,11 @@ void Arena::SpawnEnemies()
     m_Enemies.push_back(MakeSkeleton({560.0f, 330.0f}));
     m_Enemies.push_back(MakeGoblin({430.0f, 360.0f}));
     m_Enemies.push_back(MakeGoblin({620.0f, 250.0f}));
-    for (usize i_ = 0; i_ < m_Enemies.size(); ++i_)
+    for (usize i_ = 0; i_ < m_Enemies.size(); ++i_) {
         m_Enemies[i_].m_Id = static_cast<u32>(i_ + 1);
+        m_Enemies[i_].m_HomePosition = m_Enemies[i_].m_Body.Position;
+        InitEnemyAi(m_Enemies[i_]);
+    }
 }
 
 void Arena::Step(f32 dt, const PlayerCommand& command)
@@ -449,13 +458,16 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
         text_.Life -= dt;
         text_.Position.y -= 18.0f * dt;
     }
-    m_FloatingTexts.erase(std::remove_if(m_FloatingTexts.begin(), m_FloatingTexts.end(),
-                                         [](const FloatingText& text) { return text.Life <= 0.0f; }),
-                          m_FloatingTexts.end());
+    m_FloatingTexts.erase(
+        std::remove_if(m_FloatingTexts.begin(), m_FloatingTexts.end(),
+                       [](const FloatingText& text) { return text.Life <= 0.0f; }),
+        m_FloatingTexts.end());
 
     if (m_HitStop > 0.0f)
         return;
 
+    ++m_SimTick;
+    m_SimTime += dt;
     m_CombatNoiseActive = false;
     HandleInventoryCommands(command);
     const Vec2 playerBefore_ = m_Player.m_Body.Position;
@@ -635,15 +647,16 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
         m_Player.m_Inventory.ToggleGear(ItemId::Shield);
     if (command.ToggleArmor)
         m_Player.m_Inventory.ToggleGear(ItemId::HeavyArmor);
-    const bool swapPressed_ = command.SwapWeapon || command.SelectPrimary || command.SelectSecondary;
+    const bool swapPressed_ =
+        command.SwapWeapon || command.SelectPrimary || command.SelectSecondary;
     if (swapPressed_ && !m_SwapPending) {
         const bool onPrimary_ =
             m_Player.m_Inventory.GetActiveWeapon() == m_Player.m_Inventory.GetPrimaryWeapon();
-        const ItemId incoming_ = command.SelectPrimary
-                                     ? m_Player.m_Inventory.GetPrimaryWeapon()
-                                     : (command.SelectSecondary || onPrimary_
-                                            ? m_Player.m_Inventory.GetSecondaryWeapon()
-                                            : m_Player.m_Inventory.GetPrimaryWeapon());
+        const ItemId incoming_ =
+            command.SelectPrimary
+                ? m_Player.m_Inventory.GetPrimaryWeapon()
+                : (command.SelectSecondary || onPrimary_ ? m_Player.m_Inventory.GetSecondaryWeapon()
+                                                         : m_Player.m_Inventory.GetPrimaryWeapon());
         const bool emptyOrSame_ =
             incoming_ == ItemId::None || incoming_ == m_Player.m_Inventory.GetActiveWeapon();
         if (!emptyOrSame_) {
@@ -653,10 +666,10 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
                 m_QueuedSwap = true; // never cancels recovery; runs after it completes
         }
     } else if (m_QueuedSwap && m_Player.m_Combat.Phase == ActionPhase::Idle && !m_SwapPending) {
-        const ItemId incoming_ = m_Player.m_Inventory.GetActiveWeapon() ==
-                                         m_Player.m_Inventory.GetPrimaryWeapon()
-                                     ? m_Player.m_Inventory.GetSecondaryWeapon()
-                                     : m_Player.m_Inventory.GetPrimaryWeapon();
+        const ItemId incoming_ =
+            m_Player.m_Inventory.GetActiveWeapon() == m_Player.m_Inventory.GetPrimaryWeapon()
+                ? m_Player.m_Inventory.GetSecondaryWeapon()
+                : m_Player.m_Inventory.GetPrimaryWeapon();
         m_QueuedSwap = false;
         if (incoming_ != ItemId::None)
             BeginWeaponSwap(incoming_);
@@ -783,13 +796,14 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
             candidate_.Id = enemy_.m_Id;
             candidates_.push_back(candidate_);
         }
-        std::sort(candidates_.begin(), candidates_.end(), [](const Candidate& a, const Candidate& b) {
-            if (a.Angle != b.Angle)
-                return a.Angle < b.Angle;
-            if (a.Distance != b.Distance)
-                return a.Distance < b.Distance;
-            return a.Id < b.Id;
-        });
+        std::sort(candidates_.begin(), candidates_.end(),
+                  [](const Candidate& a, const Candidate& b) {
+                      if (a.Angle != b.Angle)
+                          return a.Angle < b.Angle;
+                      if (a.Distance != b.Distance)
+                          return a.Distance < b.Distance;
+                      return a.Id < b.Id;
+                  });
         for (const Candidate& candidate_ : candidates_) {
             if (attack_.MaxTargets > 0 &&
                 m_Player.m_Combat.HitTargets.size() >= static_cast<usize>(attack_.MaxTargets))
@@ -811,7 +825,8 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
         m_Player.m_Combat.Phase == ActionPhase::Active ||
         m_Player.m_Combat.Phase == ActionPhase::Recovery)
         wish_ *= m_Player.m_Combat.CurrentAttack.MoveMul;
-    if (m_Player.m_Combat.Phase == ActionPhase::Dodge || m_Player.m_Combat.Phase == ActionPhase::Brace ||
+    if (m_Player.m_Combat.Phase == ActionPhase::Dodge ||
+        m_Player.m_Combat.Phase == ActionPhase::Brace ||
         m_Player.m_Combat.Phase == ActionPhase::Stagger)
         wish_ = {};
 
@@ -836,15 +851,21 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
     }
 
     TickCombatTimers(enemy.m_Combat, dt, enemy.m_Poise, enemy.m_MaxPoise, 6.0f);
-    if (!enemy.m_Alive)
+    if (!enemy.m_Alive) {
+        enemy.m_Ai.Board.Alive = false;
+        enemy.m_AiState = EnemyAiState::Idle;
         return;
+    }
 
     enemy.RefreshWeight();
     const WeightStats& stats_ = enemy.Stats();
     RegenStamina(enemy.m_Combat, enemy.m_Stamina, enemy.m_MaxStamina, dt, stats_, false,
                  enemy.m_Combat.Phase);
 
+    PerceiveEnemy(enemy, true);
     UpdateGreed(enemy);
+    PerceiveEnemy(enemy, true);
+    DecideEnemy(enemy, enemy.m_Ai.NeedsImmediateDecision);
 
     Vec2 toPlayer_ = m_Player.m_Body.Position - enemy.m_Body.Position;
     const f32 dist_ = Length(toPlayer_);
@@ -852,17 +873,24 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
         enemy.m_Body.Facing = Normalize(toPlayer_);
 
     const AttackDef& light_ = enemy.LightAttack();
-    const bool canAct_ = enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive;
+    const bool canAct_ = enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive &&
+                         enemy.m_AiState != EnemyAiState::Recovery;
     if (canAct_ && enemy.m_Combat.AttackCooldown <= 0.0f &&
         dist_ < light_.Reach + m_Player.m_Body.Radius + 6.0f) {
         const AttackDef& swing_ =
             enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
         if (TryStartAttack(enemy.m_Combat, enemy.m_Stamina, swing_, stats_,
                            enemy.m_AttackTimingMultiplier)) {
-            enemy.m_Body.Velocity += enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
+            enemy.m_Body.Velocity +=
+                enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
             BroadcastCombatNoise(enemy.m_Body.Position);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
+            enemy.m_AiState = EnemyAiState::Attack;
+            enemy.m_Ai.Behavior = EnemyAiState::Attack;
+            enemy.m_Ai.NeedsImmediateDecision = true;
+        } else {
+            enemy.m_Ai.NeedsImmediateDecision = true;
         }
     }
 
@@ -872,41 +900,7 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
     if (m_Run.Status == RunStatus::Deceased)
         return;
 
-    Vec2 wish_{};
-    if (enemy.m_Combat.Phase == ActionPhase::Startup || enemy.m_Combat.Phase == ActionPhase::Active ||
-        enemy.m_Combat.Phase == ActionPhase::Recovery)
-        wish_ = enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.MoveMul;
-    if (enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive) {
-        if (enemy.m_Kind == EntityKind::Goblin || enemy.m_Kind == EntityKind::Rat) {
-            const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
-            if (EnemyIsCarryingLoot(enemy) &&
-                (m_PlayMode == PlayMode::Dungeon || dist_ < 90.0f)) {
-                if (m_PlayMode == PlayMode::Dungeon) {
-                    if (!enemy.m_HasFleeTarget ||
-                        Distance(enemy.m_Body.Position, enemy.m_FleeTarget) < 18.0f)
-                        enemy.m_FleeTarget = ChooseFleeTarget(enemy);
-                    enemy.m_HasFleeTarget = true;
-                    wish_ = SteerEnemy(enemy, enemy.m_FleeTarget);
-                } else {
-                    wish_ = -enemy.m_Body.Facing;
-                }
-            } else if (m_PlayMode == PlayMode::Dungeon) {
-                wish_ = SteerEnemy(enemy, m_Player.m_Body.Position);
-            } else if (dist_ > 78.0f)
-                wish_ = enemy.m_Body.Facing;
-            else if (dist_ < 42.0f)
-                wish_ = -enemy.m_Body.Facing * 0.4f + side_ * 0.8f;
-            else
-                wish_ = side_;
-        } else if (m_PlayMode == PlayMode::Dungeon) {
-            wish_ = SteerEnemy(enemy, m_Player.m_Body.Position);
-        } else if (dist_ > 36.0f) {
-            wish_ = enemy.m_Body.Facing;
-        }
-        wish_ = ClampWish(wish_);
-    }
-
-    MoveEntity(enemy, dt, wish_);
+    ExecuteSandboxBehavior(dt, enemy);
 }
 
 void Arena::UpdateGreed(Entity& enemy)
@@ -914,10 +908,10 @@ void Arena::UpdateGreed(Entity& enemy)
     if (!enemy.m_Greed.SeeksLoot || enemy.m_Combat.Phase != ActionPhase::Idle)
         return;
 
-    GroundItem* nearestItem_ =
-        m_Loot.FindNearest(enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
-    GroundPack* nearestPack_ = m_Loot.FindNearestPack(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
-                                                      enemy.m_Greed.MinGreedValue);
+    GroundItem* nearestItem_ = m_Loot.FindNearest(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
+                                                  enemy.m_Greed.MinGreedValue);
+    GroundPack* nearestPack_ = m_Loot.FindNearestPack(
+        enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
     const f32 itemDist_ =
         nearestItem_ != nullptr ? Distance(enemy.m_Body.Position, nearestItem_->Position) : 1.0e9f;
     const f32 packDist_ =
@@ -933,12 +927,13 @@ void Arena::UpdateGreed(Entity& enemy)
             // 1 detect pack, 2 capacity check, 3 select best item, 4 take it, 5 refresh weight.
             const ThiefKind thief_ =
                 enemy.m_Kind == EntityKind::Rat ? ThiefKind::Rat : ThiefKind::Goblin;
-            const ItemInstance stolen_ = m_Loot.StealBestFromPack(
-                enemy.m_Inventory, *nearestPack_, enemy.CarryCapacity(), thief_);
+            const ItemInstance stolen_ = m_Loot.StealBestFromPack(enemy.m_Inventory, *nearestPack_,
+                                                                  enemy.CarryCapacity(), thief_);
             if (!stolen_.Empty()) {
                 RememberStolenItem(enemy, stolen_, nearestPack_->PlayerOwned);
                 enemy.RefreshWeight();
                 enemy.m_HasFleeTarget = false;
+                enemy.m_Ai.NeedsImmediateDecision = true;
                 PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, InstanceWeight(stolen_));
                 PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
             }
@@ -947,13 +942,16 @@ void Arena::UpdateGreed(Entity& enemy)
             RememberStolenItem(enemy, nearestItem_->Item, nearestItem_->PlayerOwned);
             enemy.RefreshWeight();
             enemy.m_HasFleeTarget = false;
-            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position, InstanceWeight(nearestItem_->Item));
+            enemy.m_Ai.NeedsImmediateDecision = true;
+            PushEvent(SimEventKind::Pickup, enemy.m_Body.Position,
+                      InstanceWeight(nearestItem_->Item));
             PushText(enemy.m_Body.Position, "STEAL", {0.55f, 0.90f, 0.40f, 1.0f});
         }
         return;
     }
 
-    if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) > enemy.m_Greed.CautionPlayerRange)
+    if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) >
+        enemy.m_Greed.CautionPlayerRange)
         enemy.m_Body.Facing = SafeFacing(lootPos_ - enemy.m_Body.Position);
 }
 
@@ -972,8 +970,8 @@ void Arena::ResolveAttack(Entity& attacker, Entity& defender)
         return;
     if (AttackCrossesSanctuary(attacker, defender))
         return;
-    if (AttackCrossesBossGate(attacker.m_Body.Position, attacker.m_Body.Radius, defender.m_Body.Position,
-                              defender.m_Body.Radius))
+    if (AttackCrossesBossGate(attacker.m_Body.Position, attacker.m_Body.Radius,
+                              defender.m_Body.Position, defender.m_Body.Radius))
         return;
     ApplyAttackHit(attacker, defender, attack_);
     RememberHitTarget(attacker.m_Combat, defender.m_Id);
@@ -986,11 +984,11 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
     const f32 knock_ = attack.Knockback;
     const f32 poise_ = attack.Stagger;
     const HitOutcome outcome_ =
-        ApplyHit(defender.m_Combat, defender.m_Health, defender.m_Stamina, defender.m_Poise, defender.m_MaxPoise,
-                 defender.m_Body.Velocity, defender.m_Body.Position, defender.m_Body.Facing,
-                 attacker.m_Body.Position, damage_, knock_, poise_, defender.m_StaggerResist,
-                 defender.Stats(), defender.m_Inventory, attack.Heavy, attack.GuardBreak,
-                 attack.GuardStaminaMult);
+        ApplyHit(defender.m_Combat, defender.m_Health, defender.m_Stamina, defender.m_Poise,
+                 defender.m_MaxPoise, defender.m_Body.Velocity, defender.m_Body.Position,
+                 defender.m_Body.Facing, attacker.m_Body.Position, damage_, knock_, poise_,
+                 defender.m_StaggerResist, defender.Stats(), defender.m_Inventory, attack.Heavy,
+                 attack.GuardBreak, attack.GuardStaminaMult);
     if (!outcome_.Landed)
         return;
 
@@ -1017,6 +1015,7 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
         defender.m_HasLastKnownPlayer = true;
         defender.m_LastKnownPlayer = m_Player.m_Body.Position;
         defender.m_LostTargetTicks = 0;
+        defender.m_Ai.NeedsImmediateDecision = true;
     }
     if (outcome_.Staggered) {
         if (defender.m_Kind == EntityKind::Player && m_SwapPending)
@@ -1156,9 +1155,10 @@ void Arena::DebugSetPlayerFacing(Vec2 facing)
 void Arena::DebugHurtPlayer(f32 damage, Vec2 from)
 {
     const HitOutcome outcome_ =
-        ApplyHit(m_Player.m_Combat, m_Player.m_Health, m_Player.m_Stamina, m_Player.m_Poise, m_Player.m_MaxPoise,
-                 m_Player.m_Body.Velocity, m_Player.m_Body.Position, m_Player.m_Body.Facing, from, damage,
-                 80.0f, 8.0f, m_Player.m_StaggerResist, m_Player.Stats(), m_Player.m_Inventory, false);
+        ApplyHit(m_Player.m_Combat, m_Player.m_Health, m_Player.m_Stamina, m_Player.m_Poise,
+                 m_Player.m_MaxPoise, m_Player.m_Body.Velocity, m_Player.m_Body.Position,
+                 m_Player.m_Body.Facing, from, damage, 80.0f, 8.0f, m_Player.m_StaggerResist,
+                 m_Player.Stats(), m_Player.m_Inventory, false);
     if (outcome_.Killed) {
         m_Player.m_Alive = false;
         if (m_Run.Status == RunStatus::Active)
@@ -1272,6 +1272,7 @@ usize Arena::DebugSpawnRat(Vec2 position)
     rat_.m_HomeRoom = FindRoomAt(position);
     rat_.m_HomePosition = position;
     rat_.m_Dormant = false;
+    InitEnemyAi(rat_);
     m_Enemies.push_back(rat_);
     return m_Enemies.size() - 1;
 }
@@ -1283,6 +1284,7 @@ usize Arena::DebugSpawnGoblin(Vec2 position)
     goblin_.m_HomeRoom = FindRoomAt(position);
     goblin_.m_HomePosition = position;
     goblin_.m_Dormant = false;
+    InitEnemyAi(goblin_);
     m_Enemies.push_back(goblin_);
     return m_Enemies.size() - 1;
 }
@@ -1396,8 +1398,8 @@ bool Arena::TryLootNearby()
 
     u32 taken_ = 0;
     if (!openedChest_) {
-        taken_ = m_Loot.PickupNearby(m_Player.m_Inventory, m_Player.m_Body.Position, kPlayerLootRange,
-                                     0.0f);
+        taken_ = m_Loot.PickupNearby(m_Player.m_Inventory, m_Player.m_Body.Position,
+                                     kPlayerLootRange, 0.0f);
     } else {
         for (GroundItem& item_ : m_Loot.GetItems()) {
             if (!item_.Alive)
@@ -1414,7 +1416,8 @@ bool Arena::TryLootNearby()
             if (IsWeapon(item.Id) && (m_Player.m_Inventory.GetPrimaryWeapon() == ItemId::None ||
                                       m_Player.m_Inventory.GetSecondaryWeapon() == ItemId::None))
                 m_Player.m_Inventory.EquipFromBackpack(item);
-            else if (IsArmor(item.Id) && m_Player.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::None)
+            else if (IsArmor(item.Id) &&
+                     m_Player.m_Inventory.GetEquipped(EquipSlot::Armor) == ItemId::None)
                 m_Player.m_Inventory.EquipFromBackpack(item);
             else if (GetItem(item).Kind == ItemKind::Offhand &&
                      m_Player.m_Inventory.GetEquipped(EquipSlot::Offhand) == ItemId::None)
@@ -1590,6 +1593,333 @@ EnemyAiState Arena::GetEnemyAiState(usize index) const
     return m_Enemies[index].m_AiState;
 }
 
+const AiRuntime* Arena::GetEnemyAiRuntime(usize index) const
+{
+    if (index >= m_Enemies.size())
+        return nullptr;
+    return &m_Enemies[index].m_Ai;
+}
+
+AiInspectorSnapshot Arena::CaptureAiInspector(usize index) const
+{
+    AiInspectorSnapshot snap_{};
+    if (index >= m_Enemies.size())
+        return snap_;
+
+    const Entity& enemy_ = m_Enemies[index];
+    const AiRuntime& runtime_ = enemy_.m_Ai;
+    snap_.Valid = true;
+    snap_.EntityId = enemy_.m_Id;
+    snap_.Kind = enemy_.m_Kind;
+    snap_.Behavior = enemy_.m_AiState;
+    snap_.TargetId = runtime_.Board.TargetId;
+    snap_.HasTarget = runtime_.Board.HasTarget;
+    snap_.SeesTarget = runtime_.Board.SeesTarget;
+    snap_.Health = enemy_.m_Health;
+    snap_.MaxHealth = enemy_.m_MaxHealth;
+    snap_.Stamina = enemy_.m_Stamina;
+    snap_.MaxStamina = enemy_.m_MaxStamina;
+    snap_.Encumbrance = enemy_.CurrentWeight();
+    snap_.CarryCapacity = enemy_.CarryCapacity();
+    snap_.CommitmentRemaining = runtime_.CommitmentRemaining;
+    snap_.LastObservationAge = runtime_.Board.LastObservationTime < 0.0f
+                                   ? -1.0f
+                                   : Max(0.0f, m_SimTime - runtime_.Board.LastObservationTime);
+    snap_.DecisionCooldown = runtime_.DecisionCooldown;
+    snap_.LastDecisionTick = runtime_.LastDecisionTick;
+    snap_.DecisionCount = runtime_.DecisionCount;
+    snap_.DecisionPhase = runtime_.DecisionPhase;
+    snap_.LostTargetTicks = enemy_.m_LostTargetTicks;
+    snap_.CombatCommitted = runtime_.CombatCommitted;
+    snap_.Dormant = enemy_.m_Dormant;
+    snap_.Alive = enemy_.m_Alive;
+    snap_.EquippedWeapon = enemy_.m_Inventory.GetActiveWeapon();
+    snap_.Position = enemy_.m_Body.Position;
+    snap_.LastKnownTarget = runtime_.Board.LastKnownTarget;
+    snap_.HomeLocation = enemy_.m_HomePosition;
+    for (i32 i_ = 0; i_ < kAiBehaviorCount; ++i_)
+        snap_.Candidates[i_] = runtime_.Candidates[i_];
+    return snap_;
+}
+
+void Arena::InitEnemyAi(Entity& enemy)
+{
+    ResetAiRuntime(enemy.m_Ai, enemy.m_Id);
+    enemy.m_Ai.Board.HomeLocation = enemy.m_HomePosition;
+    enemy.m_Ai.Board.Health = enemy.m_Health;
+    enemy.m_Ai.Board.MaxHealth = enemy.m_MaxHealth;
+    enemy.m_Ai.Board.Stamina = enemy.m_Stamina;
+    enemy.m_Ai.Board.MaxStamina = enemy.m_MaxStamina;
+    enemy.m_Ai.Board.EquippedWeapon = enemy.m_Inventory.GetActiveWeapon();
+    enemy.m_Ai.Behavior = enemy.m_AiState;
+}
+
+bool Arena::EnemyTargetValid(u32 targetId) const
+{
+    if (targetId == kAiNoTarget)
+        return false;
+    if (targetId == m_Player.m_Id)
+        return m_Player.m_Alive;
+    for (const Entity& enemy_ : m_Enemies) {
+        if (enemy_.m_Id == targetId)
+            return enemy_.m_Alive;
+    }
+    return false;
+}
+
+bool Arena::EnemyCanAffordAttack(const Entity& enemy) const
+{
+    const AttackDef& swing_ =
+        enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
+    if (swing_.Heavy && enemy.IsExhausted())
+        return false;
+    const AttackDef scaled_ = ScaleAttack(swing_, enemy.Stats(), enemy.m_AttackTimingMultiplier);
+    if (!enemy.m_Combat.Exhausted && enemy.m_Stamina < scaled_.StaminaCost)
+        return false;
+    return true;
+}
+
+bool Arena::EnemyWantsRecovery(const Entity& enemy) const
+{
+    if (!enemy.m_Alive || enemy.m_Combat.Phase != ActionPhase::Idle)
+        return false;
+    if (!enemy.m_Ai.Board.SeesTarget)
+        return false;
+    if (enemy.m_Ai.Board.DistanceToTarget >= enemy.m_Ai.Board.AttackReach)
+        return false;
+    return !EnemyCanAffordAttack(enemy);
+}
+
+void Arena::PerceiveEnemy(Entity& enemy, bool sandbox)
+{
+    AiBlackboard& board_ = enemy.m_Ai.Board;
+    board_.SelfId = enemy.m_Id;
+    board_.HomeLocation = enemy.m_HomePosition;
+    board_.Health = enemy.m_Health;
+    board_.MaxHealth = enemy.m_MaxHealth;
+    board_.Stamina = enemy.m_Stamina;
+    board_.MaxStamina = enemy.m_MaxStamina;
+    board_.Encumbrance = enemy.CurrentWeight();
+    board_.CarryCapacity = enemy.CarryCapacity();
+    board_.EquippedWeapon = enemy.m_Inventory.GetActiveWeapon();
+    board_.CurrentBehavior = enemy.m_AiState;
+    board_.CarryingLoot = EnemyIsCarryingLoot(enemy);
+    board_.Dormant = enemy.m_Dormant;
+    board_.Alive = enemy.m_Alive;
+    board_.CombatBusy = AiCombatPhaseCommitted(static_cast<u8>(enemy.m_Combat.Phase));
+    board_.LostTargetTicks = enemy.m_LostTargetTicks;
+    board_.DistanceToHome = Distance(enemy.m_Body.Position, enemy.m_HomePosition);
+
+    const AttackDef& light_ = enemy.LightAttack();
+    board_.AttackReach = light_.Reach + m_Player.m_Body.Radius + 6.0f;
+    board_.CanAffordAttack = EnemyCanAffordAttack(enemy);
+    board_.AttackReady = enemy.m_Combat.Phase == ActionPhase::Idle &&
+                         enemy.m_Combat.AttackCooldown <= 0.0f && board_.CanAffordAttack;
+
+    const bool playerValid_ = EnemyTargetValid(m_Player.m_Id);
+    bool sees_ = false;
+    bool hears_ = false;
+    if (sandbox) {
+        sees_ = playerValid_;
+        hears_ = false;
+    } else {
+        sees_ = playerValid_ && EnemyDetectsPlayer(enemy);
+        hears_ = EnemyHearsCombatNoise(enemy);
+    }
+
+    board_.SeesTarget = sees_;
+    board_.HearsNoise = hears_;
+    if (sees_) {
+        board_.HasTarget = true;
+        board_.TargetId = m_Player.m_Id;
+        board_.TargetAlive = true;
+        board_.HasLastKnownTarget = true;
+        board_.LastKnownTarget = m_Player.m_Body.Position;
+        board_.LastObservationTime = m_SimTime;
+        board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
+        enemy.m_HasLastKnownPlayer = true;
+        enemy.m_LastKnownPlayer = board_.LastKnownTarget;
+    } else {
+        board_.HasTarget = false;
+        board_.TargetAlive = playerValid_;
+        if (hears_) {
+            board_.HasLastKnownTarget = true;
+            board_.LastKnownTarget = m_CombatNoisePosition;
+            board_.LastObservationTime = m_SimTime;
+            board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
+        } else if (enemy.m_HasLastKnownPlayer) {
+            board_.HasLastKnownTarget = true;
+            board_.LastKnownTarget = enemy.m_LastKnownPlayer;
+            board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
+        } else {
+            board_.HasLastKnownTarget = false;
+            board_.DistanceToTarget = 0.0f;
+        }
+        if (board_.TargetId != kAiNoTarget && !EnemyTargetValid(board_.TargetId)) {
+            board_.TargetId = kAiNoTarget;
+            board_.HasTarget = false;
+            board_.TargetAlive = false;
+        }
+    }
+
+    board_.HasNearbyLoot = false;
+    board_.DistanceToLoot = 0.0f;
+    if (enemy.m_Greed.SeeksLoot && !board_.CarryingLoot) {
+        const GroundItem* item_ = m_Loot.FindNearest(
+            enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
+        const GroundPack* pack_ = m_Loot.FindNearestPack(
+            enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
+        const f32 itemDist_ =
+            item_ != nullptr ? Distance(enemy.m_Body.Position, item_->Position) : 1.0e9f;
+        const f32 packDist_ =
+            pack_ != nullptr ? Distance(enemy.m_Body.Position, pack_->Position) : 1.0e9f;
+        if (item_ != nullptr || pack_ != nullptr) {
+            board_.HasNearbyLoot = true;
+            if (pack_ != nullptr && packDist_ <= itemDist_) {
+                board_.NearbyLootPosition = pack_->Position;
+                board_.DistanceToLoot = packDist_;
+            } else if (item_ != nullptr) {
+                board_.NearbyLootPosition = item_->Position;
+                board_.DistanceToLoot = itemDist_;
+            }
+        }
+    }
+
+    board_.IntendedAttackUnaffordable = EnemyWantsRecovery(enemy);
+}
+
+void Arena::DecideEnemy(Entity& enemy, bool criticalEvent)
+{
+    AiRuntime& runtime_ = enemy.m_Ai;
+    runtime_.CombatCommitted = runtime_.Board.CombatBusy;
+    runtime_.CommitmentRemaining = Max(0.0f, runtime_.CommitmentRemaining - kFixedStep);
+    runtime_.DecisionCooldown = Max(0.0f, runtime_.DecisionCooldown - kFixedStep);
+
+    const bool currentValid_ = AiCurrentBehaviorValid(runtime_.Board, runtime_.Behavior);
+    const bool interrupt_ = criticalEvent || runtime_.NeedsImmediateDecision || !currentValid_ ||
+                            runtime_.Board.CombatBusy || runtime_.Board.SeesTarget ||
+                            runtime_.Board.HearsNoise || runtime_.Board.CarryingLoot;
+    if (!AiShouldEvaluate(runtime_, m_SimTick, interrupt_))
+        return;
+
+    const AiPersonality& personality_ = GetAiPersonality(enemy.m_Kind);
+    EvaluateAiBehaviors(runtime_.Board, personality_, runtime_.Candidates);
+    const EnemyAiState chosen_ =
+        SelectAiBehavior(runtime_.Board, runtime_, runtime_.Candidates, currentValid_, interrupt_);
+    if (chosen_ != runtime_.Behavior) {
+        runtime_.Behavior = chosen_;
+        runtime_.CommitmentRemaining = AiBehaviorIsOrdinary(chosen_) ? kAiCommitSeconds : 0.0f;
+    }
+    enemy.m_AiState = runtime_.Behavior;
+    runtime_.Board.CurrentBehavior = runtime_.Behavior;
+    runtime_.LastDecisionTick = m_SimTick;
+    ++runtime_.DecisionCount;
+    runtime_.DecisionCooldown = kAiDecisionInterval;
+    runtime_.NeedsImmediateDecision = false;
+}
+
+void Arena::ExecuteDungeonBehavior(f32 dt, Entity& enemy)
+{
+    const bool seesPlayer_ = enemy.m_Ai.Board.SeesTarget;
+    const bool hearsNoise_ = enemy.m_Ai.Board.HearsNoise;
+
+    if (EnemyIsCarryingLoot(enemy)) {
+        enemy.m_AiState = EnemyAiState::Escape;
+        enemy.m_Ai.Behavior = EnemyAiState::Escape;
+    } else if (enemy.m_Combat.Phase != ActionPhase::Idle) {
+        enemy.m_AiState = EnemyAiState::Attack;
+        enemy.m_Ai.Behavior = EnemyAiState::Attack;
+    }
+
+    Vec2 goal_ = enemy.m_HomePosition;
+    switch (enemy.m_AiState) {
+    case EnemyAiState::Escape:
+        if (!enemy.m_HasFleeTarget || Distance(enemy.m_Body.Position, enemy.m_FleeTarget) < 18.0f)
+            enemy.m_FleeTarget = ChooseFleeTarget(enemy);
+        enemy.m_HasFleeTarget = true;
+        goal_ = enemy.m_FleeTarget;
+        break;
+    case EnemyAiState::Attack:
+        goal_ = enemy.m_Combat.Phase != ActionPhase::Idle
+                    ? enemy.m_Body.Position + enemy.m_Body.Facing * 8.0f
+                    : (enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
+                                                           : enemy.m_Body.Position);
+        break;
+    case EnemyAiState::Recovery:
+        goal_ = enemy.m_Body.Position;
+        break;
+    case EnemyAiState::Pursue:
+        goal_ = seesPlayer_ ? enemy.m_Ai.Board.LastKnownTarget : enemy.m_LastKnownPlayer;
+        break;
+    case EnemyAiState::Alert:
+        goal_ = hearsNoise_
+                    ? m_CombatNoisePosition
+                    : (enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
+                                                           : enemy.m_HomePosition);
+        break;
+    case EnemyAiState::Scavenge:
+        goal_ = enemy.m_Ai.Board.HasNearbyLoot ? enemy.m_Ai.Board.NearbyLootPosition
+                                               : enemy.m_HomePosition;
+        break;
+    case EnemyAiState::Return:
+        enemy.m_HasLastKnownPlayer = false;
+        enemy.m_Ai.Board.HasLastKnownTarget = false;
+        goal_ = enemy.m_HomePosition;
+        break;
+    case EnemyAiState::Idle:
+        goal_ = enemy.m_HomePosition;
+        break;
+    }
+
+    Vec2 wish_{};
+    if (enemy.m_Combat.Phase == ActionPhase::Startup ||
+        enemy.m_Combat.Phase == ActionPhase::Active ||
+        enemy.m_Combat.Phase == ActionPhase::Recovery)
+        wish_ = enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.MoveMul;
+    else if (enemy.m_Combat.Phase == ActionPhase::Idle &&
+             enemy.m_AiState != EnemyAiState::Recovery) {
+        RefreshEnemyNavigation(enemy, goal_);
+        Vec2 waypoint_ = enemy.m_HasNavWaypoint ? enemy.m_NavWaypoint : goal_;
+        Vec2 delta_ = waypoint_ - enemy.m_Body.Position;
+        if (LengthSquared(delta_) > 16.0f)
+            wish_ = Normalize(delta_);
+        wish_ = ClampWish(wish_);
+    }
+
+    MoveEntity(enemy, dt, wish_);
+}
+
+void Arena::ExecuteSandboxBehavior(f32 dt, Entity& enemy)
+{
+    const f32 dist_ = Distance(enemy.m_Body.Position, m_Player.m_Body.Position);
+    Vec2 wish_{};
+    if (enemy.m_Combat.Phase == ActionPhase::Startup ||
+        enemy.m_Combat.Phase == ActionPhase::Active ||
+        enemy.m_Combat.Phase == ActionPhase::Recovery)
+        wish_ = enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.MoveMul;
+    if (enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive &&
+        enemy.m_AiState != EnemyAiState::Recovery) {
+        if (enemy.m_Kind == EntityKind::Goblin || enemy.m_Kind == EntityKind::Rat) {
+            const Vec2 side_{-enemy.m_Body.Facing.y, enemy.m_Body.Facing.x};
+            if (EnemyIsCarryingLoot(enemy) && dist_ < 90.0f) {
+                enemy.m_AiState = EnemyAiState::Escape;
+                enemy.m_Ai.Behavior = EnemyAiState::Escape;
+                wish_ = -enemy.m_Body.Facing;
+            } else if (dist_ > 78.0f)
+                wish_ = enemy.m_Body.Facing;
+            else if (dist_ < 42.0f)
+                wish_ = -enemy.m_Body.Facing * 0.4f + side_ * 0.8f;
+            else
+                wish_ = side_;
+        } else if (dist_ > 36.0f) {
+            wish_ = enemy.m_Body.Facing;
+        }
+        wish_ = ClampWish(wish_);
+    }
+
+    MoveEntity(enemy, dt, wish_);
+}
+
 void Arena::BroadcastCombatNoise(Vec2 position)
 {
     m_CombatNoiseActive = true;
@@ -1647,19 +1977,27 @@ void Arena::RefreshEnemyNavigation(Entity& enemy, Vec2 target)
 void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
 {
     TickCombatTimers(enemy.m_Combat, dt, enemy.m_Poise, enemy.m_MaxPoise, 6.0f);
-    if (!enemy.m_Alive)
+    if (!enemy.m_Alive) {
+        enemy.m_Ai.Board.Alive = false;
+        enemy.m_Ai.Board.HasTarget = false;
+        enemy.m_Ai.Board.TargetId = kAiNoTarget;
+        enemy.m_AiState = EnemyAiState::Idle;
         return;
+    }
 
-    const bool seesPlayer_ = EnemyDetectsPlayer(enemy);
-    const bool hearsNoise_ = EnemyHearsCombatNoise(enemy);
+    PerceiveEnemy(enemy, false);
+    const bool seesPlayer_ = enemy.m_Ai.Board.SeesTarget;
+    const bool hearsNoise_ = enemy.m_Ai.Board.HearsNoise;
     if (enemy.m_Dormant) {
         if (!seesPlayer_ && !hearsNoise_) {
             enemy.m_Body.Velocity = {};
             enemy.m_AiState = EnemyAiState::Idle;
+            enemy.m_Ai.Behavior = EnemyAiState::Idle;
             return;
         }
         enemy.m_Dormant = false;
         enemy.m_AiState = EnemyAiState::Alert;
+        enemy.m_Ai.NeedsImmediateDecision = true;
     }
 
     enemy.RefreshWeight();
@@ -1669,13 +2007,18 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
 
     if (seesPlayer_) {
         enemy.m_HasLastKnownPlayer = true;
-        enemy.m_LastKnownPlayer = m_Player.m_Body.Position;
+        enemy.m_LastKnownPlayer = enemy.m_Ai.Board.LastKnownTarget;
         enemy.m_LostTargetTicks = 0;
     } else if (enemy.m_HasLastKnownPlayer) {
         ++enemy.m_LostTargetTicks;
+        enemy.m_Ai.Board.LostTargetTicks = enemy.m_LostTargetTicks;
+        if (enemy.m_LostTargetTicks >= kLostTargetTicks)
+            enemy.m_Ai.NeedsImmediateDecision = true;
     }
 
     UpdateGreed(enemy);
+    PerceiveEnemy(enemy, false);
+    DecideEnemy(enemy, enemy.m_Ai.NeedsImmediateDecision);
 
     Vec2 toPlayer_ = m_Player.m_Body.Position - enemy.m_Body.Position;
     const f32 dist_ = Length(toPlayer_);
@@ -1683,18 +2026,24 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
         enemy.m_Body.Facing = Normalize(toPlayer_);
 
     const AttackDef& light_ = enemy.LightAttack();
-    const bool canAct_ = enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive;
+    const bool canAct_ = enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive &&
+                         enemy.m_AiState != EnemyAiState::Recovery;
     const bool inReach_ = seesPlayer_ && dist_ < light_.Reach + m_Player.m_Body.Radius + 6.0f;
     if (canAct_ && inReach_ && enemy.m_Combat.AttackCooldown <= 0.0f) {
         const AttackDef& swing_ =
             enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
         if (TryStartAttack(enemy.m_Combat, enemy.m_Stamina, swing_, stats_,
                            enemy.m_AttackTimingMultiplier)) {
-            enemy.m_Body.Velocity += enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
+            enemy.m_Body.Velocity +=
+                enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
             BroadcastCombatNoise(enemy.m_Body.Position);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
             enemy.m_AiState = EnemyAiState::Attack;
+            enemy.m_Ai.Behavior = EnemyAiState::Attack;
+            enemy.m_Ai.NeedsImmediateDecision = true;
+        } else {
+            enemy.m_Ai.NeedsImmediateDecision = true;
         }
     }
 
@@ -1704,79 +2053,7 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
     if (m_Run.Status == RunStatus::Deceased)
         return;
 
-    Vec2 goal_ = enemy.m_HomePosition;
-    if (EnemyIsCarryingLoot(enemy)) {
-        enemy.m_AiState = EnemyAiState::Escape;
-        if (!enemy.m_HasFleeTarget || Distance(enemy.m_Body.Position, enemy.m_FleeTarget) < 18.0f)
-            enemy.m_FleeTarget = ChooseFleeTarget(enemy);
-        enemy.m_HasFleeTarget = true;
-        goal_ = enemy.m_FleeTarget;
-    } else if (enemy.m_Combat.Phase != ActionPhase::Idle) {
-        enemy.m_AiState = EnemyAiState::Attack;
-        goal_ = enemy.m_Body.Position + enemy.m_Body.Facing * 8.0f;
-    } else if (inReach_) {
-        enemy.m_AiState = EnemyAiState::Attack;
-        goal_ = m_Player.m_Body.Position;
-    } else if (seesPlayer_ || hearsNoise_ ||
-               (enemy.m_HasLastKnownPlayer && enemy.m_LostTargetTicks < kLostTargetTicks)) {
-        if (seesPlayer_ || hearsNoise_)
-            enemy.m_AiState = seesPlayer_ ? EnemyAiState::Pursue : EnemyAiState::Alert;
-        else
-            enemy.m_AiState = EnemyAiState::Pursue;
-        goal_ = seesPlayer_ ? m_Player.m_Body.Position
-                            : (hearsNoise_ ? m_CombatNoisePosition : enemy.m_LastKnownPlayer);
-        if (hearsNoise_ && !seesPlayer_)
-            enemy.m_AiState = EnemyAiState::Alert;
-        if (seesPlayer_)
-            enemy.m_AiState = EnemyAiState::Pursue;
-    } else if (enemy.m_HasLastKnownPlayer && enemy.m_LostTargetTicks >= kLostTargetTicks &&
-               Distance(enemy.m_Body.Position, enemy.m_HomePosition) > 18.0f) {
-        enemy.m_AiState = EnemyAiState::Return;
-        enemy.m_HasLastKnownPlayer = false;
-        goal_ = enemy.m_HomePosition;
-    } else if (enemy.m_Greed.SeeksLoot) {
-        GroundItem* item_ = m_Loot.FindNearest(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
-                                               enemy.m_Greed.MinGreedValue);
-        GroundPack* pack_ = m_Loot.FindNearestPack(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
-                                                   enemy.m_Greed.MinGreedValue);
-        if (item_ != nullptr || pack_ != nullptr) {
-            enemy.m_AiState = EnemyAiState::Scavenge;
-            const f32 itemDist_ =
-                item_ != nullptr ? Distance(enemy.m_Body.Position, item_->Position) : 1.0e9f;
-            const f32 packDist_ =
-                pack_ != nullptr ? Distance(enemy.m_Body.Position, pack_->Position) : 1.0e9f;
-            goal_ = (pack_ != nullptr && packDist_ <= itemDist_) ? pack_->Position : item_->Position;
-        } else if (Distance(enemy.m_Body.Position, enemy.m_HomePosition) > 18.0f) {
-            enemy.m_AiState = EnemyAiState::Return;
-            enemy.m_HasLastKnownPlayer = false;
-            goal_ = enemy.m_HomePosition;
-        } else {
-            enemy.m_AiState = EnemyAiState::Idle;
-            goal_ = enemy.m_HomePosition;
-        }
-    } else if (Distance(enemy.m_Body.Position, enemy.m_HomePosition) > 18.0f) {
-        enemy.m_AiState = EnemyAiState::Return;
-        enemy.m_HasLastKnownPlayer = false;
-        goal_ = enemy.m_HomePosition;
-    } else {
-        enemy.m_AiState = EnemyAiState::Idle;
-        goal_ = enemy.m_HomePosition;
-    }
-
-    Vec2 wish_{};
-    if (enemy.m_Combat.Phase == ActionPhase::Startup || enemy.m_Combat.Phase == ActionPhase::Active ||
-        enemy.m_Combat.Phase == ActionPhase::Recovery)
-        wish_ = enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.MoveMul;
-    else if (enemy.m_Combat.Phase == ActionPhase::Idle) {
-        RefreshEnemyNavigation(enemy, goal_);
-        Vec2 waypoint_ = enemy.m_HasNavWaypoint ? enemy.m_NavWaypoint : goal_;
-        Vec2 delta_ = waypoint_ - enemy.m_Body.Position;
-        if (LengthSquared(delta_) > 16.0f)
-            wish_ = Normalize(delta_);
-        wish_ = ClampWish(wish_);
-    }
-
-    MoveEntity(enemy, dt, wish_);
+    ExecuteDungeonBehavior(dt, enemy);
 }
 
 bool Arena::EnemyIsCarryingLoot(const Entity& enemy) const
@@ -2003,7 +2280,8 @@ bool Arena::AttackCrossesBossGate(Vec2 attacker, f32 attackerRadius, Vec2 defend
 {
     if (!m_BossSealed)
         return false;
-    return IsFullyInsideBoss(attacker, attackerRadius) != IsFullyInsideBoss(defender, defenderRadius);
+    return IsFullyInsideBoss(attacker, attackerRadius) !=
+           IsFullyInsideBoss(defender, defenderRadius);
 }
 
 bool Arena::IsBossEntranceTile(i32 x, i32 y) const
@@ -2085,6 +2363,8 @@ void Arena::EngageBoss()
     warden_.m_HomePosition = warden_.m_Body.Position;
     warden_.m_Dormant = false;
     warden_.m_AiState = EnemyAiState::Attack;
+    InitEnemyAi(warden_);
+    warden_.m_Ai.Behavior = EnemyAiState::Attack;
     m_Enemies.push_back(std::move(warden_));
     PushBossEvent(BossEventKind::Seal, m_Player.m_Body.Position);
     PushText(m_Player.m_Body.Position + Vec2(0.0f, -28.0f), "THE GATE SEALS",
@@ -2143,8 +2423,10 @@ void Arena::ApplyWardenShed(Entity& warden)
     m_ShedPlates.push_back(plate_);
     const ArmorTier now_ = WardenArmorTierForStage(stage_);
     m_WardenAppliedSheds.push_back(now_);
-    PushBossEvent(BossEventKind::Shed, plate_.Position, ItemId::None, Craftsmanship::Standard, now_);
-    PushText(warden.m_Body.Position + Vec2(0.0f, -24.0f), "ARMOR SHED", {0.75f, 0.78f, 0.85f, 1.0f});
+    PushBossEvent(BossEventKind::Shed, plate_.Position, ItemId::None, Craftsmanship::Standard,
+                  now_);
+    PushText(warden.m_Body.Position + Vec2(0.0f, -24.0f), "ARMOR SHED",
+             {0.75f, 0.78f, 0.85f, 1.0f});
 }
 
 void Arena::SpawnWardenRewards(const Entity& warden)
@@ -2294,7 +2576,8 @@ void Arena::UpdateBossChamber(Vec2 playerBefore, const std::vector<Vec2>& enemyB
         return;
     if (!justEngaged_)
         ResolveGateContainment(m_Player, playerBefore);
-    const usize tracked_ = enemyBefore.size() < m_Enemies.size() ? enemyBefore.size() : m_Enemies.size();
+    const usize tracked_ =
+        enemyBefore.size() < m_Enemies.size() ? enemyBefore.size() : m_Enemies.size();
     for (usize i_ = 0; i_ < tracked_; ++i_)
         ResolveGateContainment(m_Enemies[i_], enemyBefore[i_]);
 }
@@ -2366,8 +2649,9 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
     if (canCommit_ && !m_WardenRecovering && m_WardenIntended != WardenMove::None) {
         if (!WardenCanAfford(warden, m_WardenIntended)) {
             m_WardenRecovering = true;
-        } else if (TryStartAttack(warden.m_Combat, warden.m_Stamina, WardenMoveAttack(m_WardenIntended),
-                                  warden.Stats(), warden.m_AttackTimingMultiplier)) {
+        } else if (TryStartAttack(warden.m_Combat, warden.m_Stamina,
+                                  WardenMoveAttack(m_WardenIntended), warden.Stats(),
+                                  warden.m_AttackTimingMultiplier)) {
             PushEvent(SimEventKind::Swing, warden.m_Body.Position);
             BroadcastCombatNoise(warden.m_Body.Position);
             warden.m_AiState = EnemyAiState::Attack;
@@ -2388,11 +2672,26 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
         warden.m_AiState = EnemyAiState::Attack;
     } else if (m_WardenRecovering || m_WardenShedding || !m_WardenShedQueue.empty()) {
         warden.m_AiState = m_WardenRecovering ? EnemyAiState::Idle : EnemyAiState::Attack;
-    } else if (moving_ == ActionPhase::Idle && m_Player.m_Alive && m_WardenIntended == WardenMove::None &&
-               dist_ > 0.001f) {
+    } else if (moving_ == ActionPhase::Idle && m_Player.m_Alive &&
+               m_WardenIntended == WardenMove::None && dist_ > 0.001f) {
         wish_ = Normalize(toPlayer_);
         warden.m_AiState = EnemyAiState::Pursue;
     }
+    if (m_WardenRecovering)
+        warden.m_AiState = EnemyAiState::Recovery;
+    PerceiveEnemy(warden, true);
+    warden.m_Ai.Board.SeesTarget = m_Player.m_Alive;
+    warden.m_Ai.Board.HasTarget = m_Player.m_Alive;
+    warden.m_Ai.Board.TargetId = m_Player.m_Alive ? m_Player.m_Id : kAiNoTarget;
+    warden.m_Ai.Board.TargetAlive = m_Player.m_Alive;
+    warden.m_Ai.Board.IntendedAttackUnaffordable = m_WardenRecovering;
+    EvaluateAiBehaviors(warden.m_Ai.Board, GetAiPersonality(EntityKind::Warden),
+                        warden.m_Ai.Candidates);
+    warden.m_Ai.Behavior = warden.m_AiState;
+    warden.m_Ai.Board.CurrentBehavior = warden.m_AiState;
+    warden.m_Ai.CombatCommitted = AiCombatPhaseCommitted(static_cast<u8>(warden.m_Combat.Phase));
+    warden.m_Ai.LastDecisionTick = m_SimTick;
+    ++warden.m_Ai.DecisionCount;
     MoveEntity(warden, dt, ClampWish(wish_));
 }
 
@@ -2865,4 +3164,3 @@ DescentBrief Arena::MakeDescentBrief() const
 }
 
 } // namespace Graveweight
-

@@ -2,6 +2,7 @@
 # Simulation lives in GraveweightCore so headless tests can run without a window or GPU.
 
 add_library(GraveweightCore STATIC
+    src/Sim/Ai/Ai.cpp
     src/Sim/Arena.cpp
     src/Sim/Attacks.cpp
     src/Sim/Dungeon.cpp
@@ -44,6 +45,7 @@ if(EMERALD_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/InputMap.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/RunUi.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ServiceUi.cpp
+        tests/AiTests.cpp
         tests/ArenaRegressionTests.cpp
         tests/AssetManifestTests.cpp
         tests/CombatTests.cpp

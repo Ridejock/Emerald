@@ -47,6 +47,11 @@ limitations for that snapshot, including provisional enemy and boss AI, are in
 [docs/v0.1.0-alpha-baseline.md](docs/v0.1.0-alpha-baseline.md). Historical Phase 1 ticket IDs
 (`DW-P1-001` through `DW-P1-008`) and test names (`DWP100x_*`) stay unchanged.
 
+GW-P2-001 adds a shared Utility AI + FSM foundation under `src/Sim/Ai/`. Each enemy keeps an
+independent blackboard, evaluates eligible behaviors on a deterministic 10 Hz schedule, and
+executes the chosen behavior at 120 Hz. Personality data stays immutable and separate from
+runtime state. `F8` toggles the read-only AI Inspector; `F9` and `F10` cycle the inspected enemy.
+
 ## Build and run
 
 From the Emerald repository root:
@@ -84,7 +89,8 @@ Skirmisher / Adventurer / Juggernaut. `Z`/`X`/`V` toggle sword / shield / armor,
 last item, Enter quits from pause.
 
 Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, `F6` toggles the
-Phase 0/1.2 combat sandbox, and `F7` toggles the developer minimap role reveal. Standing next
+Phase 0/1.2 combat sandbox, `F7` toggles the developer minimap role reveal, and `F8` toggles
+the AI Inspector (`F9` / `F10` cycle the inspected enemy). Standing next
 to a ground item shows its weight, gold value, g/wt ratio, craftsmanship, cursed text, and a
 Before -> After carry preview. Tab / D-pad Down opens the same sacrifice preview for the
 selected pack item.

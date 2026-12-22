@@ -30,6 +30,8 @@ private:
     void DrawDungeon(Emerald::Renderer2D& renderer);
     void DrawHud(Emerald::Renderer2D& renderer);
     void DrawMinimap(Emerald::Renderer2D& renderer);
+    void DrawAiInspector(Emerald::Renderer2D& renderer);
+    void CycleAiInspector(int delta);
     void SyncCameraToWorld();
     void HandleInventoryUi();
     void DrawInventoryPanel(Emerald::Renderer2D& renderer);
@@ -81,6 +83,8 @@ private:
     bool m_ServiceStickRight = false;
     int m_SuppressGameplayFrames = 0;
     bool m_RevealMinimapRoles = false;
+    bool m_ShowAiInspector = false;
+    int m_AiInspectorIndex = 0;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;
     std::vector<Graveweight::ItemInstance> m_InventoryRows;

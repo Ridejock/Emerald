@@ -12,9 +12,12 @@ struct AiInspectorSnapshot {
     u32 EntityId = 0;
     EntityKind Kind = EntityKind::Skeleton;
     EnemyAiState Behavior = EnemyAiState::Idle;
+    AwarenessState Awareness = AwarenessState::Unaware;
+    StimulusKind LastStimulus = StimulusKind::None;
     u32 TargetId = kAiNoTarget;
     bool HasTarget = false;
     bool SeesTarget = false;
+    bool VisualContact = false;
     f32 Health = 0.0f;
     f32 MaxHealth = 0.0f;
     f32 Stamina = 0.0f;
@@ -23,6 +26,9 @@ struct AiInspectorSnapshot {
     f32 CarryCapacity = 0.0f;
     f32 CommitmentRemaining = 0.0f;
     f32 LastObservationAge = -1.0f;
+    f32 AwarenessMeter = 0.0f;
+    f32 MemoryRemaining = 0.0f;
+    f32 SearchRemaining = 0.0f;
     f32 DecisionCooldown = 0.0f;
     u32 LastDecisionTick = 0;
     u32 DecisionCount = 0;
@@ -31,10 +37,18 @@ struct AiInspectorSnapshot {
     bool CombatCommitted = false;
     bool Dormant = false;
     bool Alive = false;
+    bool HasLastKnownTarget = false;
+    bool HasSearchDestination = false;
     ItemId EquippedWeapon = ItemId::None;
     Emerald::Vec2 Position{};
+    Emerald::Vec2 Facing{1.0f, 0.0f};
     Emerald::Vec2 LastKnownTarget{};
     Emerald::Vec2 HomeLocation{};
+    Emerald::Vec2 SearchDestination{};
+    Emerald::Vec2 LastHeardPosition{};
+    f32 VisionRange = 0.0f;
+    f32 FieldOfViewDeg = 0.0f;
+    f32 ProximityRange = 0.0f;
     AiCandidateEval Candidates[kAiBehaviorCount]{};
 };
 

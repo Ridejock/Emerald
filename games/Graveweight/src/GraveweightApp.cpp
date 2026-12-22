@@ -353,6 +353,7 @@ void GraveweightApp::BindControls()
     input_.BindAction("ToggleAiInspector", {Key::F8});
     input_.BindAction("AiInspectorPrev", {Key::F9});
     input_.BindAction("AiInspectorNext", {Key::F10});
+    input_.BindAction("TogglePerceptionDebug", {Key::F11});
     input_.BindAction("Quit", {Key::Enter});
 }
 
@@ -498,6 +499,8 @@ void GraveweightApp::OnUpdate(f32 /*deltaSeconds*/)
         CycleAiInspector(-1);
     if (!m_Paused && m_ShowAiInspector && GetInput().WasActionPressed("AiInspectorNext"))
         CycleAiInspector(1);
+    if (!m_Paused && GetInput().WasActionPressed("TogglePerceptionDebug"))
+        m_ShowPerceptionDebug = !m_ShowPerceptionDebug;
     if (!m_Paused && !m_Arena.IsServiceOpen() && !runMenu_ && GetInput().WasActionPressed("Inventory")) {
         const bool padToggle_ =
             GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
@@ -546,6 +549,7 @@ void GraveweightApp::OnRender2D(Emerald::Renderer2D& renderer)
 
     renderer.Begin(m_Camera);
     DrawWorld(renderer);
+    DrawPerceptionDebug(renderer);
     renderer.End();
 
     renderer.Begin(Mat4::OrthoPixelSpace(static_cast<f32>(window_.x), static_cast<f32>(window_.y)));
@@ -1066,7 +1070,7 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     const Graveweight::AiInspectorSnapshot snap_ =
         m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
     const Vec2 panel_{16.0f, 196.0f};
-    renderer.FillPanel(panel_, {430.0f, 268.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
+    renderer.FillPanel(panel_, {430.0f, 392.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
                        {0.45f, 0.70f, 0.80f, 1.0f});
 
     char line_[160];
@@ -1105,8 +1109,74 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
         DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, color_, 1);
         y_ += 16.0f;
     }
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, 248.0f), "F9 / F10 CYCLE ENEMY    F8 CLOSE",
-                  {0.60f, 0.70f, 0.75f, 1.0f}, 1);
+    std::snprintf(line_, sizeof(line_), "AWARE %s  METER %.2f  CONTACT %s",
+                  Graveweight::AwarenessStateName(snap_.Awareness), snap_.AwarenessMeter,
+                  snap_.VisualContact ? "YES" : "NO");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.90f, 0.82f, 0.45f, 1.0f}, 1);
+    y_ += 16.0f;
+    renderer.DrawMeter(panel_ + Vec2(12.0f, y_), {200.0f, 8.0f}, snap_.AwarenessMeter,
+                       {0.90f, 0.72f, 0.28f, 1.0f});
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "STIMULUS %s  LAST (%.0f, %.0f)",
+                  Graveweight::StimulusKindName(snap_.LastStimulus), snap_.LastKnownTarget.x,
+                  snap_.LastKnownTarget.y);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "OBS AGE %.2fs  MEMORY %.2fs  SEARCH %.2fs",
+                  snap_.LastObservationAge, snap_.MemoryRemaining, snap_.SearchRemaining);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
+    y_ += 20.0f;
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_),
+                  "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG", {0.60f, 0.70f, 0.75f, 1.0f}, 1);
+}
+
+void GraveweightApp::DrawPerceptionDebug(Emerald::Renderer2D& renderer)
+{
+    if (!m_ShowPerceptionDebug)
+        return;
+
+    const auto& enemies_ = m_Arena.GetEnemies();
+    if (enemies_.empty())
+        return;
+    if (m_AiInspectorIndex < 0 || m_AiInspectorIndex >= static_cast<int>(enemies_.size()))
+        m_AiInspectorIndex = 0;
+
+    const Graveweight::AiInspectorSnapshot snap_ =
+        m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
+    if (!snap_.Valid)
+        return;
+
+    const Vec4 cone_{0.90f, 0.72f, 0.22f, 0.85f};
+    const Vec4 proximity_{0.85f, 0.35f, 0.28f, 0.70f};
+    const f32 aim_ = std::atan2(snap_.Facing.y, snap_.Facing.x);
+    const f32 half_ = snap_.FieldOfViewDeg * 0.5f * 0.01745329252f;
+    constexpr i32 kSteps = 12;
+    Vec2 prev_ = snap_.Position + Vec2{std::cos(aim_ - half_), std::sin(aim_ - half_)} * snap_.VisionRange;
+    renderer.DrawLine(snap_.Position, prev_, cone_);
+    for (i32 i_ = 1; i_ <= kSteps; ++i_) {
+        const f32 angle_ = aim_ - half_ + (half_ * 2.0f) * (static_cast<f32>(i_) / kSteps);
+        const Vec2 next_ =
+            snap_.Position + Vec2{std::cos(angle_), std::sin(angle_)} * snap_.VisionRange;
+        renderer.DrawLine(prev_, next_, cone_);
+        prev_ = next_;
+    }
+    renderer.DrawLine(snap_.Position, prev_, cone_);
+    renderer.DrawCircle(snap_.Position, snap_.ProximityRange, proximity_, 20);
+    renderer.DrawCircle(snap_.Position, snap_.VisionRange, {0.55f, 0.50f, 0.30f, 0.35f}, 28);
+
+    if (snap_.HasLastKnownTarget) {
+        renderer.DrawCircle(snap_.LastKnownTarget, 8.0f, {0.95f, 0.82f, 0.28f, 0.95f}, 12);
+        renderer.DrawLine(snap_.LastKnownTarget + Vec2(-6.0f, -6.0f),
+                          snap_.LastKnownTarget + Vec2(6.0f, 6.0f), {0.95f, 0.82f, 0.28f, 0.95f});
+        renderer.DrawLine(snap_.LastKnownTarget + Vec2(-6.0f, 6.0f),
+                          snap_.LastKnownTarget + Vec2(6.0f, -6.0f), {0.95f, 0.82f, 0.28f, 0.95f});
+        renderer.DrawLine(snap_.Position, snap_.LastKnownTarget, {0.95f, 0.82f, 0.28f, 0.55f});
+    }
+    if (snap_.HasSearchDestination)
+        renderer.DrawCircle(snap_.SearchDestination, 7.0f, {0.45f, 0.85f, 0.95f, 0.90f}, 12);
+
+    for (const Graveweight::NoiseEvent& noise_ : m_Arena.GetNoiseEvents())
+        renderer.DrawCircle(noise_.Origin, noise_.Radius, {0.70f, 0.55f, 0.95f, 0.55f}, 24);
 }
 
 void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
@@ -1202,6 +1272,9 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
     }
     if (m_ShowAiInspector)
         DrawDebugText(renderer, {430.0f, 176.0f}, "F8 AI INSPECTOR", {0.55f, 0.85f, 0.95f, 1.0f}, 1);
+    if (m_ShowPerceptionDebug)
+        DrawDebugText(renderer, {430.0f, 192.0f}, "F11 PERCEPTION DEBUG", {0.90f, 0.72f, 0.28f, 1.0f},
+                      1);
 
     if (m_Arena.IsDungeonMode())
         DrawMinimap(renderer);
@@ -1282,7 +1355,7 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
                       "BACK / LB DROP PACK    DPAD DOWN INVENTORY    RB SWAP    START PAUSE",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 216.0f),
-                      "C / RB SWAP    1/2/3 LOADOUTS    R RESET    N NEW SEED    F6 SANDBOX    F7 MAP    F8-F10 AI",
+                      "C / RB SWAP    1/2/3 LOADOUTS    R RESET    N NEW SEED    F6 SANDBOX    F7 MAP    F8-F11 AI",
                       {0.60f, 0.60f, 0.58f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 240.0f), "ESC RESUME     ENTER QUIT",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);

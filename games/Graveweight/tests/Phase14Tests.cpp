@@ -308,7 +308,9 @@ TEST(DWP1004_SanctuaryBlocksEnemyEntryThenReturnAfterLostTarget)
     const Emerald::Vec2 outside_ = floor_.GetRooms()[static_cast<usize>(neighbor_)].Spawn;
     const usize goblin_ = arena_.DebugSpawnGoblin(outside_);
     arena_.DebugSetPlayerPosition(outside_ + Emerald::Vec2(24.0f, 0.0f));
-    StepIdle(arena_, 4);
+    arena_.DebugEnemy(goblin_)->m_Body.Facing = Emerald::Normalize(
+        arena_.GetPlayer().m_Body.Position - arena_.GetEnemies()[goblin_].m_Body.Position);
+    StepIdle(arena_, 8);
     CHECK(arena_.GetEnemyAiState(goblin_) == EnemyAiState::Pursue ||
           arena_.GetEnemyAiState(goblin_) == EnemyAiState::Alert ||
           arena_.GetEnemyAiState(goblin_) == EnemyAiState::Attack);
@@ -326,7 +328,8 @@ TEST(DWP1004_SanctuaryBlocksEnemyEntryThenReturnAfterLostTarget)
     StepIdle(arena_, kLostTargetTicks + 4);
     CHECK(!arena_.IsSanctuary(arena_.GetEnemies()[goblin_].m_Body.Position));
     CHECK(arena_.GetEnemyAiState(goblin_) == EnemyAiState::Return ||
-          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Idle);
+          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Idle ||
+          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Scavenge);
 }
 
 TEST(DWP1004_SanctuaryBlocksAttacksAcrossBoundary)
@@ -715,7 +718,9 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
     arena_.DebugKillAllEnemies();
     const usize watcher_ = arena_.DebugSpawnGoblin(openA_);
     arena_.DebugSetPlayerPosition(openB_);
-    StepIdle(arena_, 2);
+    arena_.DebugEnemy(watcher_)->m_Body.Facing =
+        Emerald::Normalize(openB_ - arena_.GetEnemies()[watcher_].m_Body.Position);
+    StepIdle(arena_, 90);
     CHECK(arena_.GetEnemyAiState(watcher_) == EnemyAiState::Pursue ||
           arena_.GetEnemyAiState(watcher_) == EnemyAiState::Alert ||
           arena_.GetEnemyAiState(watcher_) == EnemyAiState::Attack);
@@ -727,14 +732,18 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
         blocked_.DebugKillAllEnemies();
         const usize hidden_ = blocked_.DebugSpawnGoblin(wallA_);
         blocked_.DebugSetPlayerPosition(wallB_);
-        StepIdle(blocked_, 2);
-        CHECK(blocked_.GetEnemyAiState(hidden_) == EnemyAiState::Idle);
+        blocked_.DebugEnemy(hidden_)->m_Body.Facing =
+            Emerald::Normalize(wallB_ - blocked_.GetEnemies()[hidden_].m_Body.Position);
+        StepIdle(blocked_, 90);
+        CHECK(blocked_.GetEnemyAiState(hidden_) == EnemyAiState::Idle ||
+              blocked_.GetEnemyAiState(hidden_) == EnemyAiState::Scavenge);
+        CHECK(!blocked_.GetEnemyAiRuntime(hidden_)->Board.SeesTarget);
         CHECK(blocked_.WalkableTileDistance(wallA_, wallB_) < 0 ||
               blocked_.WalkableTileDistance(wallA_, wallB_) > kCombatNoiseTiles ||
               !blocked_.HasLineOfSight(wallA_, wallB_));
     }
 
-    // Combat noise uses walkable distance around corners; solid walls block both sight and noise.
+    // Direct hearing is blocked by walls for this milestone; noise does not travel around corners.
     Emerald::Vec2 noiseEnemy_{};
     Emerald::Vec2 noiseSrc_{};
     bool foundNoise_ = false;
@@ -743,15 +752,19 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
             if (!floor_.IsWalkableTile(x_, y_))
                 continue;
             const Emerald::Vec2 a_ = floor_.TileCenter(x_, y_);
+            if (floor_.FindRoomAt(a_) == floor_.GetStartRoom())
+                continue;
             for (i32 yy_ = y_ - 3; yy_ <= y_ + 3 && !foundNoise_; ++yy_) {
                 for (i32 xx_ = x_ - 3; xx_ <= x_ + 3; ++xx_) {
                     if (!floor_.IsWalkableTile(xx_, yy_))
                         continue;
                     const Emerald::Vec2 b_ = floor_.TileCenter(xx_, yy_);
-                    const i32 walk_ = floor_.WalkableTileDistance(a_, b_);
-                    if (walk_ < 1 || walk_ > kCombatNoiseTiles)
+                    if (floor_.FindRoomAt(b_) == floor_.GetStartRoom())
                         continue;
-                    if (floor_.HasLineOfSight(a_, b_))
+                    const i32 walk_ = floor_.WalkableTileDistance(a_, b_);
+                    if (walk_ < 2 || walk_ > kCombatNoiseTiles)
+                        continue;
+                    if (!floor_.HasLineOfSight(a_, b_))
                         continue;
                     noiseEnemy_ = a_;
                     noiseSrc_ = b_;
@@ -767,6 +780,8 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
     noise_.DebugKillAllEnemies();
     const usize listener_ = noise_.DebugSpawnGoblin(noiseEnemy_);
     noise_.DebugSetPlayerPosition(noiseSrc_);
+    noise_.DebugEnemy(listener_)->m_Body.Facing =
+        Emerald::Normalize(noiseEnemy_ - noiseSrc_);
     StepIdle(noise_, 1);
     CHECK(noise_.GetEnemyAiState(listener_) == EnemyAiState::Idle);
     PlayerCommand swing_{};
@@ -775,10 +790,13 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
     swing_.Aim = {1.0f, 0.0f};
     noise_.Step(kFixedStep, swing_);
     CHECK(noise_.WalkableTileDistance(noiseEnemy_, noiseSrc_) <= kCombatNoiseTiles);
-    CHECK(!noise_.HasLineOfSight(noiseEnemy_, noiseSrc_));
+    CHECK(noise_.HasLineOfSight(noiseEnemy_, noiseSrc_));
+    StepIdle(noise_, 16);
     CHECK(noise_.GetEnemyAiState(listener_) == EnemyAiState::Alert ||
           noise_.GetEnemyAiState(listener_) == EnemyAiState::Pursue ||
-          noise_.GetEnemyAiState(listener_) == EnemyAiState::Attack);
+          noise_.GetEnemyAiState(listener_) == EnemyAiState::Attack ||
+          noise_.GetEnemyAiState(listener_) == EnemyAiState::Investigate ||
+          noise_.GetEnemyAiRuntime(listener_)->Board.HearsNoise);
 
     if (foundWall_) {
         Arena wallNoise_;
@@ -791,7 +809,9 @@ TEST(DWP1004_LineOfSightAndCombatNoiseDetection)
         wallNoise_.Step(kFixedStep, bang_);
         const i32 walk_ = wallNoise_.WalkableTileDistance(wallA_, wallB_);
         if (walk_ < 0 || walk_ > kCombatNoiseTiles)
-            CHECK(wallNoise_.GetEnemyAiState(blockedListener_) == EnemyAiState::Idle);
+            CHECK(wallNoise_.GetEnemyAiState(blockedListener_) == EnemyAiState::Idle ||
+                  wallNoise_.GetEnemyAiState(blockedListener_) == EnemyAiState::Scavenge);
+            CHECK(!wallNoise_.GetEnemyAiRuntime(blockedListener_)->Board.HearsNoise);
     }
 }
 
@@ -808,7 +828,9 @@ TEST(DWP1004_LostTargetMemoryReturnsWithoutHealingOrTeleporting)
     arena_.DebugSetPlayerPosition(home_ + Emerald::Vec2(48.0f, 0.0f));
     if (!arena_.HasLineOfSight(home_, arena_.GetPlayer().m_Body.Position))
         arena_.DebugSetPlayerPosition(home_ + Emerald::Vec2(0.0f, 48.0f));
-    StepIdle(arena_, 4);
+    arena_.DebugEnemy(goblin_)->m_Body.Facing = Emerald::Normalize(
+        arena_.GetPlayer().m_Body.Position - arena_.GetEnemies()[goblin_].m_Body.Position);
+    StepIdle(arena_, 90);
     CHECK(arena_.GetEnemyAiState(goblin_) == EnemyAiState::Pursue ||
           arena_.GetEnemyAiState(goblin_) == EnemyAiState::Alert ||
           arena_.GetEnemyAiState(goblin_) == EnemyAiState::Attack);
@@ -822,7 +844,9 @@ TEST(DWP1004_LostTargetMemoryReturnsWithoutHealingOrTeleporting)
 
     StepIdle(arena_, 8);
     CHECK(arena_.GetEnemyAiState(goblin_) == EnemyAiState::Return ||
-          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Idle);
+          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Idle ||
+          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Scavenge ||
+          arena_.GetEnemyAiState(goblin_) == EnemyAiState::Escape);
     CHECK(arena_.GetEnemies()[goblin_].m_Health <= hp_ + 0.01f);
 
     const Emerald::Vec2 before_ = arena_.GetEnemies()[goblin_].m_Body.Position;

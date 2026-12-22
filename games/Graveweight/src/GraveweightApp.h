@@ -31,6 +31,7 @@ private:
     void DrawHud(Emerald::Renderer2D& renderer);
     void DrawMinimap(Emerald::Renderer2D& renderer);
     void DrawAiInspector(Emerald::Renderer2D& renderer);
+    void DrawPerceptionDebug(Emerald::Renderer2D& renderer);
     void CycleAiInspector(int delta);
     void SyncCameraToWorld();
     void HandleInventoryUi();
@@ -84,6 +85,7 @@ private:
     int m_SuppressGameplayFrames = 0;
     bool m_RevealMinimapRoles = false;
     bool m_ShowAiInspector = false;
+    bool m_ShowPerceptionDebug = false;
     int m_AiInspectorIndex = 0;
     int m_InventoryIndex = 0;
     int m_InventoryAction = 0;

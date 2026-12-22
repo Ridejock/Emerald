@@ -1,4 +1,5 @@
 #include "Sim/Ai/AiPersonality.h"
+#include "Sim/Ai/AiPerception.h"
 #include "Sim/Ai/AiRuntime.h"
 #include "Sim/Ai/AiUtility.h"
 
@@ -19,31 +20,31 @@ constexpr AiPersonality kSkeletonPersonality{
     false,
     true,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f, 1.00f, 1.00f, 1.00f}};
 constexpr AiPersonality kGoblinPersonality{
     EntityKind::Goblin,
     "GOBLIN",
     true,
     false,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
 constexpr AiPersonality kRatPersonality{
     EntityKind::Rat, "RAT", true,
-    false,           false, {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    false,           false, {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
 constexpr AiPersonality kWardenPersonality{
     EntityKind::Warden,
     "IRON WARDEN",
     false,
     true,
     true,
-    {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f}};
+    {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f, 0.90f, 0.90f}};
 constexpr AiPersonality kFallbackPersonality{
     EntityKind::Skeleton,
     "CREATURE",
     false,
     false,
     false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
+    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f}};
 
 void SetReject(AiCandidateEval& eval, EnemyAiState behavior, AiRejectReason reason)
 {
@@ -59,6 +60,29 @@ void SetScore(AiCandidateEval& eval, EnemyAiState behavior, f32 score, f32 bias)
     eval.Score = AiClamp01(score * bias);
     eval.Eligible = true;
     eval.Reject = AiRejectReason::None;
+}
+
+[[nodiscard]] bool BoardHasMemory(const AiBlackboard& board)
+{
+    return board.HasLastKnownTarget && board.MemoryRemainingTicks > 0;
+}
+
+[[nodiscard]] bool BoardEngaged(const AiBlackboard& board)
+{
+    return board.Awareness == AwarenessState::Engaged || board.SeesTarget || board.ConfirmedHostile;
+}
+
+[[nodiscard]] bool BoardSearching(const AiBlackboard& board)
+{
+    return board.Awareness == AwarenessState::Searching ||
+           (board.ConfirmedHostile && !board.SeesTarget && BoardHasMemory(board));
+}
+
+[[nodiscard]] bool BoardSuspicious(const AiBlackboard& board)
+{
+    return board.Awareness == AwarenessState::Suspicious || board.HearsNoise ||
+           (board.AwarenessMeter >= kAwarenessSuspicionThreshold && !BoardEngaged(board) &&
+            !BoardSearching(board));
 }
 
 } // namespace
@@ -82,6 +106,10 @@ const char* AiBehaviorName(EnemyAiState behavior)
         return "Return";
     case EnemyAiState::Recovery:
         return "Recovery";
+    case EnemyAiState::Investigate:
+        return "Investigate";
+    case EnemyAiState::Search:
+        return "Search";
     }
     return "Idle";
 }
@@ -125,8 +153,73 @@ const char* AiRejectReasonName(AiRejectReason reason)
         return "Recovering";
     case AiRejectReason::NotRecovering:
         return "NotRecovering";
+    case AiRejectReason::Unaware:
+        return "Unaware";
+    case AiRejectReason::NotSearching:
+        return "NotSearching";
+    case AiRejectReason::NoMemory:
+        return "NoMemory";
     }
     return "None";
+}
+
+const char* AwarenessStateName(AwarenessState awareness)
+{
+    switch (awareness) {
+    case AwarenessState::Unaware:
+        return "Unaware";
+    case AwarenessState::Suspicious:
+        return "Suspicious";
+    case AwarenessState::Engaged:
+        return "Engaged";
+    case AwarenessState::Searching:
+        return "Searching";
+    }
+    return "Unaware";
+}
+
+const char* StimulusKindName(StimulusKind stimulus)
+{
+    switch (stimulus) {
+    case StimulusKind::None:
+        return "None";
+    case StimulusKind::Vision:
+        return "Vision";
+    case StimulusKind::Proximity:
+        return "Proximity";
+    case StimulusKind::Hearing:
+        return "Hearing";
+    case StimulusKind::Damage:
+        return "Damage";
+    case StimulusKind::Memory:
+        return "Memory";
+    case StimulusKind::Loot:
+        return "Loot";
+    case StimulusKind::ChamberSeal:
+        return "Chamber seal";
+    }
+    return "None";
+}
+
+const char* NoiseCategoryName(NoiseCategory category)
+{
+    switch (category) {
+    case NoiseCategory::Dodge:
+        return "Dodge";
+    case NoiseCategory::LightAttack:
+        return "Light attack";
+    case NoiseCategory::HeavyAttack:
+        return "Heavy attack";
+    case NoiseCategory::WeaponImpact:
+        return "Weapon impact";
+    case NoiseCategory::GuardBreak:
+        return "Guard break";
+    case NoiseCategory::BackpackDropped:
+        return "Backpack dropped";
+    case NoiseCategory::WardenHammerImpact:
+        return "Warden hammer impact";
+    }
+    return "Noise";
 }
 
 i32 AiBehaviorIndex(EnemyAiState behavior)
@@ -147,6 +240,13 @@ EnemyAiState AiBehaviorFromIndex(i32 index)
 f32 AiClamp01(f32 value)
 {
     return Clamp(value, 0.0f, 1.0f);
+}
+
+i32 SecondsToSimTicks(f32 seconds)
+{
+    if (seconds <= 0.0f)
+        return 0;
+    return static_cast<i32>(seconds * static_cast<f32>(kSimTicksPerSecond) + 0.5f);
 }
 
 const AiPersonality& GetAiPersonality(EntityKind kind)
@@ -171,6 +271,7 @@ void ResetAiRuntime(AiRuntime& runtime, u32 entityId)
     runtime = AiRuntime{};
     runtime.DecisionPhase = static_cast<i32>(entityId % static_cast<u32>(kAiDecisionTicks));
     runtime.NeedsImmediateDecision = true;
+    runtime.NeedsImmediatePerception = true;
     runtime.Board.SelfId = entityId;
 }
 
@@ -208,11 +309,14 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         return;
     }
 
-    const bool threatened_ = board.SeesTarget || board.HearsNoise ||
-                             (board.HasLastKnownTarget && board.LostTargetTicks < kLostTargetTicks);
+    const bool engaged_ = BoardEngaged(board);
+    const bool searching_ = BoardSearching(board);
+    const bool suspicious_ = BoardSuspicious(board);
+    const bool threatened_ = engaged_ || searching_ || suspicious_ || board.SeesTarget ||
+                             board.HearsNoise;
     const bool inReach_ = board.SeesTarget && board.DistanceToTarget < board.AttackReach;
     const bool awayFromHome_ = board.DistanceToHome > kAiHomeArriveDistance;
-    const bool targetLost_ = board.HasLastKnownTarget && board.LostTargetTicks >= kLostTargetTicks;
+    const bool memoryLive_ = BoardHasMemory(board);
 
     // Idle
     if (board.CombatBusy)
@@ -222,7 +326,7 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
                  personality.ScoreBias[0]);
 
     // Alert
-    if (!board.HearsNoise && !board.SeesTarget)
+    if (!board.HearsNoise && !board.SeesTarget && !suspicious_)
         SetReject(candidates[1], EnemyAiState::Alert,
                   board.HasLastKnownTarget ? AiRejectReason::NoNoise : AiRejectReason::NoTarget);
     else if (board.SeesTarget)
@@ -236,9 +340,9 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else if (board.SeesTarget)
         SetScore(candidates[2], EnemyAiState::Pursue, inReach_ ? 0.55f : 0.86f,
                  personality.ScoreBias[2]);
-    else if (board.HasLastKnownTarget && board.LostTargetTicks < kLostTargetTicks)
-        SetScore(candidates[2], EnemyAiState::Pursue, 0.78f, personality.ScoreBias[2]);
-    else if (targetLost_)
+    else if (engaged_ && memoryLive_)
+        SetScore(candidates[2], EnemyAiState::Pursue, 0.70f, personality.ScoreBias[2]);
+    else if (searching_)
         SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::TargetLost);
     else
         SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::NoTarget);
@@ -279,10 +383,10 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     // Return
     if (!awayFromHome_)
         SetReject(candidates[6], EnemyAiState::Return, AiRejectReason::AtHome);
-    else if (threatened_ && !targetLost_)
+    else if (threatened_ && memoryLive_)
         SetReject(candidates[6], EnemyAiState::Return, AiRejectReason::NoTarget);
     else
-        SetScore(candidates[6], EnemyAiState::Return, targetLost_ ? 0.74f : 0.50f,
+        SetScore(candidates[6], EnemyAiState::Return, searching_ ? 0.40f : 0.50f,
                  personality.ScoreBias[6]);
 
     // Recovery
@@ -292,6 +396,23 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         SetReject(candidates[7], EnemyAiState::Recovery, AiRejectReason::NotRecovering);
     else
         SetScore(candidates[7], EnemyAiState::Recovery, 0.94f, personality.ScoreBias[7]);
+
+    // Investigate
+    if (engaged_ && board.SeesTarget)
+        SetReject(candidates[8], EnemyAiState::Investigate, AiRejectReason::NoNoise);
+    else if (board.HearsNoise || suspicious_ || (searching_ && !board.HasSearchDestination))
+        SetScore(candidates[8], EnemyAiState::Investigate, searching_ ? 0.72f : 0.84f,
+                 personality.ScoreBias[8]);
+    else
+        SetReject(candidates[8], EnemyAiState::Investigate, AiRejectReason::NoNoise);
+
+    // Search
+    if (!searching_ && !(memoryLive_ && !board.SeesTarget && board.ConfirmedHostile))
+        SetReject(candidates[9], EnemyAiState::Search, AiRejectReason::NotSearching);
+    else if (!memoryLive_)
+        SetReject(candidates[9], EnemyAiState::Search, AiRejectReason::NoMemory);
+    else
+        SetScore(candidates[9], EnemyAiState::Search, 0.82f, personality.ScoreBias[9]);
 
     // Threatened scavengers keep the Phase 1 priority: fight or chase before loot.
     if (threatened_ && candidates[4].Eligible)
@@ -350,26 +471,36 @@ bool AiCurrentBehaviorValid(const AiBlackboard& board, EnemyAiState behavior)
         (behavior == EnemyAiState::Pursue || behavior == EnemyAiState::Attack))
         return false;
 
+    const bool memoryLive_ = BoardHasMemory(board);
     switch (behavior) {
     case EnemyAiState::Idle:
-        return !board.SeesTarget && !board.HearsNoise && !board.CarryingLoot;
+        return !board.SeesTarget && !board.HearsNoise && !board.CarryingLoot &&
+               board.Awareness == AwarenessState::Unaware;
     case EnemyAiState::Alert:
-        return board.HearsNoise || board.SeesTarget;
+        return board.HearsNoise || board.SeesTarget ||
+               board.Awareness == AwarenessState::Suspicious;
     case EnemyAiState::Pursue:
-        return board.SeesTarget ||
-               (board.HasLastKnownTarget && board.LostTargetTicks < kLostTargetTicks);
+        return board.SeesTarget || (board.ConfirmedHostile && memoryLive_ &&
+                                    board.Awareness == AwarenessState::Engaged);
     case EnemyAiState::Attack:
         return board.CombatBusy ||
                (board.SeesTarget && board.DistanceToTarget < board.AttackReach &&
                 board.CanAffordAttack);
     case EnemyAiState::Scavenge:
-        return board.HasNearbyLoot && !board.CarryingLoot && !board.SeesTarget && !board.HearsNoise;
+        return board.HasNearbyLoot && !board.CarryingLoot && !board.SeesTarget && !board.HearsNoise &&
+               board.Awareness == AwarenessState::Unaware;
     case EnemyAiState::Escape:
         return board.CarryingLoot;
     case EnemyAiState::Return:
         return board.DistanceToHome > kAiHomeArriveDistance && !board.SeesTarget;
     case EnemyAiState::Recovery:
         return board.IntendedAttackUnaffordable && !board.CombatBusy;
+    case EnemyAiState::Investigate:
+        return board.HearsNoise || board.Awareness == AwarenessState::Suspicious ||
+               (board.Awareness == AwarenessState::Searching && memoryLive_);
+    case EnemyAiState::Search:
+        return memoryLive_ && !board.SeesTarget &&
+               (board.Awareness == AwarenessState::Searching || board.ConfirmedHostile);
     }
     return false;
 }

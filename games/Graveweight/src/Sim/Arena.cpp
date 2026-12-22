@@ -6,6 +6,7 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Sim/Ai/AiPerception.h"
 #include "Sim/Ai/AiPersonality.h"
 #include "Sim/Ai/AiUtility.h"
 #include "Sim/Economy.h"
@@ -179,6 +180,7 @@ void Arena::RebuildFloorContents()
     m_Chests.clear();
     m_FloatingTexts.clear();
     m_Events.clear();
+    ClearPerceptionWorld();
     m_ChestClosed = true;
     m_ChestPosition = {-1000.0f, -1000.0f};
     m_HitStop = 0.0f;
@@ -468,7 +470,7 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
 
     ++m_SimTick;
     m_SimTime += dt;
-    m_CombatNoiseActive = false;
+    ExpireNoiseEvents();
     HandleInventoryCommands(command);
     const Vec2 playerBefore_ = m_Player.m_Body.Position;
     std::vector<Vec2> enemyBefore_;
@@ -693,6 +695,7 @@ void Arena::HandleInventoryCommands(const PlayerCommand& command)
                 packAt_ = m_Dungeon.ClampPoint(packAt_, 10.0f);
             m_Loot.SpawnPack(dropped_, packAt_, true);
             PushEvent(SimEventKind::Drop, m_Player.m_Body.Position);
+            EmitNoise(NoiseCategory::BackpackDropped, packAt_, m_Player.m_Id);
             PushText(m_Player.m_Body.Position, "ESCAPE", {0.45f, 0.95f, 0.70f, 1.0f});
         }
     }
@@ -752,6 +755,8 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
                 AbortWeaponSwap();
             PushEvent(stats_.DodgeIsBrace ? SimEventKind::Brace : SimEventKind::Dodge,
                       m_Player.m_Body.Position);
+            if (!stats_.DodgeIsBrace)
+                EmitNoise(NoiseCategory::Dodge, m_Player.m_Body.Position, m_Player.m_Id);
         }
     } else if (canAct_ && !m_Player.m_Combat.Blocking && play_.HeavyAttack) {
         if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.HeavyAttack(), stats_,
@@ -759,7 +764,7 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
             m_Player.m_Body.Velocity +=
                 m_Player.m_Body.Facing * m_Player.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
-            BroadcastCombatNoise(m_Player.m_Body.Position);
+            EmitNoise(NoiseCategory::HeavyAttack, m_Player.m_Body.Position, m_Player.m_Id);
         }
     } else if (canAct_ && !m_Player.m_Combat.Blocking && play_.LightAttack) {
         if (TryStartAttack(m_Player.m_Combat, m_Player.m_Stamina, m_Player.LightAttack(), stats_,
@@ -767,7 +772,7 @@ void Arena::UpdatePlayer(f32 dt, const PlayerCommand& command)
             m_Player.m_Body.Velocity +=
                 m_Player.m_Body.Facing * m_Player.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, m_Player.m_Body.Position);
-            BroadcastCombatNoise(m_Player.m_Body.Position);
+            EmitNoise(NoiseCategory::LightAttack, m_Player.m_Body.Position, m_Player.m_Id);
         }
     }
 
@@ -884,7 +889,8 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
             enemy.m_Body.Velocity +=
                 enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
-            BroadcastCombatNoise(enemy.m_Body.Position);
+            EmitNoise(swing_.Heavy ? NoiseCategory::HeavyAttack : NoiseCategory::LightAttack,
+                      enemy.m_Body.Position, enemy.m_Id);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
             enemy.m_AiState = EnemyAiState::Attack;
             enemy.m_Ai.Behavior = EnemyAiState::Attack;
@@ -908,10 +914,29 @@ void Arena::UpdateGreed(Entity& enemy)
     if (!enemy.m_Greed.SeeksLoot || enemy.m_Combat.Phase != ActionPhase::Idle)
         return;
 
-    GroundItem* nearestItem_ = m_Loot.FindNearest(enemy.m_Body.Position, enemy.m_Greed.NoticeRange,
-                                                  enemy.m_Greed.MinGreedValue);
+    if (!enemy.m_Ai.Memory.HasRememberedLoot &&
+        enemy.m_AiState != EnemyAiState::Scavenge)
+        return;
+
+    GroundItem* nearestItem_ = m_Loot.FindNearest(
+        enemy.m_Body.Position, enemy.m_Body.Radius + enemy.m_Greed.PickupRange,
+        enemy.m_Greed.MinGreedValue);
     GroundPack* nearestPack_ = m_Loot.FindNearestPack(
-        enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
+        enemy.m_Body.Position, enemy.m_Body.Radius + enemy.m_Greed.PickupRange,
+        enemy.m_Greed.MinGreedValue);
+    if (enemy.m_Ai.Memory.HasRememberedLoot) {
+        const f32 rememberedDist_ =
+            Distance(enemy.m_Body.Position, enemy.m_Ai.Memory.RememberedLoot);
+        if (rememberedDist_ > enemy.m_Body.Radius + enemy.m_Greed.PickupRange + 8.0f &&
+            nearestItem_ == nullptr && nearestPack_ == nullptr) {
+            if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) >
+                    enemy.m_Greed.CautionPlayerRange &&
+                enemy.m_Ai.Board.Awareness == AwarenessState::Unaware)
+                enemy.m_Body.Facing =
+                    SafeFacing(enemy.m_Ai.Memory.RememberedLoot - enemy.m_Body.Position);
+            return;
+        }
+    }
     const f32 itemDist_ =
         nearestItem_ != nullptr ? Distance(enemy.m_Body.Position, nearestItem_->Position) : 1.0e9f;
     const f32 packDist_ =
@@ -950,8 +975,7 @@ void Arena::UpdateGreed(Entity& enemy)
         return;
     }
 
-    if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) >
-        enemy.m_Greed.CautionPlayerRange)
+    if (enemy.m_Ai.Board.Awareness == AwarenessState::Unaware)
         enemy.m_Body.Facing = SafeFacing(lootPos_ - enemy.m_Body.Position);
 }
 
@@ -1008,15 +1032,12 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
         PushEvent(SimEventKind::Block, defender.m_Body.Position, outcome_.Damage);
     PushEvent(defender.m_Kind == EntityKind::Player ? SimEventKind::Hurt : SimEventKind::Hit,
               defender.m_Body.Position, outcome_.Damage);
-    BroadcastCombatNoise(defender.m_Body.Position);
-    if (defender.m_Kind != EntityKind::Player) {
-        defender.m_Dormant = false;
-        defender.m_AiState = EnemyAiState::Alert;
-        defender.m_HasLastKnownPlayer = true;
-        defender.m_LastKnownPlayer = m_Player.m_Body.Position;
-        defender.m_LostTargetTicks = 0;
-        defender.m_Ai.NeedsImmediateDecision = true;
-    }
+    EmitNoise(NoiseCategory::WeaponImpact, defender.m_Body.Position,
+              attacker.m_Kind == EntityKind::Player ? m_Player.m_Id : attacker.m_Id);
+    if (outcome_.Blocked && outcome_.Staggered)
+        EmitNoise(NoiseCategory::GuardBreak, defender.m_Body.Position, defender.m_Id);
+    if (defender.m_Kind != EntityKind::Player)
+        NoteEnemyDamaged(defender);
     if (outcome_.Staggered) {
         if (defender.m_Kind == EntityKind::Player && m_SwapPending)
             AbortWeaponSwap();
@@ -1612,9 +1633,12 @@ AiInspectorSnapshot Arena::CaptureAiInspector(usize index) const
     snap_.EntityId = enemy_.m_Id;
     snap_.Kind = enemy_.m_Kind;
     snap_.Behavior = enemy_.m_AiState;
+    snap_.Awareness = runtime_.Board.Awareness;
+    snap_.LastStimulus = runtime_.Board.LastStimulus;
     snap_.TargetId = runtime_.Board.TargetId;
     snap_.HasTarget = runtime_.Board.HasTarget;
     snap_.SeesTarget = runtime_.Board.SeesTarget;
+    snap_.VisualContact = runtime_.Board.VisualContact;
     snap_.Health = enemy_.m_Health;
     snap_.MaxHealth = enemy_.m_MaxHealth;
     snap_.Stamina = enemy_.m_Stamina;
@@ -1622,9 +1646,10 @@ AiInspectorSnapshot Arena::CaptureAiInspector(usize index) const
     snap_.Encumbrance = enemy_.CurrentWeight();
     snap_.CarryCapacity = enemy_.CarryCapacity();
     snap_.CommitmentRemaining = runtime_.CommitmentRemaining;
-    snap_.LastObservationAge = runtime_.Board.LastObservationTime < 0.0f
-                                   ? -1.0f
-                                   : Max(0.0f, m_SimTime - runtime_.Board.LastObservationTime);
+    snap_.LastObservationAge = runtime_.Board.ObservationAge;
+    snap_.AwarenessMeter = runtime_.Board.AwarenessMeter;
+    snap_.MemoryRemaining = runtime_.Board.MemoryRemaining;
+    snap_.SearchRemaining = runtime_.Board.SearchRemaining;
     snap_.DecisionCooldown = runtime_.DecisionCooldown;
     snap_.LastDecisionTick = runtime_.LastDecisionTick;
     snap_.DecisionCount = runtime_.DecisionCount;
@@ -1633,10 +1658,20 @@ AiInspectorSnapshot Arena::CaptureAiInspector(usize index) const
     snap_.CombatCommitted = runtime_.CombatCommitted;
     snap_.Dormant = enemy_.m_Dormant;
     snap_.Alive = enemy_.m_Alive;
+    snap_.HasLastKnownTarget = runtime_.Board.HasLastKnownTarget;
+    snap_.HasSearchDestination = runtime_.Board.HasSearchDestination;
     snap_.EquippedWeapon = enemy_.m_Inventory.GetActiveWeapon();
     snap_.Position = enemy_.m_Body.Position;
+    snap_.Facing = enemy_.m_Body.Facing;
     snap_.LastKnownTarget = runtime_.Board.LastKnownTarget;
     snap_.HomeLocation = enemy_.m_HomePosition;
+    snap_.SearchDestination = runtime_.Board.SearchDestination;
+    snap_.LastHeardPosition = runtime_.Board.LastHeardPosition;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy_.m_Kind);
+    const f32 tile_ = PerceptionTileSize();
+    snap_.VisionRange = PerceptionRangeWorld(profile_.VisionRangeTiles, tile_);
+    snap_.FieldOfViewDeg = profile_.FieldOfViewDeg;
+    snap_.ProximityRange = PerceptionRangeWorld(profile_.ProximityTiles, tile_);
     for (i32 i_ = 0; i_ < kAiBehaviorCount; ++i_)
         snap_.Candidates[i_] = runtime_.Candidates[i_];
     return snap_;
@@ -1707,7 +1742,6 @@ void Arena::PerceiveEnemy(Entity& enemy, bool sandbox)
     board_.Dormant = enemy.m_Dormant;
     board_.Alive = enemy.m_Alive;
     board_.CombatBusy = AiCombatPhaseCommitted(static_cast<u8>(enemy.m_Combat.Phase));
-    board_.LostTargetTicks = enemy.m_LostTargetTicks;
     board_.DistanceToHome = Distance(enemy.m_Body.Position, enemy.m_HomePosition);
 
     const AttackDef& light_ = enemy.LightAttack();
@@ -1716,45 +1750,197 @@ void Arena::PerceiveEnemy(Entity& enemy, bool sandbox)
     board_.AttackReady = enemy.m_Combat.Phase == ActionPhase::Idle &&
                          enemy.m_Combat.AttackCooldown <= 0.0f && board_.CanAffordAttack;
 
+    if (!sandbox)
+        ExpireMemoryIfNeeded(enemy.m_Ai.Memory, m_SimTick);
+    const bool proximityNow_ = !sandbox && EnemyHasProximityContact(enemy);
+    const bool immediate_ = enemy.m_Ai.NeedsImmediatePerception || proximityNow_;
+    if (sandbox || AiShouldPerceive(enemy, immediate_))
+        SampleEnemyPerception(enemy, sandbox, immediate_);
+    else
+        WritePerceptionBlackboard(enemy);
+
+    board_.IntendedAttackUnaffordable = EnemyWantsRecovery(enemy);
+}
+
+bool Arena::AiShouldPerceive(const Entity& enemy, bool immediate) const
+{
+    if (immediate || enemy.m_Ai.NeedsImmediatePerception)
+        return true;
+    const u32 phase_ = static_cast<u32>(enemy.m_Ai.DecisionPhase);
+    return ((m_SimTick + phase_) % static_cast<u32>(kPerceptionTicks)) == 0;
+}
+
+void Arena::SampleEnemyPerception(Entity& enemy, bool sandbox, bool immediate)
+{
+    PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    const f32 tile_ = PerceptionTileSize();
     const bool playerValid_ = EnemyTargetValid(m_Player.m_Id);
-    bool sees_ = false;
-    bool hears_ = false;
+    const bool playerHidden_ = IsSanctuary(m_Player.m_Body.Position);
+    u32 elapsedTicks_ = 0;
+    if (memory_.LastPerceptionTick == 0)
+        elapsedTicks_ = immediate ? 1u : static_cast<u32>(kPerceptionTicks);
+    else if (m_SimTick > memory_.LastPerceptionTick)
+        elapsedTicks_ = m_SimTick - memory_.LastPerceptionTick;
+    const f32 elapsed_ = static_cast<f32>(elapsedTicks_) * kFixedStep;
+
+    const bool previousContact_ = memory_.VisualContact;
+    memory_.HeardThisSample = false;
+    memory_.VisualContact = false;
+    memory_.ProximityContact = false;
+
     if (sandbox) {
-        sees_ = playerValid_;
-        hears_ = false;
-    } else {
-        sees_ = playerValid_ && EnemyDetectsPlayer(enemy);
-        hears_ = EnemyHearsCombatNoise(enemy);
+        if (playerValid_) {
+            memory_.VisualContact = true;
+            ConfirmHostileAwareness(memory_, StimulusKind::Vision, m_SimTick, profile_);
+            memory_.HasLastKnownTarget = true;
+            memory_.LastKnownTarget = m_Player.m_Body.Position;
+        }
+        memory_.LastPerceptionTick = m_SimTick;
+        enemy.m_Ai.NeedsImmediatePerception = false;
+        RefreshRememberedLoot(enemy);
+        WritePerceptionBlackboard(enemy);
+        return;
     }
 
-    board_.SeesTarget = sees_;
-    board_.HearsNoise = hears_;
-    if (sees_) {
+    const bool los_ = playerValid_ && !playerHidden_ &&
+                      PerceptionLineOfSight(enemy.m_Body.Position, m_Player.m_Body.Position);
+    const bool visual_ =
+        playerValid_ && !playerHidden_ &&
+        VisionCanSee(enemy.m_Body.Position, enemy.m_Body.Facing, m_Player.m_Body.Position, profile_,
+                     tile_, los_);
+    const bool proximity_ =
+        playerValid_ && !playerHidden_ &&
+        ProximityCanNotice(enemy.m_Body.Position, m_Player.m_Body.Position, profile_, tile_, los_);
+    memory_.VisualContact = visual_ || proximity_;
+    memory_.ProximityContact = proximity_;
+
+    bool heard_ = false;
+    Vec2 heardAt_{};
+    f32 heardBest_ = 1.0e9f;
+    const f32 maxHear_ = PerceptionRangeWorld(7.0f, tile_);
+    for (const NoiseEvent& noise_ : m_NoiseEvents) {
+        if (!PerceptionInRange(enemy.m_Body.Position, noise_.Origin, maxHear_))
+            continue;
+        const bool noiseLos_ = PerceptionLineOfSight(enemy.m_Body.Position, noise_.Origin);
+        if (!HearingCanHear(enemy.m_Body.Position, noise_, noiseLos_))
+            continue;
+        const f32 dist_ = Distance(enemy.m_Body.Position, noise_.Origin);
+        if (!heard_ || dist_ < heardBest_) {
+            heard_ = true;
+            heardBest_ = dist_;
+            heardAt_ = noise_.Origin;
+        }
+    }
+    if (heard_) {
+        memory_.HeardThisSample = true;
+        memory_.HasHeardNoise = true;
+        memory_.LastHeardPosition = heardAt_;
+        memory_.LastHeardTick = m_SimTick;
+        if (!memory_.ConfirmedHostile) {
+            memory_.HasLastKnownTarget = true;
+            memory_.LastKnownTarget = heardAt_;
+            memory_.LastStimulus = StimulusKind::Hearing;
+            ApplyHearingSuspicion(memory_);
+        }
+        enemy.m_Ai.NeedsImmediateDecision = true;
+    } else if (memory_.HasHeardNoise &&
+               m_SimTick > memory_.LastHeardTick + static_cast<u32>(kNoiseEventLifetimeTicks)) {
+        memory_.HasHeardNoise = false;
+    }
+
+    const bool wasConfirmed_ = memory_.ConfirmedHostile;
+    if (proximity_) {
+        ConfirmHostileAwareness(memory_, StimulusKind::Proximity, m_SimTick, profile_);
+        memory_.HasLastKnownTarget = true;
+        memory_.LastKnownTarget = m_Player.m_Body.Position;
+        enemy.m_Ai.NeedsImmediateDecision = true;
+    } else if (visual_) {
+        if (wasConfirmed_ || memory_.Awareness == AwarenessState::Searching) {
+            ConfirmHostileAwareness(memory_, StimulusKind::Vision, m_SimTick, profile_);
+        } else {
+            AccumulateVisualAwareness(memory_, elapsed_);
+            memory_.LastStimulus = StimulusKind::Vision;
+            memory_.HasLastKnownTarget = true;
+            memory_.LastKnownTarget = m_Player.m_Body.Position;
+            memory_.LastObservationTick = m_SimTick;
+            if (memory_.AwarenessMeter >= kAwarenessEngageThreshold)
+                ConfirmHostileAwareness(memory_, StimulusKind::Vision, m_SimTick, profile_);
+        }
+        if (memory_.ConfirmedHostile) {
+            memory_.HasLastKnownTarget = true;
+            memory_.LastKnownTarget = m_Player.m_Body.Position;
+        }
+        enemy.m_Ai.NeedsImmediateDecision = true;
+    } else {
+        if (wasConfirmed_ && (previousContact_ || memory_.Awareness == AwarenessState::Engaged))
+            LoseVisualContact(memory_, m_SimTick, profile_);
+        DecayUnconfirmedAwareness(memory_, elapsed_);
+        if (!memory_.ConfirmedHostile && memory_.AwarenessMeter < kAwarenessSuspicionThreshold &&
+            !memory_.HasHeardNoise)
+            memory_.HasLastKnownTarget = memory_.HasLastKnownTarget && memory_.ConfirmedHostile;
+    }
+
+    ExpireMemoryIfNeeded(memory_, m_SimTick);
+    RefreshAwarenessState(memory_);
+    if (memory_.Awareness == AwarenessState::Searching)
+        AdvanceLocalSearch(enemy);
+
+    memory_.LastPerceptionTick = m_SimTick;
+    enemy.m_Ai.NeedsImmediatePerception = false;
+    RefreshRememberedLoot(enemy);
+    WritePerceptionBlackboard(enemy);
+}
+
+void Arena::WritePerceptionBlackboard(Entity& enemy)
+{
+    AiBlackboard& board_ = enemy.m_Ai.Board;
+    const PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    const bool playerValid_ = EnemyTargetValid(m_Player.m_Id);
+    board_.Awareness = memory_.Awareness;
+    board_.AwarenessMeter = memory_.AwarenessMeter;
+    board_.LastStimulus = memory_.LastStimulus;
+    board_.VisualContact = memory_.VisualContact;
+    board_.SeesTarget = memory_.ConfirmedHostile && memory_.VisualContact && playerValid_;
+    board_.HearsNoise = memory_.HasHeardNoise;
+    board_.ConfirmedHostile = memory_.ConfirmedHostile;
+    board_.HasLastKnownTarget = memory_.HasLastKnownTarget;
+    board_.LastKnownTarget = memory_.LastKnownTarget;
+    board_.LastHeardPosition = memory_.LastHeardPosition;
+    board_.HasSearchDestination = memory_.HasSearchDestination;
+    board_.SearchDestination = memory_.SearchDestination;
+    board_.MemoryRemainingTicks = MemoryRemainingTicks(memory_, m_SimTick);
+    board_.SearchRemainingTicks = SearchRemainingTicks(memory_, m_SimTick);
+    board_.MemoryRemaining =
+        static_cast<f32>(board_.MemoryRemainingTicks) / static_cast<f32>(kSimTicksPerSecond);
+    board_.SearchRemaining =
+        static_cast<f32>(board_.SearchRemainingTicks) / static_cast<f32>(kSimTicksPerSecond);
+    const i32 ageTicks_ = ObservationAgeTicks(memory_, m_SimTick);
+    board_.ObservationAge =
+        ageTicks_ < 0 ? -1.0f : static_cast<f32>(ageTicks_) / static_cast<f32>(kSimTicksPerSecond);
+    board_.LastObservationTime =
+        memory_.LastObservationTick == 0
+            ? -1.0f
+            : static_cast<f32>(memory_.LastObservationTick) * kFixedStep;
+    board_.LostTargetTicks = memory_.HasLastKnownTarget && !board_.SeesTarget
+                                 ? ObservationAgeTicks(memory_, m_SimTick)
+                                 : 0;
+    enemy.m_LostTargetTicks = board_.LostTargetTicks;
+    enemy.m_HasLastKnownPlayer = memory_.HasLastKnownTarget;
+    enemy.m_LastKnownPlayer = memory_.LastKnownTarget;
+
+    if (board_.SeesTarget) {
         board_.HasTarget = true;
         board_.TargetId = m_Player.m_Id;
         board_.TargetAlive = true;
-        board_.HasLastKnownTarget = true;
-        board_.LastKnownTarget = m_Player.m_Body.Position;
-        board_.LastObservationTime = m_SimTime;
-        board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
-        enemy.m_HasLastKnownPlayer = true;
-        enemy.m_LastKnownPlayer = board_.LastKnownTarget;
+        board_.DistanceToTarget = Distance(enemy.m_Body.Position, m_Player.m_Body.Position);
     } else {
-        board_.HasTarget = false;
+        board_.HasTarget = memory_.ConfirmedHostile && playerValid_;
+        board_.TargetId = board_.HasTarget ? m_Player.m_Id : kAiNoTarget;
         board_.TargetAlive = playerValid_;
-        if (hears_) {
-            board_.HasLastKnownTarget = true;
-            board_.LastKnownTarget = m_CombatNoisePosition;
-            board_.LastObservationTime = m_SimTime;
-            board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
-        } else if (enemy.m_HasLastKnownPlayer) {
-            board_.HasLastKnownTarget = true;
-            board_.LastKnownTarget = enemy.m_LastKnownPlayer;
-            board_.DistanceToTarget = Distance(enemy.m_Body.Position, board_.LastKnownTarget);
-        } else {
-            board_.HasLastKnownTarget = false;
-            board_.DistanceToTarget = 0.0f;
-        }
+        board_.DistanceToTarget =
+            memory_.HasLastKnownTarget ? Distance(enemy.m_Body.Position, memory_.LastKnownTarget)
+                                       : 0.0f;
         if (board_.TargetId != kAiNoTarget && !EnemyTargetValid(board_.TargetId)) {
             board_.TargetId = kAiNoTarget;
             board_.HasTarget = false;
@@ -1762,30 +1948,11 @@ void Arena::PerceiveEnemy(Entity& enemy, bool sandbox)
         }
     }
 
-    board_.HasNearbyLoot = false;
-    board_.DistanceToLoot = 0.0f;
-    if (enemy.m_Greed.SeeksLoot && !board_.CarryingLoot) {
-        const GroundItem* item_ = m_Loot.FindNearest(
-            enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
-        const GroundPack* pack_ = m_Loot.FindNearestPack(
-            enemy.m_Body.Position, enemy.m_Greed.NoticeRange, enemy.m_Greed.MinGreedValue);
-        const f32 itemDist_ =
-            item_ != nullptr ? Distance(enemy.m_Body.Position, item_->Position) : 1.0e9f;
-        const f32 packDist_ =
-            pack_ != nullptr ? Distance(enemy.m_Body.Position, pack_->Position) : 1.0e9f;
-        if (item_ != nullptr || pack_ != nullptr) {
-            board_.HasNearbyLoot = true;
-            if (pack_ != nullptr && packDist_ <= itemDist_) {
-                board_.NearbyLootPosition = pack_->Position;
-                board_.DistanceToLoot = packDist_;
-            } else if (item_ != nullptr) {
-                board_.NearbyLootPosition = item_->Position;
-                board_.DistanceToLoot = itemDist_;
-            }
-        }
-    }
-
-    board_.IntendedAttackUnaffordable = EnemyWantsRecovery(enemy);
+    board_.HasNearbyLoot = memory_.HasRememberedLoot;
+    board_.NearbyLootPosition = memory_.RememberedLoot;
+    board_.DistanceToLoot = memory_.HasRememberedLoot
+                                ? Distance(enemy.m_Body.Position, memory_.RememberedLoot)
+                                : 0.0f;
 }
 
 void Arena::DecideEnemy(Entity& enemy, bool criticalEvent)
@@ -1820,7 +1987,6 @@ void Arena::DecideEnemy(Entity& enemy, bool criticalEvent)
 
 void Arena::ExecuteDungeonBehavior(f32 dt, Entity& enemy)
 {
-    const bool seesPlayer_ = enemy.m_Ai.Board.SeesTarget;
     const bool hearsNoise_ = enemy.m_Ai.Board.HearsNoise;
 
     if (EnemyIsCarryingLoot(enemy)) {
@@ -1849,25 +2015,40 @@ void Arena::ExecuteDungeonBehavior(f32 dt, Entity& enemy)
         goal_ = enemy.m_Body.Position;
         break;
     case EnemyAiState::Pursue:
-        goal_ = seesPlayer_ ? enemy.m_Ai.Board.LastKnownTarget : enemy.m_LastKnownPlayer;
+        goal_ = enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
+                                                    : enemy.m_HomePosition;
         break;
     case EnemyAiState::Alert:
-        goal_ = hearsNoise_
-                    ? m_CombatNoisePosition
-                    : (enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
-                                                           : enemy.m_HomePosition);
+        goal_ = hearsNoise_ ? enemy.m_Ai.Board.LastHeardPosition
+                            : (enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
+                                                                   : enemy.m_HomePosition);
         break;
     case EnemyAiState::Scavenge:
         goal_ = enemy.m_Ai.Board.HasNearbyLoot ? enemy.m_Ai.Board.NearbyLootPosition
                                                : enemy.m_HomePosition;
         break;
     case EnemyAiState::Return:
+        ResetPerceptionMemory(enemy.m_Ai.Memory);
         enemy.m_HasLastKnownPlayer = false;
         enemy.m_Ai.Board.HasLastKnownTarget = false;
         goal_ = enemy.m_HomePosition;
         break;
     case EnemyAiState::Idle:
         goal_ = enemy.m_HomePosition;
+        break;
+    case EnemyAiState::Investigate:
+        goal_ = enemy.m_Ai.Board.HearsNoise
+                    ? enemy.m_Ai.Board.LastHeardPosition
+                    : (enemy.m_Ai.Board.HasLastKnownTarget ? enemy.m_Ai.Board.LastKnownTarget
+                                                           : enemy.m_HomePosition);
+        break;
+    case EnemyAiState::Search:
+        if (enemy.m_Ai.Board.HasSearchDestination)
+            goal_ = enemy.m_Ai.Board.SearchDestination;
+        else if (enemy.m_Ai.Board.HasLastKnownTarget)
+            goal_ = enemy.m_Ai.Board.LastKnownTarget;
+        else
+            goal_ = enemy.m_HomePosition;
         break;
     }
 
@@ -1884,6 +2065,8 @@ void Arena::ExecuteDungeonBehavior(f32 dt, Entity& enemy)
         if (LengthSquared(delta_) > 16.0f)
             wish_ = Normalize(delta_);
         wish_ = ClampWish(wish_);
+        if (LengthSquared(wish_) > 0.01f)
+            enemy.m_Body.Facing = Normalize(wish_);
     }
 
     MoveEntity(enemy, dt, wish_);
@@ -1922,28 +2105,262 @@ void Arena::ExecuteSandboxBehavior(f32 dt, Entity& enemy)
 
 void Arena::BroadcastCombatNoise(Vec2 position)
 {
+    EmitNoise(NoiseCategory::LightAttack, position, m_Player.m_Id);
+}
+
+void Arena::EmitNoise(NoiseCategory category, Vec2 origin, u32 sourceId)
+{
+    NoiseEvent event_{};
+    event_.Origin = origin;
+    event_.Category = category;
+    event_.Radius = PerceptionRangeWorld(NoiseRadiusTiles(category), PerceptionTileSize());
+    event_.SourceId = sourceId;
+    event_.Tick = m_SimTick;
+    m_NoiseEvents.push_back(event_);
     m_CombatNoiseActive = true;
-    m_CombatNoisePosition = position;
+    m_CombatNoisePosition = origin;
+    for (Entity& enemy_ : m_Enemies) {
+        if (!enemy_.m_Alive)
+            continue;
+        enemy_.m_Ai.NeedsImmediatePerception = true;
+    }
+}
+
+void Arena::ExpireNoiseEvents()
+{
+    m_NoiseEvents.erase(std::remove_if(m_NoiseEvents.begin(), m_NoiseEvents.end(),
+                                       [this](const NoiseEvent& event) {
+                                           return m_SimTick > event.Tick +
+                                                                  static_cast<u32>(kNoiseEventLifetimeTicks);
+                                       }),
+                        m_NoiseEvents.end());
+    m_CombatNoiseActive = !m_NoiseEvents.empty();
+    if (m_CombatNoiseActive)
+        m_CombatNoisePosition = m_NoiseEvents.back().Origin;
+}
+
+void Arena::ClearPerceptionWorld()
+{
+    m_NoiseEvents.clear();
+    m_CombatNoiseActive = false;
+    m_CombatNoisePosition = {};
+}
+
+void Arena::NoteEnemyDamaged(Entity& enemy)
+{
+    enemy.m_Dormant = false;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    ConfirmHostileAwareness(memory_, StimulusKind::Damage, m_SimTick, profile_);
+    if (!memory_.HasLastKnownTarget) {
+        memory_.HasLastKnownTarget = true;
+        memory_.LastKnownTarget = m_Player.m_Body.Position;
+    }
+    enemy.m_Ai.NeedsImmediateDecision = true;
+    enemy.m_Ai.NeedsImmediatePerception = true;
+    WritePerceptionBlackboard(enemy);
+}
+
+f32 Arena::PerceptionTileSize() const
+{
+    if (m_PlayMode != PlayMode::Dungeon)
+        return kDungeonTileSize;
+    return m_Dungeon.GetTileSize();
+}
+
+bool Arena::PerceptionLineOfSight(Vec2 from, Vec2 to) const
+{
+    if (m_PlayMode != PlayMode::Dungeon)
+        return true;
+    return m_Dungeon.HasLineOfSight(from, to);
+}
+
+bool Arena::PerceptionInRange(Vec2 from, Vec2 to, f32 range) const
+{
+    if (Distance(from, to) > range)
+        return false;
+    if (m_PlayMode != PlayMode::Dungeon)
+        return true;
+    const i32 roomA_ = FindRoomAt(from);
+    const i32 roomB_ = FindRoomAt(to);
+    if (roomA_ < 0 || roomB_ < 0)
+        return true;
+    const i32 graph_ = m_Dungeon.GraphDistance(roomA_, roomB_);
+    return graph_ < 0 || graph_ <= 3;
+}
+
+bool Arena::EnemyHasVisualContact(const Entity& enemy) const
+{
+    if (!m_Player.m_Alive || IsSanctuary(m_Player.m_Body.Position))
+        return false;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    const bool los_ = PerceptionLineOfSight(enemy.m_Body.Position, m_Player.m_Body.Position);
+    return VisionCanSee(enemy.m_Body.Position, enemy.m_Body.Facing, m_Player.m_Body.Position, profile_,
+                        PerceptionTileSize(), los_);
+}
+
+bool Arena::EnemyHasProximityContact(const Entity& enemy) const
+{
+    if (!m_Player.m_Alive || IsSanctuary(m_Player.m_Body.Position))
+        return false;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    const f32 range_ = PerceptionRangeWorld(profile_.ProximityTiles, PerceptionTileSize());
+    if (!PerceptionInRange(enemy.m_Body.Position, m_Player.m_Body.Position, range_))
+        return false;
+    const bool los_ = PerceptionLineOfSight(enemy.m_Body.Position, m_Player.m_Body.Position);
+    return ProximityCanNotice(enemy.m_Body.Position, m_Player.m_Body.Position, profile_,
+                              PerceptionTileSize(), los_);
 }
 
 bool Arena::EnemyDetectsPlayer(const Entity& enemy) const
 {
-    if (!m_Player.m_Alive)
-        return false;
-    if (IsSanctuary(m_Player.m_Body.Position))
-        return false;
-    const f32 detectRange_ = static_cast<f32>(kDetectTiles) * m_Dungeon.GetTileSize();
-    if (Distance(enemy.m_Body.Position, m_Player.m_Body.Position) > detectRange_)
-        return false;
-    return m_Dungeon.HasLineOfSight(enemy.m_Body.Position, m_Player.m_Body.Position);
+    return EnemyHasVisualContact(enemy) || EnemyHasProximityContact(enemy);
 }
 
 bool Arena::EnemyHearsCombatNoise(const Entity& enemy) const
 {
-    if (!m_CombatNoiseActive)
+    for (const NoiseEvent& noise_ : m_NoiseEvents) {
+        const bool los_ = PerceptionLineOfSight(enemy.m_Body.Position, noise_.Origin);
+        if (HearingCanHear(enemy.m_Body.Position, noise_, los_))
+            return true;
+    }
+    return false;
+}
+
+bool Arena::LootVisibleToEnemy(const Entity& enemy, Vec2 lootPosition) const
+{
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    const f32 tile_ = PerceptionTileSize();
+    const f32 range_ = PerceptionRangeWorld(profile_.VisionRangeTiles, tile_);
+    if (!PerceptionInRange(enemy.m_Body.Position, lootPosition, range_))
         return false;
-    const i32 walk_ = m_Dungeon.WalkableTileDistance(enemy.m_Body.Position, m_CombatNoisePosition);
-    return walk_ >= 0 && walk_ <= kCombatNoiseTiles;
+    const bool los_ = PerceptionLineOfSight(enemy.m_Body.Position, lootPosition);
+    if (ProximityCanNotice(enemy.m_Body.Position, lootPosition, profile_, tile_, los_))
+        return true;
+    return VisionCanSee(enemy.m_Body.Position, enemy.m_Body.Facing, lootPosition, profile_, tile_,
+                        los_);
+}
+
+void Arena::RefreshRememberedLoot(Entity& enemy)
+{
+    PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    if (!enemy.m_Greed.SeeksLoot || EnemyIsCarryingLoot(enemy)) {
+        memory_.HasRememberedLoot = false;
+        return;
+    }
+
+    bool saw_ = false;
+    Vec2 seenAt_{};
+    f32 best_ = 1.0e9f;
+    for (const GroundPack& pack_ : m_Loot.GetPacks()) {
+        if (!pack_.Alive)
+            continue;
+        if (PackGreedValue(pack_.Pack) < enemy.m_Greed.MinGreedValue)
+            continue;
+        if (!LootVisibleToEnemy(enemy, pack_.Position))
+            continue;
+        const f32 dist_ = Distance(enemy.m_Body.Position, pack_.Position);
+        if (!saw_ || dist_ < best_) {
+            saw_ = true;
+            best_ = dist_;
+            seenAt_ = pack_.Position;
+        }
+    }
+    for (const GroundItem& item_ : m_Loot.GetItems()) {
+        if (!item_.Alive)
+            continue;
+        if (!LootVisibleToEnemy(enemy, item_.Position))
+            continue;
+        const f32 dist_ = Distance(enemy.m_Body.Position, item_.Position);
+        if (!saw_ || dist_ < best_) {
+            saw_ = true;
+            best_ = dist_;
+            seenAt_ = item_.Position;
+        }
+    }
+    if (saw_) {
+        memory_.HasRememberedLoot = true;
+        memory_.RememberedLoot = seenAt_;
+        if (memory_.LastStimulus == StimulusKind::None)
+            memory_.LastStimulus = StimulusKind::Loot;
+        return;
+    }
+
+    if (!memory_.HasRememberedLoot)
+        return;
+    if (Distance(enemy.m_Body.Position, memory_.RememberedLoot) >
+        enemy.m_Body.Radius + enemy.m_Greed.PickupRange)
+        return;
+
+    bool stillThere_ = false;
+    const GroundPack* pack_ = m_Loot.FindNearestPack(memory_.RememberedLoot, enemy.m_Greed.PickupRange,
+                                                     enemy.m_Greed.MinGreedValue);
+    const GroundItem* item_ =
+        m_Loot.FindNearest(memory_.RememberedLoot, enemy.m_Greed.PickupRange, enemy.m_Greed.MinGreedValue);
+    if (pack_ != nullptr || item_ != nullptr)
+        stillThere_ = true;
+    if (!stillThere_)
+        memory_.HasRememberedLoot = false;
+}
+
+Vec2 Arena::ResolveSearchDestination(const Entity& enemy) const
+{
+    const PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    const f32 tile_ = PerceptionTileSize();
+    for (i32 i_ = 0; i_ < 24; ++i_) {
+        Vec2 candidate_ = ChooseSearchDestination(memory_.LastKnownTarget, enemy.m_Id,
+                                                  memory_.SearchIndex + i_, tile_);
+        if (m_PlayMode == PlayMode::Dungeon) {
+            if (!m_Dungeon.IsWalkable(candidate_))
+                continue;
+            if (IsSanctuary(candidate_))
+                continue;
+            const std::vector<Vec2> path_ =
+                m_Dungeon.FindPath(enemy.m_Body.Position, candidate_);
+            if (path_.empty())
+                continue;
+        }
+        return candidate_;
+    }
+    return memory_.LastKnownTarget;
+}
+
+void Arena::BeginLocalSearch(Entity& enemy)
+{
+    PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    if (memory_.SearchActive)
+        return;
+    const PerceptionProfile& profile_ = GetPerceptionProfile(enemy.m_Kind);
+    memory_.SearchActive = true;
+    const u32 searchTicks_ = static_cast<u32>(SecondsToSimTicks(profile_.LocalSearchSeconds));
+    u32 expire_ = m_SimTick + searchTicks_;
+    if (memory_.MemoryExpireTick != 0 && memory_.MemoryExpireTick < expire_)
+        expire_ = memory_.MemoryExpireTick;
+    memory_.SearchExpireTick = expire_;
+    memory_.SearchDestination = ResolveSearchDestination(enemy);
+    memory_.HasSearchDestination = true;
+}
+
+void Arena::AdvanceLocalSearch(Entity& enemy)
+{
+    PerceptionMemory& memory_ = enemy.m_Ai.Memory;
+    if (!memory_.HasLastKnownTarget)
+        return;
+    if (!memory_.SearchActive) {
+        if (Distance(enemy.m_Body.Position, memory_.LastKnownTarget) <= kSearchArriveDistance)
+            BeginLocalSearch(enemy);
+        return;
+    }
+    if (memory_.SearchExpireTick != 0 && m_SimTick >= memory_.SearchExpireTick) {
+        memory_.HasSearchDestination = false;
+        return;
+    }
+    if (memory_.HasSearchDestination &&
+        Distance(enemy.m_Body.Position, memory_.SearchDestination) <= kSearchArriveDistance) {
+        ++memory_.SearchIndex;
+        memory_.SearchDestination = ResolveSearchDestination(enemy);
+        memory_.HasSearchDestination = true;
+    }
 }
 
 void Arena::RefreshEnemyNavigation(Entity& enemy, Vec2 target)
@@ -1988,8 +2405,9 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
     PerceiveEnemy(enemy, false);
     const bool seesPlayer_ = enemy.m_Ai.Board.SeesTarget;
     const bool hearsNoise_ = enemy.m_Ai.Board.HearsNoise;
+    const bool aware_ = enemy.m_Ai.Board.Awareness != AwarenessState::Unaware;
     if (enemy.m_Dormant) {
-        if (!seesPlayer_ && !hearsNoise_) {
+        if (!seesPlayer_ && !hearsNoise_ && !aware_) {
             enemy.m_Body.Velocity = {};
             enemy.m_AiState = EnemyAiState::Idle;
             enemy.m_Ai.Behavior = EnemyAiState::Idle;
@@ -2005,30 +2423,25 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
     RegenStamina(enemy.m_Combat, enemy.m_Stamina, enemy.m_MaxStamina, dt, stats_, false,
                  enemy.m_Combat.Phase);
 
-    if (seesPlayer_) {
-        enemy.m_HasLastKnownPlayer = true;
-        enemy.m_LastKnownPlayer = enemy.m_Ai.Board.LastKnownTarget;
-        enemy.m_LostTargetTicks = 0;
-    } else if (enemy.m_HasLastKnownPlayer) {
-        ++enemy.m_LostTargetTicks;
-        enemy.m_Ai.Board.LostTargetTicks = enemy.m_LostTargetTicks;
-        if (enemy.m_LostTargetTicks >= kLostTargetTicks)
-            enemy.m_Ai.NeedsImmediateDecision = true;
-    }
-
     UpdateGreed(enemy);
     PerceiveEnemy(enemy, false);
     DecideEnemy(enemy, enemy.m_Ai.NeedsImmediateDecision);
 
-    Vec2 toPlayer_ = m_Player.m_Body.Position - enemy.m_Body.Position;
-    const f32 dist_ = Length(toPlayer_);
-    if (seesPlayer_ && dist_ > 0.001f && enemy.m_Combat.Phase == ActionPhase::Idle)
-        enemy.m_Body.Facing = Normalize(toPlayer_);
+    Vec2 toKnown_ = enemy.m_Ai.Board.HasLastKnownTarget
+                        ? enemy.m_Ai.Board.LastKnownTarget - enemy.m_Body.Position
+                        : Vec2{};
+    const f32 dist_ = enemy.m_Ai.Board.SeesTarget
+                          ? Distance(enemy.m_Body.Position, enemy.m_Ai.Board.LastKnownTarget)
+                          : Length(toKnown_);
+    if (enemy.m_Ai.Board.SeesTarget && Length(toKnown_) > 0.001f &&
+        enemy.m_Combat.Phase == ActionPhase::Idle)
+        enemy.m_Body.Facing = Normalize(toKnown_);
 
     const AttackDef& light_ = enemy.LightAttack();
     const bool canAct_ = enemy.m_Combat.Phase == ActionPhase::Idle && m_Player.m_Alive &&
                          enemy.m_AiState != EnemyAiState::Recovery;
-    const bool inReach_ = seesPlayer_ && dist_ < light_.Reach + m_Player.m_Body.Radius + 6.0f;
+    const bool inReach_ =
+        enemy.m_Ai.Board.SeesTarget && dist_ < light_.Reach + m_Player.m_Body.Radius + 6.0f;
     if (canAct_ && inReach_ && enemy.m_Combat.AttackCooldown <= 0.0f) {
         const AttackDef& swing_ =
             enemy.m_Kind == EntityKind::Skeleton ? enemy.HeavyAttack() : enemy.LightAttack();
@@ -2037,7 +2450,8 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
             enemy.m_Body.Velocity +=
                 enemy.m_Body.Facing * enemy.m_Combat.CurrentAttack.LungeImpulse;
             PushEvent(SimEventKind::Swing, enemy.m_Body.Position);
-            BroadcastCombatNoise(enemy.m_Body.Position);
+            EmitNoise(swing_.Heavy ? NoiseCategory::HeavyAttack : NoiseCategory::LightAttack,
+                      enemy.m_Body.Position, enemy.m_Id);
             enemy.m_Combat.AttackCooldown = enemy.m_Kind == EntityKind::Skeleton ? 0.85f : 0.55f;
             enemy.m_AiState = EnemyAiState::Attack;
             enemy.m_Ai.Behavior = EnemyAiState::Attack;
@@ -2362,9 +2776,22 @@ void Arena::EngageBoss()
     warden_.m_HomeRoom = m_Dungeon.GetBossRoom();
     warden_.m_HomePosition = warden_.m_Body.Position;
     warden_.m_Dormant = false;
-    warden_.m_AiState = EnemyAiState::Attack;
+    warden_.m_AiState = EnemyAiState::Investigate;
     InitEnemyAi(warden_);
-    warden_.m_Ai.Behavior = EnemyAiState::Attack;
+    warden_.m_Ai.Behavior = EnemyAiState::Investigate;
+    PerceptionMemory& memory_ = warden_.m_Ai.Memory;
+    memory_.Awareness = AwarenessState::Suspicious;
+    memory_.AwarenessMeter = kAwarenessSuspicionThreshold;
+    memory_.LastStimulus = StimulusKind::ChamberSeal;
+    memory_.HasLastKnownTarget = true;
+    memory_.LastKnownTarget = m_Player.m_Body.Position;
+    memory_.LastObservationTick = m_SimTick;
+    memory_.MemoryExpireTick =
+        m_SimTick + static_cast<u32>(SecondsToSimTicks(
+                        GetPerceptionProfile(EntityKind::Warden).HostileMemorySeconds));
+    warden_.m_Ai.NeedsImmediatePerception = true;
+    warden_.m_Ai.NeedsImmediateDecision = true;
+    WritePerceptionBlackboard(warden_);
     m_Enemies.push_back(std::move(warden_));
     PushBossEvent(BossEventKind::Seal, m_Player.m_Body.Position);
     PushText(m_Player.m_Body.Position + Vec2(0.0f, -28.0f), "THE GATE SEALS",
@@ -2617,12 +3044,19 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
         }
     }
 
-    const Vec2 toPlayer_ = m_Player.m_Body.Position - warden.m_Body.Position;
-    const f32 dist_ = Length(toPlayer_);
-    if (warden.m_Combat.Phase == ActionPhase::Idle && dist_ > 0.001f)
-        warden.m_Body.Facing = Normalize(toPlayer_);
-    m_WardenIntended = m_Player.m_Alive
-                           ? ChooseWardenMove(warden.m_Body.Position, m_Player.m_Body.Position)
+    PerceiveEnemy(warden, false);
+    const bool seesPlayer_ = warden.m_Ai.Board.SeesTarget;
+    Vec2 perceived_ = warden.m_Body.Position;
+    if (seesPlayer_)
+        perceived_ = warden.m_Ai.Board.LastKnownTarget;
+    else if (warden.m_Ai.Board.HasLastKnownTarget)
+        perceived_ = warden.m_Ai.Board.LastKnownTarget;
+    const Vec2 toTarget_ = perceived_ - warden.m_Body.Position;
+    const f32 dist_ = Length(toTarget_);
+    if (warden.m_Combat.Phase == ActionPhase::Idle && seesPlayer_ && dist_ > 0.001f)
+        warden.m_Body.Facing = Normalize(toTarget_);
+    m_WardenIntended = (m_Player.m_Alive && seesPlayer_)
+                           ? ChooseWardenMove(warden.m_Body.Position, perceived_)
                            : WardenMove::None;
 
     AdvanceCombat(warden.m_Combat, dt);
@@ -2653,7 +3087,7 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
                                   WardenMoveAttack(m_WardenIntended), warden.Stats(),
                                   warden.m_AttackTimingMultiplier)) {
             PushEvent(SimEventKind::Swing, warden.m_Body.Position);
-            BroadcastCombatNoise(warden.m_Body.Position);
+            EmitNoise(NoiseCategory::WardenHammerImpact, warden.m_Body.Position, warden.m_Id);
             warden.m_AiState = EnemyAiState::Attack;
         } else {
             m_WardenRecovering = true;
@@ -2672,18 +3106,19 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
         warden.m_AiState = EnemyAiState::Attack;
     } else if (m_WardenRecovering || m_WardenShedding || !m_WardenShedQueue.empty()) {
         warden.m_AiState = m_WardenRecovering ? EnemyAiState::Idle : EnemyAiState::Attack;
-    } else if (moving_ == ActionPhase::Idle && m_Player.m_Alive &&
+    } else if (moving_ == ActionPhase::Idle && seesPlayer_ &&
                m_WardenIntended == WardenMove::None && dist_ > 0.001f) {
-        wish_ = Normalize(toPlayer_);
+        wish_ = Normalize(toTarget_);
         warden.m_AiState = EnemyAiState::Pursue;
+    } else if (moving_ == ActionPhase::Idle &&
+               warden.m_Ai.Board.Awareness == AwarenessState::Searching &&
+               warden.m_Ai.Board.HasLastKnownTarget && dist_ > 0.001f) {
+        wish_ = Normalize(toTarget_);
+        warden.m_AiState = EnemyAiState::Investigate;
     }
     if (m_WardenRecovering)
         warden.m_AiState = EnemyAiState::Recovery;
-    PerceiveEnemy(warden, true);
-    warden.m_Ai.Board.SeesTarget = m_Player.m_Alive;
-    warden.m_Ai.Board.HasTarget = m_Player.m_Alive;
-    warden.m_Ai.Board.TargetId = m_Player.m_Alive ? m_Player.m_Id : kAiNoTarget;
-    warden.m_Ai.Board.TargetAlive = m_Player.m_Alive;
+    PerceiveEnemy(warden, false);
     warden.m_Ai.Board.IntendedAttackUnaffordable = m_WardenRecovering;
     EvaluateAiBehaviors(warden.m_Ai.Board, GetAiPersonality(EntityKind::Warden),
                         warden.m_Ai.Candidates);

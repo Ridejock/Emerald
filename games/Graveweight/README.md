@@ -52,6 +52,11 @@ independent blackboard, evaluates eligible behaviors on a deterministic 10 Hz sc
 executes the chosen behavior at 120 Hz. Personality data stays immutable and separate from
 runtime state. `F8` toggles the read-only AI Inspector; `F9` and `F10` cycle the inspected enemy.
 
+GW-P2-002 adds shared vision, hearing, awareness, and target memory. Enemies see through a
+directional cone plus close-proximity awareness, hear discrete noise events, and search a frozen
+last-known position after contact is lost. Utility evaluation consumes perceived information only.
+`F11` toggles the optional read-only world-space perception overlay.
+
 ## Build and run
 
 From the Emerald repository root:
@@ -90,7 +95,8 @@ last item, Enter quits from pause.
 
 Playtest keys: `N` rolls a new dungeon seed, `R` resets the current floor, `F6` toggles the
 Phase 0/1.2 combat sandbox, `F7` toggles the developer minimap role reveal, and `F8` toggles
-the AI Inspector (`F9` / `F10` cycle the inspected enemy). Standing next
+the AI Inspector (`F9` / `F10` cycle the inspected enemy), and `F11` toggles the
+read-only perception overlay. Standing next
 to a ground item shows its weight, gold value, g/wt ratio, craftsmanship, cursed text, and a
 Before -> After carry preview. Tab / D-pad Down opens the same sacrifice preview for the
 selected pack item.

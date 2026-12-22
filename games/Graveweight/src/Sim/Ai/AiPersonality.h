@@ -13,7 +13,8 @@ struct AiPersonality {
     bool SeeksLoot = false;
     bool UsesHeavyAttack = false;
     bool RecoversAtHalfStamina = false;
-    f32 ScoreBias[kAiBehaviorCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    f32 ScoreBias[kAiBehaviorCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                                       1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 [[nodiscard]] const AiPersonality& GetAiPersonality(EntityKind kind);

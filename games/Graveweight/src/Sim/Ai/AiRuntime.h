@@ -3,6 +3,7 @@
 // Mutable per-enemy decision state. Personality data stays shared and immutable.
 
 #include "Sim/Ai/AiBlackboard.h"
+#include "Sim/Ai/AiPerception.h"
 #include "Sim/Ai/AiTypes.h"
 
 namespace Graveweight {
@@ -16,6 +17,7 @@ struct AiCandidateEval {
 
 struct AiRuntime {
     AiBlackboard Board{};
+    PerceptionMemory Memory{};
     AiCandidateEval Candidates[kAiBehaviorCount]{};
     EnemyAiState Behavior = EnemyAiState::Idle;
     f32 CommitmentRemaining = 0.0f;
@@ -24,6 +26,7 @@ struct AiRuntime {
     u32 DecisionCount = 0;
     i32 DecisionPhase = 0;
     bool NeedsImmediateDecision = true;
+    bool NeedsImmediatePerception = true;
     bool CombatCommitted = false;
 };
 

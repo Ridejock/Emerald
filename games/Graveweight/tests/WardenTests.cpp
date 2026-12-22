@@ -338,8 +338,10 @@ TEST(DWP1007_LethalDamageCancelsShedAndDoesNotRepeatRewards)
     CHECK(warden_ != nullptr);
     if (warden_ == nullptr)
         return;
+    warden_->m_Body.Facing = Emerald::Normalize(wound_.GetPlayer().m_Body.Position -
+                                                warden_->m_Body.Position);
     warden_->m_Combat.StaminaRegenDelay = 2.0f;
-    for (int i_ = 0; i_ < 40 && warden_->m_Combat.Phase != ActionPhase::Startup; ++i_)
+    for (int i_ = 0; i_ < 160 && warden_->m_Combat.Phase != ActionPhase::Startup; ++i_)
         StepIdle(wound_, 1);
     CHECK(warden_->m_Combat.Phase == ActionPhase::Startup);
     const f32 at50_ = warden_->m_MaxHealth * 0.50f;
@@ -534,6 +536,16 @@ TEST(DWP1007_RecoveryWaitsPastHalfWhenTheAttackCostsMore)
     CHECK(warden_ != nullptr);
     if (warden_ == nullptr)
         return;
+    warden_->m_Body.Facing = Emerald::Normalize(slam_.GetPlayer().m_Body.Position -
+                                                warden_->m_Body.Position);
+    slam_.DebugSetWardenStamina(10.0f);
+    warden_->m_Combat.StaminaRegenDelay = 3.0f;
+    for (int i_ = 0; i_ < 90 && !warden_->m_Ai.Board.SeesTarget; ++i_)
+        StepIdle(slam_, 1);
+    warden_ = slam_.DebugWarden();
+    CHECK(warden_ != nullptr);
+    if (warden_ == nullptr)
+        return;
     const Emerald::Vec2 parked_ = warden_->m_Body.Position;
     slam_.DebugSetWardenStamina(10.0f);
     warden_->m_Combat.StaminaRegenDelay = 3.0f;
@@ -579,6 +591,16 @@ TEST(DWP1007_RecoveryWaitsPastHalfWhenTheAttackCostsMore)
     CHECK(warden_ != nullptr);
     if (warden_ == nullptr)
         return;
+    warden_->m_Body.Facing = Emerald::Normalize(cleave_.GetPlayer().m_Body.Position -
+                                                warden_->m_Body.Position);
+    cleave_.DebugSetWardenStamina(0.0f);
+    warden_->m_Combat.StaminaRegenDelay = 3.0f;
+    for (int i_ = 0; i_ < 90 && !warden_->m_Ai.Board.SeesTarget; ++i_)
+        StepIdle(cleave_, 1);
+    warden_ = cleave_.DebugWarden();
+    CHECK(warden_ != nullptr);
+    if (warden_ == nullptr)
+        return;
     const f32 cleaveCost_ = WardenMoveStaminaCost(*warden_, WardenMove::Cleave);
     CHECK(cleaveCost_ < warden_->m_MaxStamina * kWardenResumeStaminaFraction);
     cleave_.DebugSetWardenStamina(0.0f);
@@ -611,9 +633,18 @@ TEST(DWP1007_RecoveryWaitsPastHalfWhenTheAttackCostsMore)
     CHECK(warden_ != nullptr);
     if (warden_ == nullptr)
         return;
+    warden_->m_Body.Facing = Emerald::Normalize(lunge_.GetPlayer().m_Body.Position -
+                                                warden_->m_Body.Position);
     warden_->m_Combat.StaminaRegenDelay = 3.0f;
-    for (int i_ = 0; i_ < 30 && warden_->m_Combat.CurrentAttack.Id != AttackId::WardenLunge; ++i_)
+    for (int i_ = 0; i_ < 240; ++i_) {
+        if (warden_->m_Combat.CurrentAttack.Id == AttackId::WardenLunge &&
+            warden_->m_Combat.Phase == ActionPhase::Startup)
+            break;
         StepIdle(lunge_, 1);
+        warden_ = lunge_.DebugWarden();
+        if (warden_ == nullptr)
+            break;
+    }
     CHECK(warden_->m_Combat.CurrentAttack.Id == AttackId::WardenLunge);
     CHECK(warden_->m_Combat.Phase == ActionPhase::Startup);
     const Emerald::Vec2 lungeFacing_ = warden_->m_Body.Facing;

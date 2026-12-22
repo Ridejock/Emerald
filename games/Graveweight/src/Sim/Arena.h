@@ -9,6 +9,7 @@
 #include <Emerald/Math/Vec4.h>
 
 #include "Sim/Ai/AiInspector.h"
+#include "Sim/Ai/AiPerception.h"
 #include "Sim/Dungeon.h"
 #include "Sim/Economy.h"
 #include "Sim/Encounters.h"
@@ -147,6 +148,7 @@ public:
     [[nodiscard]] EnemyAiState GetEnemyAiState(usize index) const;
     [[nodiscard]] const AiRuntime* GetEnemyAiRuntime(usize index) const;
     [[nodiscard]] AiInspectorSnapshot CaptureAiInspector(usize index) const;
+    [[nodiscard]] const std::vector<NoiseEvent>& GetNoiseEvents() const { return m_NoiseEvents; }
     [[nodiscard]] u32 GetSimTick() const { return m_SimTick; }
     [[nodiscard]] f32 GetSimTime() const { return m_SimTime; }
     [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
@@ -300,7 +302,10 @@ private:
     void UpdateGreed(Entity& enemy);
     void InitEnemyAi(Entity& enemy);
     void PerceiveEnemy(Entity& enemy, bool sandbox);
+    void SampleEnemyPerception(Entity& enemy, bool sandbox, bool immediate);
+    void WritePerceptionBlackboard(Entity& enemy);
     void DecideEnemy(Entity& enemy, bool criticalEvent);
+    [[nodiscard]] bool AiShouldPerceive(const Entity& enemy, bool immediate) const;
     void ExecuteDungeonBehavior(f32 dt, Entity& enemy);
     void ExecuteSandboxBehavior(f32 dt, Entity& enemy);
     [[nodiscard]] bool EnemyTargetValid(u32 targetId) const;
@@ -308,8 +313,22 @@ private:
     [[nodiscard]] bool EnemyCanAffordAttack(const Entity& enemy) const;
     [[nodiscard]] bool EnemyDetectsPlayer(const Entity& enemy) const;
     [[nodiscard]] bool EnemyHearsCombatNoise(const Entity& enemy) const;
+    [[nodiscard]] bool EnemyHasVisualContact(const Entity& enemy) const;
+    [[nodiscard]] bool EnemyHasProximityContact(const Entity& enemy) const;
+    [[nodiscard]] bool PerceptionLineOfSight(Emerald::Vec2 from, Emerald::Vec2 to) const;
+    [[nodiscard]] bool PerceptionInRange(Emerald::Vec2 from, Emerald::Vec2 to, f32 range) const;
+    [[nodiscard]] f32 PerceptionTileSize() const;
+    [[nodiscard]] bool LootVisibleToEnemy(const Entity& enemy, Emerald::Vec2 lootPosition) const;
+    void RefreshRememberedLoot(Entity& enemy);
+    void BeginLocalSearch(Entity& enemy);
+    void AdvanceLocalSearch(Entity& enemy);
+    [[nodiscard]] Emerald::Vec2 ResolveSearchDestination(const Entity& enemy) const;
     void RefreshEnemyNavigation(Entity& enemy, Emerald::Vec2 target);
     void BroadcastCombatNoise(Emerald::Vec2 position);
+    void EmitNoise(NoiseCategory category, Emerald::Vec2 origin, u32 sourceId);
+    void ExpireNoiseEvents();
+    void NoteEnemyDamaged(Entity& enemy);
+    void ClearPerceptionWorld();
     void UpdateFloorProgress();
     void UpdateRoomLifecycle();
     void DiscoverRoom(i32 roomId);
@@ -361,6 +380,7 @@ private:
     std::vector<u8> m_ClearRewardSpawned;
     bool m_CombatNoiseActive = false;
     Emerald::Vec2 m_CombatNoisePosition{};
+    std::vector<NoiseEvent> m_NoiseEvents;
     void BeginWeaponSwap(ItemId incoming);
     void FinishWeaponSwap();
     void AbortWeaponSwap();

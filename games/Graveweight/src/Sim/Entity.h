@@ -21,7 +21,7 @@ enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, O
 
 inline constexpr i32 kDetectTiles = 5;
 inline constexpr i32 kCombatNoiseTiles = 3;
-inline constexpr i32 kLostTargetTicks = 480;
+inline constexpr i32 kLostTargetTicks = 1440;
 inline constexpr i32 kNavRefreshTicks = 30;
 
 // Shared creature weight profile. Every creature uses the same fields; presets only fill data.

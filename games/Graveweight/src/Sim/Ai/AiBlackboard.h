@@ -16,6 +16,8 @@ struct AiBlackboard {
     Emerald::Vec2 LastKnownTarget{};
     Emerald::Vec2 HomeLocation{};
     Emerald::Vec2 NearbyLootPosition{};
+    Emerald::Vec2 SearchDestination{};
+    Emerald::Vec2 LastHeardPosition{};
     f32 LastObservationTime = -1.0f;
     f32 Health = 0.0f;
     f32 MaxHealth = 0.0f;
@@ -27,14 +29,24 @@ struct AiBlackboard {
     f32 DistanceToHome = 0.0f;
     f32 DistanceToLoot = 0.0f;
     f32 AttackReach = 0.0f;
+    f32 AwarenessMeter = 0.0f;
+    f32 ObservationAge = -1.0f;
+    f32 MemoryRemaining = 0.0f;
+    f32 SearchRemaining = 0.0f;
     ItemId EquippedWeapon = ItemId::None;
     EnemyAiState CurrentBehavior = EnemyAiState::Idle;
+    AwarenessState Awareness = AwarenessState::Unaware;
+    StimulusKind LastStimulus = StimulusKind::None;
     i32 LostTargetTicks = 0;
+    i32 MemoryRemainingTicks = 0;
+    i32 SearchRemainingTicks = 0;
     bool HasTarget = false;
     bool SeesTarget = false;
+    bool VisualContact = false;
     bool HearsNoise = false;
     bool HasLastKnownTarget = false;
     bool HasNearbyLoot = false;
+    bool HasSearchDestination = false;
     bool CarryingLoot = false;
     bool TargetAlive = false;
     bool CombatBusy = false;
@@ -43,6 +55,7 @@ struct AiBlackboard {
     bool IntendedAttackUnaffordable = false;
     bool Dormant = false;
     bool Alive = true;
+    bool ConfirmedHostile = false;
 };
 
 } // namespace Graveweight

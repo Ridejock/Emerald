@@ -117,6 +117,8 @@ TEST(GWP2001_IndependentBlackboardStatePerEnemy)
     if (!arena_.HasLineOfSight(arena_.GetEnemies()[a_].m_Body.Position,
                                arena_.GetPlayer().m_Body.Position))
         arena_.DebugSetPlayerPosition(spawn_);
+    arena_.DebugEnemy(a_)->m_Body.Facing = Emerald::Normalize(
+        arena_.GetPlayer().m_Body.Position - arena_.GetEnemies()[a_].m_Body.Position);
     StepIdle(arena_, 4);
 
     const AiRuntime* runtimeA_ = arena_.GetEnemyAiRuntime(a_);
@@ -407,16 +409,22 @@ TEST(GWP2001_IronWardenEncounterStillHolds)
     CHECK(warden_ != nullptr);
     if (warden_ == nullptr)
         return;
+    warden_->m_Body.Facing = Emerald::Normalize(arena_.GetPlayer().m_Body.Position -
+                                                warden_->m_Body.Position);
+    arena_.DebugSetWardenStamina(0.0f);
+    warden_->m_Combat.StaminaRegenDelay = 3.0f;
+    for (int i_ = 0; i_ < 120 && !arena_.IsWardenRecovering(); ++i_)
+        StepIdle(arena_, 1);
+    warden_ = arena_.DebugWarden();
+    CHECK(warden_ != nullptr);
+    if (warden_ == nullptr)
+        return;
     CHECK(warden_->m_Kind == EntityKind::Warden);
     CHECK(warden_->m_Ai.Board.SelfId == warden_->m_Id);
     const AiInspectorSnapshot snap_ =
         arena_.CaptureAiInspector(static_cast<usize>(warden_ - arena_.GetEnemies().data()));
     CHECK(snap_.Valid);
     CHECK(snap_.Kind == EntityKind::Warden);
-
-    arena_.DebugSetWardenStamina(0.0f);
-    warden_->m_Combat.StaminaRegenDelay = 3.0f;
-    StepIdle(arena_, 6);
     CHECK(arena_.IsWardenRecovering());
     CHECK(warden_->m_AiState == EnemyAiState::Recovery);
 

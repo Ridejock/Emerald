@@ -15,6 +15,7 @@ add_library(DeadweightCore STATIC
     src/Sim/Loot.cpp
     src/Sim/LootTables.cpp
     src/Sim/Movement.cpp
+    src/Sim/Run.cpp
     src/Sim/Warden.cpp
     src/Sim/Weight.cpp
 )
@@ -22,7 +23,7 @@ target_include_directories(DeadweightCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
 target_link_libraries(DeadweightCore PUBLIC Emerald::Emerald)
 emerald_set_warnings(DeadweightCore)
 
-add_executable(Deadweight src/main.cpp src/DeadweightApp.cpp src/InputMap.cpp src/ServiceUi.cpp)
+add_executable(Deadweight src/main.cpp src/DeadweightApp.cpp src/InputMap.cpp src/RunUi.cpp src/ServiceUi.cpp)
 target_link_libraries(Deadweight PRIVATE DeadweightCore Emerald::Emerald)
 target_compile_definitions(Deadweight PRIVATE
     $<$<CONFIG:Debug>:DEADWEIGHT_SOURCE_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets">)
@@ -41,6 +42,7 @@ if(EMERALD_BUILD_TESTS)
     add_executable(DeadweightTests
         ${PROJECT_SOURCE_DIR}/tests/TestMain.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/InputMap.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/RunUi.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ServiceUi.cpp
         tests/ArenaRegressionTests.cpp
         tests/AssetManifestTests.cpp
@@ -53,6 +55,7 @@ if(EMERALD_BUILD_TESTS)
         tests/Phase14Tests.cpp
         tests/Phase15Tests.cpp
         tests/Phase16Tests.cpp
+        tests/Phase18Tests.cpp
         tests/WardenTests.cpp
         tests/WeightTests.cpp
     )

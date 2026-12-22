@@ -1,4 +1,4 @@
-# Deadweight — Phase 1.6
+# Deadweight — Phase 1.8
 
 Merchant and Smelter services on the Phase 1.5 loot floor. The public title is **Graveweight**;
 internal targets stay `Deadweight` / `DeadweightTests`. Each floor is one persistent simulation.
@@ -20,15 +20,27 @@ Merchant stock is six equipment listings plus three Draughts, generated once per
 The Smelter pays `InstanceWeight * MaterialRate`, capped at 80% of the merchant purchase
 price, and can cleanse a bound cursed artifact for 175 gold without unequipping it.
 
-The first floor's boss room holds the Iron Warden. The entrance is marked, and the gate seals
-once the player is fully inside. The Warden sheds Heavy, then Medium, then Light armor as its
-health crosses 66% and 33%, and the defeat drops a Masterwork Warhammer and the Warden's Reliquary
-on the floor.
+The boss room holds the Iron Warden on every floor until later bosses exist. The entrance is
+marked, and the gate seals once the player is fully inside. The Warden sheds Heavy, then Medium,
+then Light armor as its health crosses 66% and 33%, and the defeat drops a Masterwork Warhammer
+and the Warden's Reliquary on the floor. Defeat unlocks the staircase in that chamber. It does
+not end the floor.
 
-Phase 1.6 does not include crafting, scrap materials, craftsmanship improvement, dynamic
-difficulty, floor transitions, or safe-room dungeon rerolling. `F6` still opens the original
-combat sandbox. `LoadDungeon(seed)` keeps the Phase 1.3 layout-only path; the game boots with
-encounters enabled.
+Descend from the unlocked staircase with `E` / controller Interact, then confirm. Stay leaves
+the floor untouched. Descend keeps equipped gear (and its craftsmanship), the worn pack and its
+contents, other carried items, gold, the equipped artifact and its binding, and current health
+and stamina. Abandoned packs, loose floor loot, the old layout, and the old merchant stock stay
+behind. There is no free heal. Each floor seed is derived from the run seed and the 1-based floor
+index, so the same run rebuilds the same floors. Enemy health and damage are not scaled.
+
+At 0 health the run ends once, the simulation stops, open panels close, and the summary offers
+Begin New Run. That start restores the existing loadout, a new seed unless one was supplied, and
+empty statistics. `R` restarts the current floor without retiring the run. `N` begins a new run.
+
+Phase 1.8 does not include crafting, scrap materials, craftsmanship improvement, dynamic
+difficulty, the Hoarder, permanent unlocks, or save and resume. `F6` still opens the original
+combat sandbox. `LoadDungeon(seed)` keeps the layout-only path and does not start a run. The
+game boots into a run with encounters enabled.
 
 ## Build and run
 

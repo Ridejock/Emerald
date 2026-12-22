@@ -34,7 +34,11 @@ Arena::Arena()
 void Arena::Reset()
 {
     if (m_PlayMode == PlayMode::Dungeon) {
-        LoadDungeon(m_DungeonSeed, m_DungeonConfig, m_PopulateEncounters);
+        // Debug restart keeps the run identity. A new run is BeginRun.
+        if (m_Run.Status != RunStatus::Inactive)
+            DebugRestartFloor();
+        else
+            LoadDungeon(m_DungeonSeed, m_DungeonConfig, m_PopulateEncounters);
         return;
     }
     m_Scenario = Scenario::Organic;
@@ -43,6 +47,7 @@ void Arena::Reset()
 
 void Arena::EnterSandbox()
 {
+    ClearRun();
     m_PlayMode = PlayMode::Sandbox;
     m_Dungeon = {};
     m_PopulateEncounters = false;
@@ -56,6 +61,7 @@ void Arena::EnterSandbox()
 
 void Arena::LoadDungeon(u64 seed, DungeonConfig config, bool populateEncounters)
 {
+    ClearRun();
     m_PlayMode = PlayMode::Dungeon;
     m_DungeonSeed = seed;
     m_DungeonConfig = config;
@@ -156,6 +162,14 @@ void Arena::SetupDungeon()
     m_Player = MakePlayer();
     m_Player.m_Body.Position = m_Dungeon.GetStartSpawn();
     m_Player.m_Body.Velocity = {};
+    m_Gold = 0.0f;
+    m_Player.RefreshWeight();
+    RebuildFloorContents();
+    NotePeakWeight();
+}
+
+void Arena::RebuildFloorContents()
+{
     m_Loot.Clear();
     m_Enemies.clear();
     m_Chests.clear();
@@ -170,15 +184,21 @@ void Arena::SetupDungeon()
     m_SwapFrom = ItemId::None;
     m_InventoryOpen = false;
     m_InventoryTimeBank = 0.0f;
-    m_Gold = 0.0f;
     m_OpenService = ServiceKind::None;
-    m_Player.RefreshWeight();
+    m_DescentOpen = false;
     ResetFloorProgress();
     ClearBossState();
     CacheBossEntrance();
     PopulateDungeonFloor();
     PlaceSanctuaryServices();
     m_Merchant.Generate(m_DungeonSeed);
+    if (m_Run.Status != RunStatus::Inactive)
+        PlaceStaircase();
+    else {
+        m_StairsPresent = false;
+        m_StairsUnlocked = false;
+        m_StairPosition = {};
+    }
 }
 
 void Arena::ResetFloorProgress()
@@ -393,11 +413,19 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
     if (command.Reset || command.LoadLight || command.LoadHeavy || command.LoadOverloaded)
         return;
 
+    // A finished run and the descent confirmation both hold the floor still.
+    if (m_Run.Status == RunStatus::Deceased)
+        return;
+    if (m_DescentOpen)
+        return;
+
     // Service panels freeze the whole simulation and discard this frame's dt.
     if (m_OpenService != ServiceKind::None)
         return;
 
     if (command.Interact && TryOpenNearbyService())
+        return;
+    if (command.Interact && TryOpenDescent())
         return;
 
     if (command.InventoryOpen)
@@ -410,6 +438,9 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
     } else {
         m_InventoryTimeBank = 0.0f;
     }
+
+    if (m_Run.Status == RunStatus::Active)
+        m_Run.Stats.SurvivalSeconds += dt;
 
     m_HitStop = Max(0.0f, m_HitStop - dt);
     m_Shake = Max(0.0f, m_Shake - dt * 2.4f);
@@ -434,6 +465,8 @@ void Arena::Step(f32 dt, const PlayerCommand& command)
         enemyBefore_.push_back(enemy_.m_Body.Position);
     UpdatePlayer(dt, command);
     UpdateEnemies(dt);
+    if (m_Run.Status == RunStatus::Deceased)
+        return;
     SeparateEntities();
     FinishMove(m_Player);
     for (Entity& enemy_ : m_Enemies) {
@@ -836,6 +869,8 @@ void Arena::UpdateEnemy(f32 dt, Entity& enemy)
     AdvanceCombat(enemy.m_Combat, dt);
     if (enemy.m_Combat.Phase == ActionPhase::Active)
         ResolveAttack(enemy, m_Player);
+    if (m_Run.Status == RunStatus::Deceased)
+        return;
 
     Vec2 wish_{};
     if (enemy.m_Combat.Phase == ActionPhase::Startup || enemy.m_Combat.Phase == ActionPhase::Active ||
@@ -996,9 +1031,15 @@ void Arena::ApplyAttackHit(Entity& attacker, Entity& defender, const AttackDef& 
     if (outcome_.Killed) {
         if (defender.m_Kind == EntityKind::Warden) {
             ResolveWardenDefeat(defender);
+        } else if (defender.m_Kind == EntityKind::Player && m_Run.Status == RunStatus::Active) {
+            // No corpse and no recoverable pack. The summary is the end of the run.
+            PushEvent(SimEventKind::Death, defender.m_Body.Position);
+            EndActiveRun();
         } else {
             PushEvent(SimEventKind::Death, defender.m_Body.Position);
             DropEntityLoot(defender);
+            if (defender.m_Kind != EntityKind::Player)
+                NoteEnemyDefeat();
         }
     } else if (defender.m_Kind == EntityKind::Warden) {
         QueueWardenSheds(defender);
@@ -1084,6 +1125,7 @@ void Arena::RefreshAllWeights()
     m_Player.RefreshWeight();
     for (Entity& enemy_ : m_Enemies)
         enemy_.RefreshWeight();
+    NotePeakWeight();
 }
 
 bool Arena::IsArenaClear() const
@@ -1117,8 +1159,11 @@ void Arena::DebugHurtPlayer(f32 damage, Vec2 from)
         ApplyHit(m_Player.m_Combat, m_Player.m_Health, m_Player.m_Stamina, m_Player.m_Poise, m_Player.m_MaxPoise,
                  m_Player.m_Body.Velocity, m_Player.m_Body.Position, m_Player.m_Body.Facing, from, damage,
                  80.0f, 8.0f, m_Player.m_StaggerResist, m_Player.Stats(), m_Player.m_Inventory, false);
-    if (outcome_.Killed)
+    if (outcome_.Killed) {
         m_Player.m_Alive = false;
+        if (m_Run.Status == RunStatus::Active)
+            EndActiveRun();
+    }
     if (outcome_.Landed) {
         m_InventoryOpen = false;
         m_InventoryTimeBank = 0.0f;
@@ -1144,6 +1189,7 @@ bool Arena::DebugForcePlayerHit(usize enemyIndex)
 
 void Arena::DebugGivePlayerItem(ItemId item)
 {
+    const CarryObserver watch_(*this);
     if (!m_Player.m_Inventory.AddCarried(item))
         m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.RefreshWeight();
@@ -1151,6 +1197,7 @@ void Arena::DebugGivePlayerItem(ItemId item)
 
 void Arena::DebugGivePlayerItem(ItemInstance item)
 {
+    const CarryObserver watch_(*this);
     if (!m_Player.m_Inventory.AddCarried(item))
         m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.RefreshWeight();
@@ -1158,6 +1205,7 @@ void Arena::DebugGivePlayerItem(ItemInstance item)
 
 void Arena::DebugEquipPlayerItem(ItemId item)
 {
+    const CarryObserver watch_(*this);
     if (!m_Player.m_Inventory.AddCarried(item))
         m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.m_Inventory.EquipFromBackpack(item);
@@ -1166,6 +1214,7 @@ void Arena::DebugEquipPlayerItem(ItemId item)
 
 void Arena::DebugEquipPlayerItem(ItemInstance item)
 {
+    const CarryObserver watch_(*this);
     if (!m_Player.m_Inventory.AddCarried(item))
         m_Player.m_Inventory.AddOtherCarried(item);
     m_Player.m_Inventory.EquipFromBackpack(item);
@@ -1183,12 +1232,18 @@ void Arena::DebugSetPlayerStamina(f32 stamina)
 void Arena::DebugSetGold(f32 gold)
 {
     m_Gold = Max(0.0f, gold);
+    if (m_Run.Status == RunStatus::Active)
+        m_Run.Stats.GoldRemaining = m_Gold;
 }
 
 void Arena::DebugSetPlayerHealth(f32 health)
 {
     m_Player.m_Health = Emerald::Clamp(health, 0.0f, m_Player.m_MaxHealth);
     m_Player.m_Alive = m_Player.m_Health > 0.0f;
+    if (m_Player.m_Health <= 0.0f && m_Run.Status == RunStatus::Active)
+        EndActiveRun();
+    else if (m_Run.Status == RunStatus::Deceased)
+        m_Player.m_Alive = false;
 }
 
 void Arena::SpawnGroundItem(ItemId item, Vec2 position)
@@ -1246,6 +1301,7 @@ void Arena::DebugKillEnemy(usize index)
     enemy_->m_Health = 0.0f;
     enemy_->m_Combat.Phase = ActionPhase::Dead;
     DropEntityLoot(*enemy_);
+    NoteEnemyDefeat();
 }
 
 void Arena::DebugKillAllEnemies()
@@ -1324,6 +1380,7 @@ bool Arena::TryOpenDungeonChest()
 
 bool Arena::TryLootNearby()
 {
+    const CarryObserver watch_(*this);
     const bool openedChest_ = TryOpenDungeonChest();
     bool looted_ = openedChest_;
     if (m_ChestClosed && Distance(m_Player.m_Body.Position, m_ChestPosition) <= kPlayerLootRange) {
@@ -1644,6 +1701,8 @@ void Arena::UpdateDungeonEnemy(f32 dt, Entity& enemy)
     AdvanceCombat(enemy.m_Combat, dt);
     if (enemy.m_Combat.Phase == ActionPhase::Active)
         ResolveAttack(enemy, m_Player);
+    if (m_Run.Status == RunStatus::Deceased)
+        return;
 
     Vec2 goal_ = enemy.m_HomePosition;
     if (EnemyIsCarryingLoot(enemy)) {
@@ -2152,10 +2211,13 @@ void Arena::ResolveWardenDefeat(Entity& warden)
     m_BossResolved = true;
     m_BossSealed = false;
     m_BossGates.clear();
+    if (m_StairsPresent)
+        m_StairsUnlocked = true;
     PushEvent(SimEventKind::Death, warden.m_Body.Position);
     PushBossEvent(BossEventKind::Defeat, warden.m_Body.Position);
     PushBossEvent(BossEventKind::Unseal, warden.m_Body.Position);
     SpawnWardenRewards(warden);
+    NoteBossDefeat();
 }
 
 void Arena::DebugResolveWardenDamage(f32 amount)
@@ -2283,6 +2345,8 @@ void Arena::UpdateWarden(f32 dt, Entity& warden)
     AdvanceCombat(warden.m_Combat, dt);
     if (warden.m_Alive && warden.m_Combat.Phase == ActionPhase::Active)
         ResolveAttack(warden, m_Player);
+    if (m_Run.Status == RunStatus::Deceased)
+        return;
 
     const ActionPhase phase_ = warden.m_Combat.Phase;
     const bool attackBusy_ = phase_ == ActionPhase::Startup || phase_ == ActionPhase::Active ||
@@ -2375,6 +2439,7 @@ bool Arena::OpenService(ServiceKind service)
         return false;
     m_InventoryOpen = false;
     m_InventoryTimeBank = 0.0f;
+    m_DescentOpen = false;
     m_OpenService = service;
     return true;
 }
@@ -2417,6 +2482,7 @@ bool Arena::ApplyBackpackPurchase(const BackpackSpec& pack, bool confirmSpill, T
 
 TradeResult Arena::BuyOffer(MerchantOffer& offer, bool generated, usize index, bool confirmSpill)
 {
+    const CarryObserver watch_(*this);
     if (!offer.Available)
         return TradeResult::Unavailable;
     if (m_Gold + 0.001f < offer.Price)
@@ -2425,7 +2491,7 @@ TradeResult Arena::BuyOffer(MerchantOffer& offer, bool generated, usize index, b
         TradeResult spill_ = TradeResult::Ok;
         if (!ApplyBackpackPurchase(offer.Pack, confirmSpill, spill_))
             return spill_;
-        m_Gold -= offer.Price;
+        ChangeGold(-offer.Price);
         if (generated)
             m_Merchant.MarkGeneratedSold(index);
         else
@@ -2436,7 +2502,7 @@ TradeResult Arena::BuyOffer(MerchantOffer& offer, bool generated, usize index, b
         return TradeResult::NoSpace;
     if (!m_Player.m_Inventory.AddCarried(offer.Item))
         return TradeResult::NoSpace;
-    m_Gold -= offer.Price;
+    ChangeGold(-offer.Price);
     if (generated)
         m_Merchant.MarkGeneratedSold(index);
     else
@@ -2475,7 +2541,7 @@ TradeResult Arena::TryMerchantSell(ItemInstance item)
         const ItemInstance taken_ = m_Player.m_Inventory.ExtractItem(item);
         if (taken_.Empty())
             return TradeResult::Rejected;
-        m_Gold += TreasureMerchantPayout(taken_, m_Player.m_Inventory);
+        ChangeGold(TreasureMerchantPayout(taken_, m_Player.m_Inventory));
         m_Player.RefreshWeight();
         return TradeResult::Ok;
     }
@@ -2484,7 +2550,7 @@ TradeResult Arena::TryMerchantSell(ItemInstance item)
     const ItemInstance taken_ = m_Player.m_Inventory.ExtractItem(item);
     if (taken_.Empty())
         return TradeResult::Rejected;
-    m_Gold += MerchantResalePayout(taken_);
+    ChangeGold(MerchantResalePayout(taken_));
     m_Merchant.AddBuybackItem(taken_, MerchantPurchasePrice(taken_));
     m_Player.RefreshWeight();
     return TradeResult::Ok;
@@ -2502,7 +2568,7 @@ TradeResult Arena::TrySmeltItem(ItemInstance item)
             m_Player.m_Inventory.AddCarried(taken_);
         return TradeResult::Rejected;
     }
-    m_Gold += SmeltPayout(taken_);
+    ChangeGold(SmeltPayout(taken_));
     m_Player.RefreshWeight();
     return TradeResult::Ok;
 }
@@ -2517,9 +2583,285 @@ TradeResult Arena::TryCleanseArtifact()
         return TradeResult::NoGold;
     if (!m_Player.m_Inventory.CleanseEquippedArtifact())
         return TradeResult::Rejected;
-    m_Gold -= kCurseCleanseCost;
+    ChangeGold(-kCurseCleanseCost);
     m_Player.RefreshWeight();
     return TradeResult::Ok;
+}
+
+void Arena::ClearRun()
+{
+    m_Run = {};
+    m_RunEndings = 0;
+    m_DescentOpen = false;
+    m_StairsPresent = false;
+    m_StairsUnlocked = false;
+    m_StairPosition = {};
+}
+
+void Arena::BeginRun()
+{
+    BeginRun(MakeRunSeed());
+}
+
+void Arena::BeginRun(u64 runSeed)
+{
+    m_Run = {};
+    m_Run.Status = RunStatus::Active;
+    m_Run.Seed = runSeed;
+    m_Run.FloorIndex = 1;
+    m_Run.FloorSeed = DeriveFloorSeed(runSeed, 1);
+    m_Run.Stats.FloorReached = 1;
+    m_RunEndings = 0;
+    m_PlayMode = PlayMode::Dungeon;
+    m_DungeonConfig = {};
+    m_PopulateEncounters = true;
+    m_DungeonSeed = m_Run.FloorSeed;
+    m_Dungeon = DungeonFloor::Generate(m_Run.FloorSeed, m_DungeonConfig);
+    m_Scenario = Scenario::Organic;
+    SetupDungeon();
+    m_Run.Stats.GoldRemaining = m_Gold;
+    m_Run.Stats.FloorReached = 1;
+    ++m_RunEpoch;
+}
+
+void Arena::DebugRestartFloor()
+{
+    const RunState saved_ = m_Run;
+    const i32 endings_ = m_RunEndings;
+    m_Run.Status = RunStatus::Active;
+    m_PopulateEncounters = true;
+    m_DungeonSeed = saved_.FloorSeed;
+    m_Dungeon = DungeonFloor::Generate(saved_.FloorSeed, m_DungeonConfig);
+    m_Scenario = Scenario::Organic;
+    SetupDungeon();
+    m_Run = saved_;
+    m_Run.Status = RunStatus::Active;
+    m_Run.Stats.GoldRemaining = m_Gold;
+    m_RunEndings = endings_;
+    ++m_RunEpoch;
+}
+
+bool Arena::ConfirmDescend()
+{
+    if (!m_DescentOpen || m_Run.Status != RunStatus::Active || !m_StairsUnlocked)
+        return false;
+    return CommitDescend();
+}
+
+void Arena::CancelDescent()
+{
+    m_DescentOpen = false;
+}
+
+bool Arena::CommitDescend()
+{
+    const Inventory inventory_ = m_Player.m_Inventory;
+    const f32 health_ = m_Player.m_Health;
+    const f32 stamina_ = m_Player.m_Stamina;
+    const f32 poise_ = m_Player.m_Poise;
+    const f32 maxHealth_ = m_Player.m_MaxHealth;
+    const f32 maxStamina_ = m_Player.m_MaxStamina;
+    const f32 maxPoise_ = m_Player.m_MaxPoise;
+    const f32 gold_ = m_Gold;
+
+    ++m_Run.FloorIndex;
+    m_Run.FloorSeed = DeriveFloorSeed(m_Run.Seed, m_Run.FloorIndex);
+    m_Run.Stats.FloorReached = m_Run.FloorIndex;
+    m_PopulateEncounters = true;
+    m_DungeonSeed = m_Run.FloorSeed;
+    m_Dungeon = DungeonFloor::Generate(m_Run.FloorSeed, m_DungeonConfig);
+    RebuildFloorContents();
+
+    m_Player.m_Inventory = inventory_;
+    m_Player.m_Health = health_;
+    m_Player.m_MaxHealth = maxHealth_;
+    m_Player.m_Stamina = stamina_;
+    m_Player.m_MaxStamina = maxStamina_;
+    m_Player.m_Poise = poise_;
+    m_Player.m_MaxPoise = maxPoise_;
+    m_Player.m_Alive = health_ > 0.0f;
+    m_Player.m_Combat = {};
+    m_Player.m_Body.Velocity = {};
+    m_Player.m_Body.Position = m_Dungeon.GetStartSpawn();
+    m_Dungeon.ResolveBody(m_Player.m_Body);
+    m_Gold = gold_;
+    m_Run.Stats.GoldRemaining = m_Gold;
+    m_Player.RefreshWeight();
+    NotePeakWeight();
+    ++m_RunEpoch;
+    return true;
+}
+
+void Arena::EndActiveRun()
+{
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    m_Run.Status = RunStatus::Deceased;
+    ++m_RunEndings;
+    m_Player.m_Alive = false;
+    if (m_Player.m_Health < 0.0f)
+        m_Player.m_Health = 0.0f;
+    m_Run.Stats.GoldRemaining = m_Gold;
+    m_Run.Stats.FloorReached = m_Run.FloorIndex;
+    m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
+    m_OpenService = ServiceKind::None;
+    m_DescentOpen = false;
+    m_Player.m_Combat = {};
+    m_Player.m_Body.Velocity = {};
+    m_QueuedSwap = false;
+    m_SwapPending = false;
+    m_SwapFrom = ItemId::None;
+    ++m_RunEpoch;
+}
+
+void Arena::NoteEnemyDefeat()
+{
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    ++m_Run.Stats.EnemiesDefeated;
+}
+
+void Arena::NoteBossDefeat()
+{
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    ++m_Run.Stats.BossesDefeated;
+}
+
+void Arena::NotePeakWeight()
+{
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    const f32 weight_ = m_Player.CurrentWeight();
+    if (weight_ > m_Run.Stats.PeakCarriedWeight)
+        m_Run.Stats.PeakCarriedWeight = weight_;
+}
+
+void Arena::ChangeGold(f32 delta)
+{
+    m_Gold = Max(0.0f, m_Gold + delta);
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    if (delta > 0.0f)
+        m_Run.Stats.GoldEarned += delta;
+    m_Run.Stats.GoldRemaining = m_Gold;
+}
+
+int Arena::CountCarriedMasterworks() const
+{
+    i32 count_ = 0;
+    auto add_ = [&](ItemInstance item) {
+        if (item.Quality == Craftsmanship::Masterwork)
+            ++count_;
+    };
+    const Inventory& inventory_ = m_Player.m_Inventory;
+    add_(inventory_.GetPrimaryWeapon());
+    add_(inventory_.GetSecondaryWeapon());
+    add_(inventory_.GetEquipped(EquipSlot::Offhand));
+    add_(inventory_.GetEquipped(EquipSlot::Armor));
+    add_(inventory_.GetArtifact());
+    for (ItemInstance item_ : inventory_.GetBackpack())
+        add_(item_);
+    for (ItemInstance item_ : inventory_.GetOtherCarried())
+        add_(item_);
+    return count_;
+}
+
+void Arena::ObserveCarry(int masterworksBefore)
+{
+    if (m_Run.Status != RunStatus::Active)
+        return;
+    const int after_ = CountCarriedMasterworks();
+    if (after_ > masterworksBefore)
+        m_Run.Stats.MasterworkItemsDiscovered += after_ - masterworksBefore;
+    NotePeakWeight();
+}
+
+Arena::CarryObserver::CarryObserver(Arena& arena)
+    : m_Arena(&arena), m_Before(arena.CountCarriedMasterworks())
+{
+}
+
+Arena::CarryObserver::~CarryObserver()
+{
+    if (m_Arena != nullptr)
+        m_Arena->ObserveCarry(m_Before);
+}
+
+Emerald::Vec2 Arena::ChooseStairPosition() const
+{
+    const i32 boss_ = m_Dungeon.GetBossRoom();
+    const Vec2 spawn_ = m_Dungeon.GetBossSpawn();
+    Vec2 best_ = spawn_;
+    f32 bestScore_ = -1.0f;
+    for (i32 y_ = 0; y_ < m_Dungeon.GetHeight(); ++y_) {
+        for (i32 x_ = 0; x_ < m_Dungeon.GetWidth(); ++x_) {
+            if (m_Dungeon.RoomIdAt(x_, y_) != boss_ || m_Dungeon.TileAt(x_, y_) != TileKind::Floor)
+                continue;
+            const Vec2 center_ = m_Dungeon.TileCenter(x_, y_);
+            if (!m_Dungeon.CircleFits(center_, 12.0f))
+                continue;
+            if (!CircleClearsDoor(center_, 12.0f, m_BossDoorAabbs))
+                continue;
+            const f32 score_ = Distance(center_, spawn_);
+            if (score_ > bestScore_) {
+                bestScore_ = score_;
+                best_ = center_;
+            }
+        }
+    }
+    return best_;
+}
+
+void Arena::PlaceStaircase()
+{
+    m_StairsPresent = true;
+    m_StairsUnlocked = false;
+    m_StairPosition = ChooseStairPosition();
+}
+
+bool Arena::IsNearStaircase() const
+{
+    if (!m_StairsPresent)
+        return false;
+    return Distance(m_Player.m_Body.Position, m_StairPosition) <= kPlayerLootRange;
+}
+
+bool Arena::TryOpenDescent()
+{
+    if (m_Run.Status != RunStatus::Active || !m_Player.m_Alive || !IsNearStaircase())
+        return false;
+    if (!m_StairsUnlocked || !m_BossResolved)
+        return false;
+    m_InventoryOpen = false;
+    m_InventoryTimeBank = 0.0f;
+    m_OpenService = ServiceKind::None;
+    m_DescentOpen = true;
+    return true;
+}
+
+i32 Arena::CountAbandonedBackpacks() const
+{
+    i32 count_ = 0;
+    for (const GroundPack& pack_ : m_Loot.GetPacks()) {
+        if (pack_.Alive)
+            ++count_;
+    }
+    return count_;
+}
+
+DescentBrief Arena::MakeDescentBrief() const
+{
+    DescentBrief brief_{};
+    brief_.NextFloor = m_Run.FloorIndex > 0 ? m_Run.FloorIndex + 1 : 1;
+    brief_.HasEquippedBackpack = m_Player.m_Inventory.HasBackpack();
+    if (brief_.HasEquippedBackpack)
+        brief_.BackpackName = m_Player.m_Inventory.GetBackpackSpec().Name;
+    brief_.AbandonedBackpacks = CountAbandonedBackpacks();
+    brief_.GoldCarried = m_Gold;
+    brief_.Encumbrance = m_Player.Stats().Tier;
+    return brief_;
 }
 
 } // namespace Deadweight

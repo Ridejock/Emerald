@@ -7,6 +7,7 @@
 #include <Emerald/Emerald.h>
 
 #include "InputMap.h"
+#include "RunUi.h"
 #include "ServiceUi.h"
 #include "Sim/Arena.h"
 
@@ -36,6 +37,12 @@ private:
     [[nodiscard]] int CountServiceRows() const;
     void CloseServiceMenu();
     void DrawServicePanel(Emerald::Renderer2D& renderer);
+    [[nodiscard]] Deadweight::RunUiInput ReadRunMenuInput();
+    void HandleDescentUi();
+    void HandleRunSummaryUi();
+    void DrawDescentPanel(Emerald::Renderer2D& renderer);
+    void DrawRunSummary(Emerald::Renderer2D& renderer);
+    void SnapCameraToPlayer();
     void DrawSanctuaryServices(Emerald::Renderer2D& renderer);
     void RebuildInventoryRows();
     [[nodiscard]] Deadweight::ItemInstance SelectedInventoryItem() const;
@@ -59,6 +66,15 @@ private:
     bool m_ShowInventory = false;
     bool m_Paused = false;
     Deadweight::ServiceUiState m_ServiceUi{};
+    Deadweight::RunUiState m_DescentUi{};
+    Deadweight::RunUiState m_SummaryUi{};
+    bool m_HandlingDescent = false;
+    bool m_HandlingSummary = false;
+    bool m_RunStickUp = false;
+    bool m_RunStickDown = false;
+    bool m_RunStickLeft = false;
+    bool m_RunStickRight = false;
+    u32 m_RunEpochSeen = 0;
     bool m_ServiceStickUp = false;
     bool m_ServiceStickDown = false;
     bool m_ServiceStickLeft = false;

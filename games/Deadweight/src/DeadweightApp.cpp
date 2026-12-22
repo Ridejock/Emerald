@@ -287,7 +287,8 @@ void DeadweightApp::OnStart()
     m_Camera.SetViewSize({kViewWidth, kViewHeight});
     m_Camera.SetZoom(1.0f);
     m_Camera.SetPixelSnap(true);
-    m_Arena.LoadDungeon(Deadweight::kDefaultDungeonSeed, {}, true);
+    m_Arena.BeginRun();
+    m_RunEpochSeen = m_Arena.GetRunEpoch();
     SyncCameraToWorld();
     m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
     m_Camera.Snap();
@@ -458,23 +459,28 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
         CaptureAttackEdges();
     m_RanFixedStep = false;
 
-    if (!m_Arena.IsServiceOpen() && GetInput().WasActionPressed("Pause"))
+    if (m_Arena.GetRunEpoch() != m_RunEpochSeen) {
+        m_RunEpochSeen = m_Arena.GetRunEpoch();
+        m_LightAttackLatch = false;
+        m_HeavyAttackLatch = false;
+        m_ShowInventory = false;
+    }
+
+    const bool runMenu_ = m_Arena.IsDescentOpen() || m_Arena.IsRunDeceased();
+    if (!m_Arena.IsServiceOpen() && !runMenu_ && GetInput().WasActionPressed("Pause"))
         m_Paused = !m_Paused;
     if (m_Paused && GetInput().WasActionPressed("Quit"))
         Quit();
-    if (!m_Paused && GetInput().WasActionPressed("NewSeed") && m_Arena.IsDungeonMode()) {
-        m_Arena.RerollDungeon();
-        SyncCameraToWorld();
-        m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
-        m_Camera.Snap();
+    if (!m_Paused && GetInput().WasActionPressed("NewSeed") && m_Arena.IsDungeonMode() &&
+        !m_Arena.IsDescentOpen() && !m_Arena.IsRunDeceased()) {
+        m_Arena.BeginRun();
+        SnapCameraToPlayer();
     }
     if (!m_Paused && GetInput().WasActionPressed("ToggleSandbox")) {
         if (m_Arena.IsDungeonMode())
             m_Arena.EnterSandbox();
         else
-            m_Arena.LoadDungeon(m_Arena.GetDungeonSeed() == 0 ? Deadweight::kDefaultDungeonSeed
-                                                              : m_Arena.GetDungeonSeed(),
-                                {}, true);
+            m_Arena.BeginRun();
         SyncCameraToWorld();
         m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
         m_Camera.Snap();
@@ -483,7 +489,7 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
     }
     if (!m_Paused && GetInput().WasActionPressed("ToggleMinimapReveal"))
         m_RevealMinimapRoles = !m_RevealMinimapRoles;
-    if (!m_Paused && !m_Arena.IsServiceOpen() && GetInput().WasActionPressed("Inventory")) {
+    if (!m_Paused && !m_Arena.IsServiceOpen() && !runMenu_ && GetInput().WasActionPressed("Inventory")) {
         const bool padToggle_ =
             GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
         if (!m_ShowInventory) {
@@ -496,10 +502,31 @@ void DeadweightApp::OnUpdate(f32 /*deltaSeconds*/)
             m_Arena.SetInventoryOpen(false);
         }
     }
-    if (!m_Paused && m_ShowInventory)
-        HandleInventoryUi();
-    if (!m_Paused && m_Arena.IsServiceOpen())
-        HandleServiceUi();
+    if (m_Arena.IsRunDeceased()) {
+        m_ShowInventory = false;
+        m_Paused = false;
+        if (!m_HandlingSummary) {
+            Deadweight::ResetRunUi(m_SummaryUi);
+            m_HandlingSummary = true;
+        }
+        m_HandlingDescent = false;
+        HandleRunSummaryUi();
+    } else if (m_Arena.IsDescentOpen()) {
+        m_ShowInventory = false;
+        if (!m_HandlingDescent) {
+            Deadweight::ResetRunUi(m_DescentUi);
+            m_HandlingDescent = true;
+        }
+        m_HandlingSummary = false;
+        HandleDescentUi();
+    } else {
+        m_HandlingDescent = false;
+        m_HandlingSummary = false;
+        if (!m_Paused && m_ShowInventory)
+            HandleInventoryUi();
+        if (!m_Paused && m_Arena.IsServiceOpen())
+            HandleServiceUi();
+    }
 }
 
 void DeadweightApp::OnRender2D(Emerald::Renderer2D& renderer)
@@ -743,6 +770,15 @@ void DeadweightApp::DrawDungeon(Emerald::Renderer2D& renderer)
     for (const Deadweight::ShedPlate& plate_ : m_Arena.GetShedPlates())
         renderer.FillRect(plate_.Position - Vec2(7.0f, 5.0f), {14.0f, 10.0f},
                           {0.55f, 0.58f, 0.64f, 1.0f});
+    if (m_Arena.HasStaircase()) {
+        const Vec2 stairs_ = m_Arena.GetStaircasePosition();
+        const bool open_ = m_Arena.IsStaircaseUnlocked();
+        renderer.DrawCircle(stairs_, 11.0f,
+                            open_ ? Vec4{0.92f, 0.78f, 0.28f, 0.95f} : Vec4{0.28f, 0.26f, 0.24f, 0.9f},
+                            4);
+        DrawDebugText(renderer, stairs_ + Vec2(-18.0f, -26.0f), open_ ? "STAIRS" : "SEALED",
+                      open_ ? Vec4{0.98f, 0.88f, 0.45f, 1.0f} : Vec4{0.65f, 0.62f, 0.55f, 1.0f}, 1);
+    }
     DrawSanctuaryServices(renderer);
 }
 
@@ -1038,8 +1074,10 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                   inventory_.HasCursedArtifact() ? Vec4{0.85f, 0.40f, 0.85f, 1.0f}
                                                  : Vec4{0.55f, 0.90f, 0.55f, 1.0f},
                   1);
-    DrawDebugText(renderer, {300.0f, 96.0f},
-                  "GOLD  " + FormatWhole(m_Arena.GetGold()) + " G", {0.95f, 0.84f, 0.28f, 1.0f}, 1);
+    std::string goldLine_ = "GOLD  " + FormatWhole(m_Arena.GetGold()) + " G";
+    if (m_Arena.IsRunActive() || m_Arena.IsRunDeceased())
+        goldLine_ += "   FLOOR " + std::to_string(m_Arena.GetFloorIndex());
+    DrawDebugText(renderer, {300.0f, 96.0f}, goldLine_, {0.95f, 0.84f, 0.28f, 1.0f}, 1);
     DrawDebugText(renderer, {16.0f, 112.0f}, "WASD MOVE  MOUSE AIM  LMB LIGHT  RMB HEAVY  SPACE DODGE",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
     DrawDebugText(renderer, {16.0f, 128.0f}, "SHIFT BLOCK  E USE  Q DRAUGHT  F DROP PACK  C SWAP",
@@ -1062,6 +1100,10 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
                     roomLine_ += "  SEALED";
                 else if (m_Arena.ShouldWarnBossSeal())
                     roomLine_ += "  THE GATE WILL SEAL";
+                else if (m_Arena.HasStaircase() && m_Arena.IsStaircaseUnlocked())
+                    roomLine_ += "  STAIRS OPEN";
+                else if (m_Arena.HasStaircase())
+                    roomLine_ += "  STAIRS SEALED";
             }
             DrawDebugText(renderer, {16.0f, 160.0f}, roomLine_, {0.85f, 0.82f, 0.70f, 1.0f}, 1);
         }
@@ -1095,14 +1137,18 @@ void DeadweightApp::DrawHud(Emerald::Renderer2D& renderer)
         DrawDebugText(renderer, panel_ + Vec2(12.0f, 48.0f), stage_, {0.78f, 0.82f, 0.90f, 1.0f}, 1);
     }
 
-    if (m_Arena.IsServiceOpen())
+    if (m_Arena.IsRunDeceased())
+        DrawRunSummary(renderer);
+    else if (m_Arena.IsDescentOpen())
+        DrawDescentPanel(renderer);
+    else if (m_Arena.IsServiceOpen())
         DrawServicePanel(renderer);
     else if (m_ShowInventory)
         DrawInventoryPanel(renderer);
     else
         DrawGroundInspect(renderer);
 
-    if (m_Arena.IsPlayerDead()) {
+    if (!m_Arena.IsRunDeceased() && m_Arena.IsPlayerDead()) {
         DrawDebugText(renderer, {static_cast<f32>(window_.x) * 0.5f - 70.0f, 200.0f},
                       "YOU DIED  -  R TO RESET", {1.0f, 0.35f, 0.30f, 1.0f}, 2);
     } else if (m_Arena.IsArenaClear()) {
@@ -1827,6 +1873,125 @@ void DeadweightApp::DrawServicePanel(Emerald::Renderer2D& renderer)
     DrawDebugText(renderer, {56.0f, 656.0f},
                   "ARROWS SELECT   ENTER/A CONFIRM   ESC/B CLOSE   LEFT/RIGHT TAB",
                   {0.65f, 0.65f, 0.62f, 1.0f}, 1);
+}
+
+void DeadweightApp::SnapCameraToPlayer()
+{
+    SyncCameraToWorld();
+    m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
+    m_Camera.Snap();
+    m_LightAttackLatch = false;
+    m_HeavyAttackLatch = false;
+    m_ShowInventory = false;
+    m_RunEpochSeen = m_Arena.GetRunEpoch();
+}
+
+Deadweight::RunUiInput DeadweightApp::ReadRunMenuInput()
+{
+    Emerald::Input& input_ = GetInput();
+    const Emerald::Keyboard& keys_ = input_.GetKeyboard();
+    const Emerald::Gamepads& pads_ = input_.GetGamepads();
+    const f32 stickX_ = pads_.GetAxis(GamepadAxis::LeftX);
+    const f32 stickY_ = pads_.GetAxis(GamepadAxis::LeftY);
+    const bool stickUp_ = stickY_ <= -0.55f;
+    const bool stickDown_ = stickY_ >= 0.55f;
+    const bool stickLeft_ = stickX_ <= -0.55f;
+    const bool stickRight_ = stickX_ >= 0.55f;
+
+    Deadweight::RunUiDeviceEdges edges_{};
+    edges_.KeyUp = keys_.WasKeyPressed(Key::Up) || keys_.WasKeyPressed(Key::W);
+    edges_.KeyDown = keys_.WasKeyPressed(Key::Down) || keys_.WasKeyPressed(Key::S);
+    edges_.KeyLeft = keys_.WasKeyPressed(Key::Left) || keys_.WasKeyPressed(Key::A);
+    edges_.KeyRight = keys_.WasKeyPressed(Key::Right) || keys_.WasKeyPressed(Key::D);
+    edges_.KeyConfirm = keys_.WasKeyPressed(Key::Enter);
+    edges_.KeyCancel = keys_.WasKeyPressed(Key::Escape);
+    edges_.PadUp = pads_.WasButtonPressed(GamepadButton::DPadUp);
+    edges_.PadDown = pads_.WasButtonPressed(GamepadButton::DPadDown);
+    edges_.PadLeft = pads_.WasButtonPressed(GamepadButton::DPadLeft);
+    edges_.PadRight = pads_.WasButtonPressed(GamepadButton::DPadRight);
+    edges_.PadConfirm = pads_.WasButtonPressed(GamepadButton::South);
+    edges_.PadCancel = pads_.WasButtonPressed(GamepadButton::East) ||
+                       pads_.WasButtonPressed(GamepadButton::Back);
+    edges_.StickUp = stickUp_ && !m_RunStickUp;
+    edges_.StickDown = stickDown_ && !m_RunStickDown;
+    edges_.StickLeft = stickLeft_ && !m_RunStickLeft;
+    edges_.StickRight = stickRight_ && !m_RunStickRight;
+    m_RunStickUp = stickUp_;
+    m_RunStickDown = stickDown_;
+    m_RunStickLeft = stickLeft_;
+    m_RunStickRight = stickRight_;
+    return Deadweight::ReadRunUiInput(edges_);
+}
+
+void DeadweightApp::HandleDescentUi()
+{
+    const Deadweight::RunUiAction action_ =
+        Deadweight::ApplyRunUiInput(m_DescentUi, ReadRunMenuInput(), Deadweight::RunUiMode::Descent);
+    if (action_ == Deadweight::RunUiAction::Stay)
+        m_Arena.CancelDescent();
+    else if (action_ == Deadweight::RunUiAction::Descend && m_Arena.ConfirmDescend())
+        SnapCameraToPlayer();
+}
+
+void DeadweightApp::HandleRunSummaryUi()
+{
+    const Deadweight::RunUiAction action_ =
+        Deadweight::ApplyRunUiInput(m_SummaryUi, ReadRunMenuInput(), Deadweight::RunUiMode::Summary);
+    if (action_ == Deadweight::RunUiAction::BeginNewRun) {
+        m_Arena.BeginRun();
+        m_HandlingSummary = false;
+        SnapCameraToPlayer();
+    }
+}
+
+void DeadweightApp::DrawDescentPanel(Emerald::Renderer2D& renderer)
+{
+    const std::vector<std::string> lines_ =
+        Deadweight::FormatDescentLines(m_Arena.MakeDescentBrief());
+    renderer.FillPanel({80.0f, 70.0f}, {1120.0f, 520.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
+                       {0.70f, 0.62f, 0.40f, 1.0f});
+    f32 y_ = 88.0f;
+    for (usize i_ = 0; i_ < lines_.size(); ++i_) {
+        const bool action_ = i_ + 2 >= lines_.size();
+        const bool selected_ = action_ && static_cast<int>(i_ + 2 - lines_.size()) == m_DescentUi.Index;
+        const int scale_ = i_ == 0 ? 2 : 1;
+        Vec4 color_{0.85f, 0.85f, 0.80f, 1.0f};
+        if (i_ == 0)
+            color_ = {0.95f, 0.86f, 0.45f, 1.0f};
+        else if (selected_)
+            color_ = {0.95f, 0.86f, 0.45f, 1.0f};
+        else if (lines_[i_] == Deadweight::kDescentWarning)
+            color_ = {0.90f, 0.45f, 0.32f, 1.0f};
+        const std::string label_ = selected_ ? "> " + lines_[i_] : lines_[i_];
+        DrawDebugText(renderer, {100.0f, y_}, label_, color_, scale_);
+        y_ += scale_ == 2 ? 36.0f : 22.0f;
+    }
+    DrawDebugText(renderer, {100.0f, 560.0f},
+                  "ARROWS / DPAD / STICK SELECT    ENTER / A CONFIRM    ESC / B STAY",
+                  {0.65f, 0.65f, 0.62f, 1.0f}, 1);
+}
+
+void DeadweightApp::DrawRunSummary(Emerald::Renderer2D& renderer)
+{
+    const std::vector<std::string> lines_ =
+        Deadweight::FormatRunSummaryLines(m_Arena.GetRunStatistics());
+    const Emerald::Vec2i window_ = GetWindowSize();
+    const f32 width_ = std::min(720.0f, static_cast<f32>(window_.x) - 48.0f);
+    const Vec2 origin_{(static_cast<f32>(window_.x) - width_) * 0.5f, 48.0f};
+    renderer.FillPanel(origin_, {width_, 560.0f}, {0.04f, 0.04f, 0.05f, 0.96f},
+                       {0.70f, 0.62f, 0.40f, 1.0f});
+    f32 y_ = origin_.y + 16.0f;
+    for (usize i_ = 0; i_ < lines_.size(); ++i_) {
+        const bool action_ = i_ + 1 == lines_.size();
+        const bool selected_ = action_ && m_SummaryUi.Index == 0;
+        const int scale_ = i_ == 0 ? 2 : 1;
+        Vec4 color_{0.85f, 0.85f, 0.80f, 1.0f};
+        if (i_ == 0 || i_ == 1 || selected_)
+            color_ = {0.95f, 0.86f, 0.45f, 1.0f};
+        const std::string label_ = selected_ ? "> " + lines_[i_] : lines_[i_];
+        DrawDebugText(renderer, origin_ + Vec2(20.0f, y_ - origin_.y), label_, color_, scale_);
+        y_ += scale_ == 2 ? 34.0f : 20.0f;
+    }
 }
 
 void DeadweightApp::MakeSounds()

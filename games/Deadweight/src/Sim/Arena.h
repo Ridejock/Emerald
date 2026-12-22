@@ -13,6 +13,7 @@
 #include "Sim/Encounters.h"
 #include "Sim/Entity.h"
 #include "Sim/Merchant.h"
+#include "Sim/Run.h"
 #include "Sim/Warden.h"
 #include "Sim/Weight.h"
 
@@ -231,9 +232,46 @@ public:
     [[nodiscard]] Entity* DebugWarden();
     [[nodiscard]] const Entity* GetWarden() const;
 
+    // Run lifecycle. LoadDungeon stays the legacy floor loader and does not start a run.
+    void BeginRun();
+    void BeginRun(u64 runSeed);
+    bool ConfirmDescend();
+    void CancelDescent();
+    [[nodiscard]] bool IsRunActive() const { return m_Run.Status == RunStatus::Active; }
+    [[nodiscard]] bool IsRunDeceased() const { return m_Run.Status == RunStatus::Deceased; }
+    [[nodiscard]] RunStatus GetRunStatus() const { return m_Run.Status; }
+    [[nodiscard]] const RunState& GetRun() const { return m_Run; }
+    [[nodiscard]] const RunStatistics& GetRunStatistics() const { return m_Run.Stats; }
+    [[nodiscard]] u64 GetRunSeed() const { return m_Run.Seed; }
+    [[nodiscard]] i32 GetFloorIndex() const { return m_Run.FloorIndex; }
+    [[nodiscard]] u64 GetFloorSeed() const { return m_Run.FloorSeed; }
+    [[nodiscard]] i32 GetRunEndings() const { return m_RunEndings; }
+    [[nodiscard]] u32 GetRunEpoch() const { return m_RunEpoch; }
+    [[nodiscard]] bool IsDescentOpen() const { return m_DescentOpen; }
+    [[nodiscard]] bool HasStaircase() const { return m_StairsPresent; }
+    [[nodiscard]] bool IsStaircaseUnlocked() const { return m_StairsUnlocked; }
+    [[nodiscard]] Emerald::Vec2 GetStaircasePosition() const { return m_StairPosition; }
+    [[nodiscard]] bool IsNearStaircase() const;
+    [[nodiscard]] DescentBrief MakeDescentBrief() const;
+    [[nodiscard]] i32 CountAbandonedBackpacks() const;
+
 private:
     void SetupOrganic();
     void SetupDungeon();
+    void RebuildFloorContents();
+    void ClearRun();
+    void DebugRestartFloor();
+    bool CommitDescend();
+    void EndActiveRun();
+    void NoteEnemyDefeat();
+    void NoteBossDefeat();
+    void NotePeakWeight();
+    void ChangeGold(f32 delta);
+    void ObserveCarry(int masterworksBefore);
+    [[nodiscard]] int CountCarriedMasterworks() const;
+    void PlaceStaircase();
+    [[nodiscard]] Emerald::Vec2 ChooseStairPosition() const;
+    bool TryOpenDescent();
     void PopulateDungeonFloor();
     void ApplyDungeonLoadout(Scenario scenario);
     void ConstrainLoot();
@@ -322,6 +360,18 @@ private:
     TradeResult BuyOffer(MerchantOffer& offer, bool generated, usize index, bool confirmSpill);
     bool ApplyBackpackPurchase(const BackpackSpec& pack, bool confirmSpill, TradeResult& result);
 
+    class CarryObserver {
+    public:
+        explicit CarryObserver(Arena& arena);
+        ~CarryObserver();
+        CarryObserver(const CarryObserver&) = delete;
+        CarryObserver& operator=(const CarryObserver&) = delete;
+
+    private:
+        Arena* m_Arena = nullptr;
+        int m_Before = 0;
+    };
+
     bool m_BossEngaged = false;
     bool m_BossSealed = false;
     bool m_BossResolved = false;
@@ -341,6 +391,13 @@ private:
     Emerald::Vec2 m_MerchantPosition{};
     Emerald::Vec2 m_SmelterPosition{};
     MerchantStock m_Merchant{};
+    RunState m_Run{};
+    i32 m_RunEndings = 0;
+    u32 m_RunEpoch = 0;
+    bool m_DescentOpen = false;
+    bool m_StairsPresent = false;
+    bool m_StairsUnlocked = false;
+    Emerald::Vec2 m_StairPosition{};
 };
 
 } // namespace Deadweight

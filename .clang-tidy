@@ -40,6 +40,6 @@ Checks: >
   readability-container-size-empty,
   readability-redundant-declaration,
   readability-avoid-const-params-in-decls
-HeaderFilterRegex: '(include/Emerald/|/src/(Assets|Audio|Core|Dialogue|Editor|Entity|Input|IO|Memory|Particles|Physics|Platform|Renderer|Save|Scene|Tilemap|Tween|UI)/|/tests/|/sandbox/src/|/bench/|/games/Deadweight/)'
+HeaderFilterRegex: '(include/Emerald/|/src/(Assets|Audio|Core|Dialogue|Editor|Entity|Input|IO|Memory|Particles|Physics|Platform|Renderer|Save|Scene|Tilemap|Tween|UI)/|/tests/|/sandbox/src/|/bench/|/games/Graveweight/)'
 WarningsAsErrors: ''
 FormatStyle: none

@@ -31,7 +31,7 @@ endif()
 # not when a game pulls it in.
 option(EMERALD_BUILD_SANDBOX "Build the sandbox example application" ${PROJECT_IS_TOP_LEVEL})
 option(EMERALD_BUILD_EXAMPLES "Build the small examples (hello world)" ${PROJECT_IS_TOP_LEVEL})
-option(EMERALD_BUILD_GAMES   "Build in-tree games (Deadweight)" ${PROJECT_IS_TOP_LEVEL})
+option(EMERALD_BUILD_GAMES   "Build in-tree games (Graveweight)" ${PROJECT_IS_TOP_LEVEL})
 option(EMERALD_USE_IMGUI     "Enable Dear ImGui (SDL3 + SDL GPU backends)" OFF)
 option(EMERALD_MATH_SIMD     "Use the SSE code paths of the math library on x86/x64" ON)
 option(EMERALD_BUILD_TESTS   "Build the unit tests (run with ctest)" ${PROJECT_IS_TOP_LEVEL})

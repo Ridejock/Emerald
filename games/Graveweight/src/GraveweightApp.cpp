@@ -350,6 +350,9 @@ void GraveweightApp::BindControls()
     input_.BindAction("NewSeed", {Key::N});
     input_.BindAction("ToggleSandbox", {Key::F6});
     input_.BindAction("ToggleMinimapReveal", {Key::F7});
+    input_.BindAction("ToggleAiInspector", {Key::F8});
+    input_.BindAction("AiInspectorPrev", {Key::F9});
+    input_.BindAction("AiInspectorNext", {Key::F10});
     input_.BindAction("Quit", {Key::Enter});
 }
 
@@ -489,6 +492,12 @@ void GraveweightApp::OnUpdate(f32 /*deltaSeconds*/)
     }
     if (!m_Paused && GetInput().WasActionPressed("ToggleMinimapReveal"))
         m_RevealMinimapRoles = !m_RevealMinimapRoles;
+    if (!m_Paused && GetInput().WasActionPressed("ToggleAiInspector"))
+        m_ShowAiInspector = !m_ShowAiInspector;
+    if (!m_Paused && m_ShowAiInspector && GetInput().WasActionPressed("AiInspectorPrev"))
+        CycleAiInspector(-1);
+    if (!m_Paused && m_ShowAiInspector && GetInput().WasActionPressed("AiInspectorNext"))
+        CycleAiInspector(1);
     if (!m_Paused && !m_Arena.IsServiceOpen() && !runMenu_ && GetInput().WasActionPressed("Inventory")) {
         const bool padToggle_ =
             GetInput().GetGamepads().WasButtonPressed(GamepadButton::DPadDown);
@@ -541,6 +550,7 @@ void GraveweightApp::OnRender2D(Emerald::Renderer2D& renderer)
 
     renderer.Begin(Mat4::OrthoPixelSpace(static_cast<f32>(window_.x), static_cast<f32>(window_.y)));
     DrawHud(renderer);
+    DrawAiInspector(renderer);
     renderer.End();
 }
 
@@ -976,6 +986,11 @@ void GraveweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                 renderer.DrawMeter(entity_.m_Body.Position + Vec2(-12.0f, -36.0f), {24.0f, 4.0f},
                                    entity_.m_Health / entity_.m_MaxHealth, {0.85f, 0.25f, 0.22f, 1.0f});
             }
+            if (m_ShowAiInspector && draw_.Kind == 3 &&
+                static_cast<int>(draw_.Index) == m_AiInspectorIndex) {
+                renderer.DrawCircle(entity_.m_Body.Position, entity_.m_Body.Radius + 6.0f,
+                                    {0.95f, 0.82f, 0.28f, 0.95f}, 20);
+            }
         }
     }
 
@@ -1017,6 +1032,81 @@ void GraveweightApp::DrawWorld(Emerald::Renderer2D& renderer)
 
     for (const Graveweight::FloatingText& text_ : m_Arena.GetFloatingTexts())
         DrawDebugText(renderer, text_.Position, text_.Text, text_.Color, 1);
+}
+
+void GraveweightApp::CycleAiInspector(int delta)
+{
+    const auto& enemies_ = m_Arena.GetEnemies();
+    if (enemies_.empty()) {
+        m_AiInspectorIndex = 0;
+        return;
+    }
+    const int count_ = static_cast<int>(enemies_.size());
+    m_AiInspectorIndex = (m_AiInspectorIndex + delta) % count_;
+    if (m_AiInspectorIndex < 0)
+        m_AiInspectorIndex += count_;
+}
+
+void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
+{
+    if (!m_ShowAiInspector)
+        return;
+
+    const auto& enemies_ = m_Arena.GetEnemies();
+    if (enemies_.empty()) {
+        renderer.FillPanel({16.0f, 196.0f}, {360.0f, 48.0f}, {0.04f, 0.05f, 0.07f, 0.90f},
+                           {0.45f, 0.70f, 0.80f, 1.0f});
+        DrawDebugText(renderer, {28.0f, 210.0f}, "AI INSPECTOR  NO ENEMIES", {0.75f, 0.85f, 0.90f, 1.0f},
+                      1);
+        return;
+    }
+    if (m_AiInspectorIndex < 0 || m_AiInspectorIndex >= static_cast<int>(enemies_.size()))
+        m_AiInspectorIndex = 0;
+
+    const Graveweight::AiInspectorSnapshot snap_ =
+        m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
+    const Vec2 panel_{16.0f, 196.0f};
+    renderer.FillPanel(panel_, {430.0f, 268.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
+                       {0.45f, 0.70f, 0.80f, 1.0f});
+
+    char line_[160];
+    std::snprintf(line_, sizeof(line_), "AI INSPECTOR  [%d/%d]  ID %u  %s", m_AiInspectorIndex + 1,
+                  static_cast<int>(enemies_.size()), snap_.EntityId,
+                  Graveweight::AiBehaviorName(snap_.Behavior));
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, 8.0f), line_, {0.70f, 0.90f, 0.95f, 1.0f}, 1);
+
+    std::snprintf(line_, sizeof(line_), "HP %.0f/%.0f  STA %.0f/%.0f  ENC %.1f/%.1f", snap_.Health,
+                  snap_.MaxHealth, snap_.Stamina, snap_.MaxStamina, snap_.Encumbrance,
+                  snap_.CarryCapacity);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, 24.0f), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+
+    std::snprintf(line_, sizeof(line_), "TARGET %s %u  SEES %s  AGE %.2fs  COMMIT %.2fs",
+                  snap_.HasTarget ? "YES" : "NO", snap_.TargetId, snap_.SeesTarget ? "YES" : "NO",
+                  snap_.LastObservationAge, snap_.CommitmentRemaining);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, 40.0f), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+
+    std::snprintf(line_, sizeof(line_), "WEAPON %s  PHASE %d  DECISIONS %u  TICK %u",
+                  Graveweight::GetItem(snap_.EquippedWeapon).Name, snap_.DecisionPhase,
+                  snap_.DecisionCount, snap_.LastDecisionTick);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, 56.0f), line_, {0.80f, 0.80f, 0.76f, 1.0f}, 1);
+
+    f32 y_ = 76.0f;
+    for (i32 i_ = 0; i_ < Graveweight::kAiBehaviorCount; ++i_) {
+        const Graveweight::AiCandidateEval& eval_ = snap_.Candidates[i_];
+        if (eval_.Eligible)
+            std::snprintf(line_, sizeof(line_), "%-9s  %.2f", Graveweight::AiBehaviorName(eval_.Behavior),
+                          eval_.Score);
+        else
+            std::snprintf(line_, sizeof(line_), "%-9s  --  %s",
+                          Graveweight::AiBehaviorName(eval_.Behavior),
+                          Graveweight::AiRejectReasonName(eval_.Reject));
+        const Vec4 color_ = eval_.Behavior == snap_.Behavior ? Vec4{0.95f, 0.86f, 0.40f, 1.0f}
+                                                            : Vec4{0.72f, 0.74f, 0.70f, 1.0f};
+        DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, color_, 1);
+        y_ += 16.0f;
+    }
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, 248.0f), "F9 / F10 CYCLE ENEMY    F8 CLOSE",
+                  {0.60f, 0.70f, 0.75f, 1.0f}, 1);
 }
 
 void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
@@ -1110,6 +1200,8 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
         if (m_RevealMinimapRoles)
             DrawDebugText(renderer, {430.0f, 160.0f}, "F7 MAP REVEAL", {0.95f, 0.82f, 0.40f, 1.0f}, 1);
     }
+    if (m_ShowAiInspector)
+        DrawDebugText(renderer, {430.0f, 176.0f}, "F8 AI INSPECTOR", {0.55f, 0.85f, 0.95f, 1.0f}, 1);
 
     if (m_Arena.IsDungeonMode())
         DrawMinimap(renderer);
@@ -1190,7 +1282,7 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
                       "BACK / LB DROP PACK    DPAD DOWN INVENTORY    RB SWAP    START PAUSE",
                       {0.75f, 0.75f, 0.72f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 216.0f),
-                      "C / RB SWAP    1/2/3 LOADOUTS    R RESET    N NEW SEED    F6 SANDBOX    F7 MAP",
+                      "C / RB SWAP    1/2/3 LOADOUTS    R RESET    N NEW SEED    F6 SANDBOX    F7 MAP    F8-F10 AI",
                       {0.60f, 0.60f, 0.58f, 1.0f}, 1);
         DrawDebugText(renderer, panel_ + Vec2(16.0f, 240.0f), "ESC RESUME     ENTER QUIT",
                       {0.95f, 0.86f, 0.45f, 1.0f}, 1);

@@ -5,6 +5,8 @@
 
 #include <vector>
 
+#include "Sim/Ai/AiRuntime.h"
+#include "Sim/Ai/AiTypes.h"
 #include "Sim/Attacks.h"
 #include "Sim/Combat.h"
 #include "Sim/Inventory.h"
@@ -16,7 +18,6 @@ namespace Graveweight {
 
 enum class EntityKind : u8 { Player, Skeleton, Goblin, Rat, Warden };
 enum class CreaturePreset : u8 { Player, Rat, Goblin, Skeleton, ArmoredKnight, Ogre, IronWarden };
-enum class EnemyAiState : u8 { Idle, Alert, Pursue, Attack, Scavenge, Escape, Return };
 
 inline constexpr i32 kDetectTiles = 5;
 inline constexpr i32 kCombatNoiseTiles = 3;
@@ -72,6 +73,7 @@ struct Entity {
     std::vector<ItemInstance> m_PlayerOwnedLoot;
     std::vector<ItemInstance> m_DeathLoot;
     EnemyAiState m_AiState = EnemyAiState::Idle;
+    AiRuntime m_Ai{};
     Emerald::Vec2 m_HomePosition{};
     Emerald::Vec2 m_LastKnownPlayer{};
     Emerald::Vec2 m_NavWaypoint{};
@@ -122,7 +124,8 @@ struct StatPreview {
 [[nodiscard]] Entity MakeWarden(Emerald::Vec2 position);
 void EquipCreatureArmor(Entity& entity, ItemId armor);
 void EquipCreatureArmor(Entity& entity, ItemInstance armor);
-void EquipCreatureGear(Entity& entity, ItemInstance weapon, ItemInstance offhand, ItemInstance armor);
+void EquipCreatureGear(Entity& entity, ItemInstance weapon, ItemInstance offhand,
+                       ItemInstance armor);
 [[nodiscard]] Entity MakeEncounterEnemy(EntityKind kind, Emerald::Vec2 position, ItemId armor);
 
 } // namespace Graveweight

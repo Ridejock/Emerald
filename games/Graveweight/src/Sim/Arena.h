@@ -8,6 +8,7 @@
 
 #include <Emerald/Math/Vec4.h>
 
+#include "Sim/Ai/AiInspector.h"
 #include "Sim/Dungeon.h"
 #include "Sim/Economy.h"
 #include "Sim/Encounters.h"
@@ -23,18 +24,19 @@ inline constexpr f32 kPlayerRadius = 12.0f;
 inline constexpr f32 kFixedStep = 1.0f / 120.0f;
 inline constexpr f32 kInventoryTimeScale = 0.5f;
 
-enum class Scenario : u8 { Organic, Light, HeavyArmor, Overloaded, Skirmisher, Adventurer, Juggernaut };
+enum class Scenario : u8 {
+    Organic,
+    Light,
+    HeavyArmor,
+    Overloaded,
+    Skirmisher,
+    Adventurer,
+    Juggernaut
+};
 enum class PlayMode : u8 { Sandbox, Dungeon };
 enum class ServiceKind : u8 { None, Merchant, Smelter };
 
-enum class TradeResult : u8 {
-    Ok,
-    Rejected,
-    NeedsConfirm,
-    NoGold,
-    NoSpace,
-    Unavailable
-};
+enum class TradeResult : u8 { Ok, Rejected, NeedsConfirm, NoGold, NoSpace, Unavailable };
 
 enum class SimEventKind : u8 {
     Swing,
@@ -143,6 +145,10 @@ public:
     [[nodiscard]] bool HasLineOfSight(Emerald::Vec2 from, Emerald::Vec2 to) const;
     [[nodiscard]] i32 WalkableTileDistance(Emerald::Vec2 from, Emerald::Vec2 to) const;
     [[nodiscard]] EnemyAiState GetEnemyAiState(usize index) const;
+    [[nodiscard]] const AiRuntime* GetEnemyAiRuntime(usize index) const;
+    [[nodiscard]] AiInspectorSnapshot CaptureAiInspector(usize index) const;
+    [[nodiscard]] u32 GetSimTick() const { return m_SimTick; }
+    [[nodiscard]] f32 GetSimTime() const { return m_SimTime; }
     [[nodiscard]] bool IsInventoryOpen() const { return m_InventoryOpen; }
     [[nodiscard]] bool CanEditEquipment() const;
     void SetInventoryOpen(bool open);
@@ -212,12 +218,21 @@ public:
     [[nodiscard]] bool IsWardenRecovering() const { return m_WardenRecovering; }
     [[nodiscard]] bool IsWardenShedding() const { return m_WardenShedding; }
     [[nodiscard]] f32 WardenShedTimeLeft() const { return m_WardenShedTime; }
-    [[nodiscard]] int WardenShedsQueued() const { return static_cast<int>(m_WardenShedQueue.size()); }
+    [[nodiscard]] int WardenShedsQueued() const
+    {
+        return static_cast<int>(m_WardenShedQueue.size());
+    }
     [[nodiscard]] WardenMove GetWardenIntendedMove() const { return m_WardenIntended; }
-    [[nodiscard]] const std::vector<ArmorTier>& GetAppliedSheds() const { return m_WardenAppliedSheds; }
+    [[nodiscard]] const std::vector<ArmorTier>& GetAppliedSheds() const
+    {
+        return m_WardenAppliedSheds;
+    }
     [[nodiscard]] const std::vector<ShedPlate>& GetShedPlates() const { return m_ShedPlates; }
     [[nodiscard]] const std::vector<Emerald::Aabb>& GetBossGates() const { return m_BossGates; }
-    [[nodiscard]] const std::vector<Emerald::Aabb>& GetBossEntrance() const { return m_BossDoorAabbs; }
+    [[nodiscard]] const std::vector<Emerald::Aabb>& GetBossEntrance() const
+    {
+        return m_BossDoorAabbs;
+    }
     [[nodiscard]] const std::vector<BossEvent>& GetBossEvents() const { return m_BossLog; }
     [[nodiscard]] BossHudState GetBossHud() const;
     [[nodiscard]] WardenTelegraph GetWardenTelegraph() const;
@@ -283,6 +298,14 @@ private:
     void UpdateEnemy(f32 dt, Entity& enemy);
     void UpdateDungeonEnemy(f32 dt, Entity& enemy);
     void UpdateGreed(Entity& enemy);
+    void InitEnemyAi(Entity& enemy);
+    void PerceiveEnemy(Entity& enemy, bool sandbox);
+    void DecideEnemy(Entity& enemy, bool criticalEvent);
+    void ExecuteDungeonBehavior(f32 dt, Entity& enemy);
+    void ExecuteSandboxBehavior(f32 dt, Entity& enemy);
+    [[nodiscard]] bool EnemyTargetValid(u32 targetId) const;
+    [[nodiscard]] bool EnemyWantsRecovery(const Entity& enemy) const;
+    [[nodiscard]] bool EnemyCanAffordAttack(const Entity& enemy) const;
     [[nodiscard]] bool EnemyDetectsPlayer(const Entity& enemy) const;
     [[nodiscard]] bool EnemyHearsCombatNoise(const Entity& enemy) const;
     void RefreshEnemyNavigation(Entity& enemy, Emerald::Vec2 target);
@@ -343,7 +366,8 @@ private:
     void AbortWeaponSwap();
     void ClearBossState();
     void CacheBossEntrance();
-    void UpdateBossChamber(Emerald::Vec2 playerBefore, const std::vector<Emerald::Vec2>& enemyBefore);
+    void UpdateBossChamber(Emerald::Vec2 playerBefore,
+                           const std::vector<Emerald::Vec2>& enemyBefore);
     void EngageBoss();
     void ResolveWardenDefeat(Entity& warden);
     void QueueWardenSheds(Entity& warden);
@@ -398,6 +422,8 @@ private:
     bool m_StairsPresent = false;
     bool m_StairsUnlocked = false;
     Emerald::Vec2 m_StairPosition{};
+    u32 m_SimTick = 0;
+    f32 m_SimTime = 0.0f;
 };
 
 } // namespace Graveweight

@@ -1087,21 +1087,27 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
         m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
 
     struct InspectorLine {
+        char Text[192]{};
         f32 X = 0.0f;
         f32 Y = 0.0f;
-        Vec4 Color{1.0f, 1.0f, 1.0f, 1.0f};
-        char Text[192]{};
+        f32 R = 1.0f;
+        f32 G = 1.0f;
+        f32 B = 1.0f;
+        f32 A = 1.0f;
     };
     std::vector<InspectorLine> leftLines_;
     std::vector<InspectorLine> rightLines_;
     auto pushLine_ = [](std::vector<InspectorLine>& lines, f32 x, f32 y, Vec4 color,
                         const char* text) {
-        InspectorLine line_{};
-        line_.X = x;
-        line_.Y = y;
-        line_.Color = color;
-        std::snprintf(line_.Text, sizeof(line_.Text), "%s", text);
-        lines.push_back(line_);
+        InspectorLine entry_{};
+        entry_.X = x;
+        entry_.Y = y;
+        entry_.R = color.x;
+        entry_.G = color.y;
+        entry_.B = color.z;
+        entry_.A = color.w;
+        std::snprintf(entry_.Text, sizeof(entry_.Text), "%s", text);
+        lines.push_back(entry_);
     };
 
     char line_[192];
@@ -1231,16 +1237,16 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     rightY_ += textH_;
 
     f32 leftW_ = meterW_;
-    for (const InspectorLine& line_ : leftLines_)
-        leftW_ = std::max(leftW_, Emerald::MeasureDebugText(line_.Text, 1).x);
+    for (const InspectorLine& entry_ : leftLines_)
+        leftW_ = std::max(leftW_, Emerald::MeasureDebugText(entry_.Text, 1).x);
     f32 rightW_ = 0.0f;
-    for (const InspectorLine& line_ : rightLines_)
-        rightW_ = std::max(rightW_, Emerald::MeasureDebugText(line_.Text, 1).x);
+    for (const InspectorLine& entry_ : rightLines_)
+        rightW_ = std::max(rightW_, Emerald::MeasureDebugText(entry_.Text, 1).x);
 
     const f32 columnGap_ = 20.0f;
     const f32 rightX_ = padX_ + leftW_ + columnGap_;
-    for (InspectorLine& line_ : rightLines_)
-        line_.X = rightX_;
+    for (InspectorLine& entry_ : rightLines_)
+        entry_.X = rightX_;
 
     f32 panelW_ = rightX_ + rightW_ + padX_;
     f32 panelH_ = std::max(leftY_, rightY_) + padY_;
@@ -1253,12 +1259,14 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     const Vec2 panel_{16.0f, panelY_};
     renderer.FillPanel(panel_, {panelW_, panelH_}, {0.04f, 0.05f, 0.07f, 0.92f},
                        {0.45f, 0.70f, 0.80f, 1.0f});
-    for (const InspectorLine& line_ : leftLines_)
-        DrawDebugText(renderer, panel_ + Vec2(line_.X, line_.Y), line_.Text, line_.Color, 1);
+    for (const InspectorLine& entry_ : leftLines_)
+        DrawDebugText(renderer, panel_ + Vec2(entry_.X, entry_.Y), entry_.Text,
+                      {entry_.R, entry_.G, entry_.B, entry_.A}, 1);
     renderer.DrawMeter(panel_ + Vec2(padX_, meterY_), {meterW_, meterH_}, snap_.AwarenessMeter,
                        {0.90f, 0.72f, 0.28f, 1.0f});
-    for (const InspectorLine& line_ : rightLines_)
-        DrawDebugText(renderer, panel_ + Vec2(line_.X, line_.Y), line_.Text, line_.Color, 1);
+    for (const InspectorLine& entry_ : rightLines_)
+        DrawDebugText(renderer, panel_ + Vec2(entry_.X, entry_.Y), entry_.Text,
+                      {entry_.R, entry_.G, entry_.B, entry_.A}, 1);
 }
 
 void GraveweightApp::DrawPerceptionDebug(Emerald::Renderer2D& renderer)

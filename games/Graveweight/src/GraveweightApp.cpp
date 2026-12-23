@@ -1056,11 +1056,27 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     if (!m_ShowAiInspector)
         return;
 
+    const Emerald::Vec2i window_ = GetWindowSize();
+    const f32 hudBottom_ = 8.0f + (m_Arena.IsDungeonMode() ? 176.0f : 168.0f);
+    const f32 margin_ = 8.0f;
+    const f32 padX_ = 12.0f;
+    const f32 padY_ = 8.0f;
+    const f32 lineStep_ = 16.0f;
+    const f32 textH_ = Emerald::DebugTextLineHeight(1);
+    const f32 meterW_ = 200.0f;
+    const f32 meterH_ = 8.0f;
+    f32 panelY_ = hudBottom_ + margin_;
+
     const auto& enemies_ = m_Arena.GetEnemies();
     if (enemies_.empty()) {
-        renderer.FillPanel({16.0f, 196.0f}, {360.0f, 48.0f}, {0.04f, 0.05f, 0.07f, 0.90f},
+        const char* empty_ = "AI INSPECTOR  NO ENEMIES";
+        const Vec2 textSize_ = Emerald::MeasureDebugText(empty_, 1);
+        const Vec2 panelSize_{textSize_.x + padX_ * 2.0f, textSize_.y + padY_ * 2.0f};
+        if (panelY_ + panelSize_.y > static_cast<f32>(window_.y) - margin_)
+            panelY_ = std::max(margin_, static_cast<f32>(window_.y) - margin_ - panelSize_.y);
+        renderer.FillPanel({16.0f, panelY_}, panelSize_, {0.04f, 0.05f, 0.07f, 0.90f},
                            {0.45f, 0.70f, 0.80f, 1.0f});
-        DrawDebugText(renderer, {28.0f, 210.0f}, "AI INSPECTOR  NO ENEMIES", {0.75f, 0.85f, 0.90f, 1.0f},
+        DrawDebugText(renderer, {16.0f + padX_, panelY_ + padY_}, empty_, {0.75f, 0.85f, 0.90f, 1.0f},
                       1);
         return;
     }
@@ -1069,32 +1085,57 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
 
     const Graveweight::AiInspectorSnapshot snap_ =
         m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
-    const Vec2 panel_{16.0f, 196.0f};
-    renderer.FillPanel(panel_, {520.0f, 860.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
-                       {0.45f, 0.70f, 0.80f, 1.0f});
+
+    struct InspectorLine {
+        char Text[192]{};
+        f32 X = 0.0f;
+        f32 Y = 0.0f;
+        f32 R = 1.0f;
+        f32 G = 1.0f;
+        f32 B = 1.0f;
+        f32 A = 1.0f;
+    };
+    std::vector<InspectorLine> leftLines_;
+    std::vector<InspectorLine> rightLines_;
+    auto pushLine_ = [](std::vector<InspectorLine>& lines, f32 x, f32 y, Vec4 color,
+                        const char* text) {
+        InspectorLine entry_{};
+        entry_.X = x;
+        entry_.Y = y;
+        entry_.R = color.x;
+        entry_.G = color.y;
+        entry_.B = color.z;
+        entry_.A = color.w;
+        std::snprintf(entry_.Text, sizeof(entry_.Text), "%s", text);
+        lines.push_back(entry_);
+    };
 
     char line_[192];
+    f32 leftY_ = padY_;
     std::snprintf(line_, sizeof(line_), "AI INSPECTOR  [%d/%d]  ID %u  %s", m_AiInspectorIndex + 1,
                   static_cast<int>(enemies_.size()), snap_.EntityId,
                   Graveweight::AiBehaviorName(snap_.Behavior));
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, 8.0f), line_, {0.70f, 0.90f, 0.95f, 1.0f}, 1);
+    pushLine_(leftLines_, padX_, leftY_, {0.70f, 0.90f, 0.95f, 1.0f}, line_);
+    leftY_ += lineStep_;
 
     std::snprintf(line_, sizeof(line_), "HP %.0f/%.0f  STA %.0f/%.0f  ENC %.1f/%.1f", snap_.Health,
                   snap_.MaxHealth, snap_.Stamina, snap_.MaxStamina, snap_.Encumbrance,
                   snap_.CarryCapacity);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, 24.0f), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    pushLine_(leftLines_, padX_, leftY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    leftY_ += lineStep_;
 
     std::snprintf(line_, sizeof(line_), "TARGET %s %u  SEES %s  AGE %.2fs  COMMIT %.2fs",
                   snap_.HasTarget ? "YES" : "NO", snap_.TargetId, snap_.SeesTarget ? "YES" : "NO",
                   snap_.LastObservationAge, snap_.CommitmentRemaining);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, 40.0f), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    pushLine_(leftLines_, padX_, leftY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    leftY_ += lineStep_;
 
     std::snprintf(line_, sizeof(line_), "WEAPON %s  PHASE %d  DECISIONS %u  TICK %u",
                   Graveweight::GetItem(snap_.EquippedWeapon).Name, snap_.DecisionPhase,
                   snap_.DecisionCount, snap_.LastDecisionTick);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, 56.0f), line_, {0.80f, 0.80f, 0.76f, 1.0f}, 1);
+    pushLine_(leftLines_, padX_, leftY_, {0.80f, 0.80f, 0.76f, 1.0f}, line_);
+    leftY_ += lineStep_ + 4.0f;
 
-    f32 y_ = 76.0f;
     for (i32 i_ = 0; i_ < Graveweight::kAiBehaviorCount; ++i_) {
         const Graveweight::AiCandidateEval& eval_ = snap_.Candidates[i_];
         if (eval_.Eligible)
@@ -1107,42 +1148,41 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
                           Graveweight::AiRejectReasonName(eval_.Reject));
         const Vec4 color_ = eval_.Behavior == snap_.Behavior ? Vec4{0.95f, 0.86f, 0.40f, 1.0f}
                                                             : Vec4{0.72f, 0.74f, 0.70f, 1.0f};
-        DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, color_, 1);
-        y_ += 16.0f;
+        pushLine_(leftLines_, padX_, leftY_, color_, line_);
+        leftY_ += lineStep_;
     }
     std::snprintf(line_, sizeof(line_), "AWARE %s  METER %.2f  CONTACT %s",
                   Graveweight::AwarenessStateName(snap_.Awareness), snap_.AwarenessMeter,
                   snap_.VisualContact ? "YES" : "NO");
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.90f, 0.82f, 0.45f, 1.0f}, 1);
-    y_ += 16.0f;
-    renderer.DrawMeter(panel_ + Vec2(12.0f, y_), {200.0f, 8.0f}, snap_.AwarenessMeter,
-                       {0.90f, 0.72f, 0.28f, 1.0f});
-    y_ += 16.0f;
+    pushLine_(leftLines_, padX_, leftY_, {0.90f, 0.82f, 0.45f, 1.0f}, line_);
+    leftY_ += lineStep_;
+    const f32 meterY_ = leftY_;
+    leftY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "STIMULUS %s  LAST (%.0f, %.0f)",
                   Graveweight::StimulusKindName(snap_.LastStimulus), snap_.LastKnownTarget.x,
                   snap_.LastKnownTarget.y);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(leftLines_, padX_, leftY_, {0.82f, 0.82f, 0.76f, 1.0f}, line_);
+    leftY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "OBS AGE %.2fs  MEMORY %.2fs  SEARCH %.2fs",
                   snap_.LastObservationAge, snap_.MemoryRemaining, snap_.SearchRemaining);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
-    y_ += 18.0f;
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "AI INSPECTOR — COMBAT",
-                  {0.70f, 0.90f, 0.95f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(leftLines_, padX_, leftY_, {0.82f, 0.82f, 0.76f, 1.0f}, line_);
+    leftY_ += textH_;
+
+    f32 rightY_ = padY_;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.70f, 0.90f, 0.95f, 1.0f}, "AI INSPECTOR — COMBAT");
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "ARMOR %s  DIST %.1f  PREF %.1f-%.1f",
                   snap_.ArmorStage != nullptr ? snap_.ArmorStage : "None", snap_.TargetDistance,
                   snap_.PreferredMin, snap_.PreferredMax);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "OBSERVED %s  REACT %.2fs  STA %.0f%%",
                   Graveweight::ObservedTargetStateName(snap_.ObservedTarget),
                   snap_.ReactionDelayRemaining, snap_.StaminaPercent * 100.0f);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
-    y_ += 16.0f;
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "Attack candidates", {0.78f, 0.82f, 0.70f, 1.0f},
-                  1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    rightY_ += lineStep_;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.78f, 0.82f, 0.70f, 1.0f}, "Attack candidates");
+    rightY_ += lineStep_;
     for (i32 i_ = 0; i_ < snap_.AttackCount; ++i_) {
         const Graveweight::AttackCandidateEval& attack_ = snap_.AttackCandidates[i_];
         if (attack_.Eligible)
@@ -1153,48 +1193,80 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
         const Vec4 color_ = attack_.Attack == snap_.SelectedAttack
                                 ? Vec4{0.95f, 0.86f, 0.40f, 1.0f}
                                 : Vec4{0.72f, 0.74f, 0.70f, 1.0f};
-        DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, color_, 1);
-        y_ += 16.0f;
+        pushLine_(rightLines_, 0.0f, rightY_, color_, line_);
+        rightY_ += lineStep_;
     }
     std::snprintf(line_, sizeof(line_), "SELECTED %s",
                   snap_.SelectedAttackName != nullptr ? snap_.SelectedAttackName : "None");
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.95f, 0.86f, 0.40f, 1.0f}, 1);
-    y_ += 20.0f;
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "AI INSPECTOR — PERSONALITY",
-                  {0.70f, 0.90f, 0.95f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.95f, 0.86f, 0.40f, 1.0f}, line_);
+    rightY_ += lineStep_ + 4.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.70f, 0.90f, 0.95f, 1.0f}, "AI INSPECTOR — PERSONALITY");
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "PERSONALITY %s  %s",
                   snap_.PersonalityName != nullptr ? snap_.PersonalityName : "",
                   snap_.PersonalityIdentity != nullptr ? snap_.PersonalityIdentity : "");
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "AGG %.2f  COU %.2f  GRD %.2f  PAT %.2f", snap_.Aggression,
                   snap_.Courage, snap_.Greed, snap_.Patience);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "MOB %.2f  SLF %.2f  OPN %.2f", snap_.Mobility,
                   snap_.SelfPreservation, snap_.OpeningExploitation);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.85f, 0.85f, 0.80f, 1.0f}, line_);
+    rightY_ += lineStep_;
     if (snap_.FearDrivenRetreat)
         std::snprintf(line_, sizeof(line_), "DANGER %.2f  ENTER %.2f  EXIT %.2f  LATCH %s",
                       snap_.Danger, snap_.RetreatEnterThreshold, snap_.RetreatExitThreshold,
                       snap_.RetreatLatched ? "YES" : "NO");
     else
         std::snprintf(line_, sizeof(line_), "DANGER %.2f  RETREAT DISABLED  LATCH NO", snap_.Danger);
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.90f, 0.82f, 0.45f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.90f, 0.82f, 0.45f, 1.0f}, line_);
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "RECENT DMG %.1f  RETREAT %.2fs  REENGAGE %.2fs  CORNER %s",
                   snap_.RecentDamage, snap_.RetreatElapsed, snap_.ReengageCooldownRemaining,
                   snap_.RetreatCornered ? "YES" : "NO");
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
-    y_ += 16.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.82f, 0.82f, 0.76f, 1.0f}, line_);
+    rightY_ += lineStep_;
     std::snprintf(line_, sizeof(line_), "STA THREAT %.2f  STA DANGER %.2f  EXHAUSTED %s",
                   snap_.StaminaThreat, snap_.StaminaDanger, snap_.Exhausted ? "YES" : "NO");
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
-    y_ += 20.0f;
-    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_),
-                  "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG", {0.60f, 0.70f, 0.75f, 1.0f}, 1);
+    pushLine_(rightLines_, 0.0f, rightY_, {0.82f, 0.82f, 0.76f, 1.0f}, line_);
+    rightY_ += lineStep_ + 4.0f;
+    pushLine_(rightLines_, 0.0f, rightY_, {0.60f, 0.70f, 0.75f, 1.0f},
+              "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG");
+    rightY_ += textH_;
+
+    f32 leftW_ = meterW_;
+    for (const InspectorLine& entry_ : leftLines_)
+        leftW_ = std::max(leftW_, Emerald::MeasureDebugText(entry_.Text, 1).x);
+    f32 rightW_ = 0.0f;
+    for (const InspectorLine& entry_ : rightLines_)
+        rightW_ = std::max(rightW_, Emerald::MeasureDebugText(entry_.Text, 1).x);
+
+    const f32 columnGap_ = 20.0f;
+    const f32 rightX_ = padX_ + leftW_ + columnGap_;
+    for (InspectorLine& entry_ : rightLines_)
+        entry_.X = rightX_;
+
+    f32 panelW_ = rightX_ + rightW_ + padX_;
+    f32 panelH_ = std::max(leftY_, rightY_) + padY_;
+    const f32 maxPanelW_ = std::max(0.0f, static_cast<f32>(window_.x) - 32.0f);
+    if (panelW_ > maxPanelW_)
+        panelW_ = maxPanelW_;
+    if (panelY_ + panelH_ > static_cast<f32>(window_.y) - margin_)
+        panelY_ = std::max(margin_, static_cast<f32>(window_.y) - margin_ - panelH_);
+
+    const Vec2 panel_{16.0f, panelY_};
+    renderer.FillPanel(panel_, {panelW_, panelH_}, {0.04f, 0.05f, 0.07f, 0.92f},
+                       {0.45f, 0.70f, 0.80f, 1.0f});
+    for (const InspectorLine& entry_ : leftLines_)
+        DrawDebugText(renderer, panel_ + Vec2(entry_.X, entry_.Y), entry_.Text,
+                      {entry_.R, entry_.G, entry_.B, entry_.A}, 1);
+    renderer.DrawMeter(panel_ + Vec2(padX_, meterY_), {meterW_, meterH_}, snap_.AwarenessMeter,
+                       {0.90f, 0.72f, 0.28f, 1.0f});
+    for (const InspectorLine& entry_ : rightLines_)
+        DrawDebugText(renderer, panel_ + Vec2(entry_.X, entry_.Y), entry_.Text,
+                      {entry_.R, entry_.G, entry_.B, entry_.A}, 1);
 }
 
 void GraveweightApp::DrawPerceptionDebug(Emerald::Renderer2D& renderer)
@@ -1358,9 +1430,9 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
             DrawDebugText(renderer, {430.0f, 160.0f}, "F7 MAP REVEAL", {0.95f, 0.82f, 0.40f, 1.0f}, 1);
     }
     if (m_ShowAiInspector)
-        DrawDebugText(renderer, {430.0f, 176.0f}, "F8 AI INSPECTOR", {0.55f, 0.85f, 0.95f, 1.0f}, 1);
+        DrawDebugText(renderer, {636.0f, 14.0f}, "F8 AI INSPECTOR", {0.55f, 0.85f, 0.95f, 1.0f}, 1);
     if (m_ShowPerceptionDebug)
-        DrawDebugText(renderer, {430.0f, 192.0f}, "F11 PERCEPTION DEBUG", {0.90f, 0.72f, 0.28f, 1.0f},
+        DrawDebugText(renderer, {636.0f, 30.0f}, "F11 PERCEPTION DEBUG", {0.90f, 0.72f, 0.28f, 1.0f},
                       1);
 
     if (m_Arena.IsDungeonMode())

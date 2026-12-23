@@ -11,6 +11,7 @@
 #include "Sim/Ai/AiCombat.h"
 #include "Sim/Ai/AiInspector.h"
 #include "Sim/Ai/AiPerception.h"
+#include "Sim/Ai/AiTactics.h"
 #include "Sim/Dungeon.h"
 #include "Sim/Economy.h"
 #include "Sim/Encounters.h"
@@ -308,6 +309,8 @@ private:
     void UpdateCombatObservation(Entity& enemy);
     void EvaluateEnemyAttacks(Entity& enemy);
     void RefreshCombatPositioning(Entity& enemy);
+    void UpdatePersonalityState(Entity& enemy);
+    void RefreshRetreatDestination(Entity& enemy);
     [[nodiscard]] bool CombatDestinationValid(const Entity& enemy, Emerald::Vec2 destination) const;
     [[nodiscard]] f32 NearestOtherActorDistance(const Entity& enemy, Emerald::Vec2 point) const;
     bool TryCommitEnemyAttack(Entity& enemy, const AttackDef& attack, f32 cooldown);
@@ -334,7 +337,7 @@ private:
     void BroadcastCombatNoise(Emerald::Vec2 position);
     void EmitNoise(NoiseCategory category, Emerald::Vec2 origin, u32 sourceId);
     void ExpireNoiseEvents();
-    void NoteEnemyDamaged(Entity& enemy);
+    void NoteEnemyDamaged(Entity& enemy, f32 amount);
     void ClearPerceptionWorld();
     void UpdateFloorProgress();
     void UpdateRoomLifecycle();

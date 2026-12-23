@@ -1,7 +1,8 @@
 #include "Sim/Ai/AiCombat.h"
-#include "Sim/Ai/AiPersonality.h"
 #include "Sim/Ai/AiPerception.h"
+#include "Sim/Ai/AiPersonality.h"
 #include "Sim/Ai/AiRuntime.h"
+#include "Sim/Ai/AiTactics.h"
 #include "Sim/Ai/AiUtility.h"
 
 #include <Emerald/Math/Math.h>
@@ -15,59 +16,115 @@ namespace {
 
 using Emerald::Clamp;
 
-constexpr AiPersonality kSkeletonPersonality{
-    EntityKind::Skeleton,
-    "SKELETON",
-    false,
-    true,
-    false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     1.00f}};
-constexpr AiPersonality kGoblinPersonality{
-    EntityKind::Goblin,
-    "GOBLIN",
-    true,
-    false,
-    false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     1.00f}};
-constexpr AiPersonality kRatPersonality{
-    EntityKind::Rat,
-    "RAT",
-    true,
-    false,
-    false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     1.00f}};
-constexpr AiPersonality kWardenPersonality{
-    EntityKind::Warden,
-    "IRON WARDEN",
-    false,
-    true,
-    true,
-    {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f, 0.90f, 0.90f, 1.00f, 1.00f,
-     1.00f}};
-constexpr AiPersonality kFallbackPersonality{
-    EntityKind::Skeleton,
-    "CREATURE",
-    false,
-    false,
-    false,
-    {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     1.00f}};
+constexpr AiPersonality kSkeletonPersonality{EntityKind::Skeleton,
+                                             "SKELETON",
+                                             false,
+                                             true,
+                                             false,
+                                             {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 0.40f, 1.00f,
+                                              1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},
+                                             "Relentless Soldier",
+                                             0.85f,
+                                             1.00f,
+                                             0.00f,
+                                             0.70f,
+                                             0.40f,
+                                             0.10f,
+                                             0.80f,
+                                             false,
+                                             1.00f,
+                                             0.00f};
+constexpr AiPersonality kGoblinPersonality{EntityKind::Goblin,
+                                           "GOBLIN",
+                                           true,
+                                           false,
+                                           false,
+                                           {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+                                            1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},
+                                           "Opportunist",
+                                           0.55f,
+                                           0.40f,
+                                           0.95f,
+                                           0.45f,
+                                           0.85f,
+                                           0.85f,
+                                           0.90f,
+                                           true,
+                                           0.60f,
+                                           0.35f};
+constexpr AiPersonality kRatPersonality{EntityKind::Rat,
+                                        "RAT",
+                                        true,
+                                        false,
+                                        false,
+                                        {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+                                         1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},
+                                        "Scavenger",
+                                        0.35f,
+                                        0.20f,
+                                        0.70f,
+                                        0.20f,
+                                        0.95f,
+                                        0.95f,
+                                        0.50f,
+                                        true,
+                                        0.40f,
+                                        0.20f};
+constexpr AiPersonality kWardenPersonality{EntityKind::Warden,
+                                           "IRON WARDEN",
+                                           false,
+                                           true,
+                                           true,
+                                           {1.00f, 0.80f, 1.00f, 1.00f, 0.00f, 0.00f, 0.60f, 1.00f,
+                                            0.90f, 0.90f, 1.00f, 1.00f, 1.00f, 1.00f},
+                                           "Juggernaut",
+                                           0.90f,
+                                           1.00f,
+                                           0.00f,
+                                           0.85f,
+                                           0.25f,
+                                           0.10f,
+                                           0.75f,
+                                           false,
+                                           1.00f,
+                                           0.00f};
+constexpr AiPersonality kFallbackPersonality{EntityKind::Skeleton,
+                                             "CREATURE",
+                                             false,
+                                             false,
+                                             false,
+                                             {1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
+                                              1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},
+                                             "Creature",
+                                             0.50f,
+                                             0.50f,
+                                             0.00f,
+                                             0.50f,
+                                             0.50f,
+                                             0.50f,
+                                             0.50f,
+                                             false,
+                                             1.00f,
+                                             0.00f};
 
 void SetReject(AiCandidateEval& eval, EnemyAiState behavior, AiRejectReason reason)
 {
     eval.Behavior = behavior;
     eval.Score = 0.0f;
+    eval.BaseScore = 0.0f;
+    eval.Modifier = 1.0f;
     eval.Eligible = false;
     eval.Reject = reason;
 }
 
-void SetScore(AiCandidateEval& eval, EnemyAiState behavior, f32 score, f32 bias)
+void SetScore(AiCandidateEval& eval, EnemyAiState behavior, f32 score, f32 bias,
+              const AiPersonality& personality, const AiBlackboard& board)
 {
+    const f32 preference_ = PersonalityPreference(personality, behavior, board);
     eval.Behavior = behavior;
-    eval.Score = AiClamp01(score * bias);
+    eval.BaseScore = AiClamp01(score * bias);
+    eval.Modifier = PersonalityModifier(preference_);
+    eval.Score = AiClamp01(eval.BaseScore * eval.Modifier);
     eval.Eligible = true;
     eval.Reject = AiRejectReason::None;
 }
@@ -126,6 +183,8 @@ const char* AiBehaviorName(EnemyAiState behavior)
         return "Reposition";
     case EnemyAiState::CreateDistance:
         return "CreateDistance";
+    case EnemyAiState::Retreat:
+        return "Retreat";
     }
     return "Idle";
 }
@@ -191,6 +250,16 @@ const char* AiRejectReasonName(AiRejectReason reason)
         return "NoBenefit";
     case AiRejectReason::RepositionLimited:
         return "RepositionLimited";
+    case AiRejectReason::RetreatDisabled:
+        return "RetreatDisabled";
+    case AiRejectReason::BelowRetreatThreshold:
+        return "BelowRetreatThreshold";
+    case AiRejectReason::NoPerceivedThreat:
+        return "NoPerceivedThreat";
+    case AiRejectReason::Cornered:
+        return "Cornered";
+    case AiRejectReason::ReengageCooldown:
+        return "ReengageCooldown";
     }
     return "None";
 }
@@ -335,7 +404,8 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         return;
     }
     if (board.Dormant) {
-        SetScore(candidates[0], EnemyAiState::Idle, 0.20f, personality.ScoreBias[0]);
+        SetScore(candidates[0], EnemyAiState::Idle, 0.20f, personality.ScoreBias[0], personality,
+                 board);
         for (i32 i_ = 1; i_ < kAiBehaviorCount; ++i_)
             SetReject(candidates[i_], AiBehaviorFromIndex(i_), AiRejectReason::Dormant);
         return;
@@ -344,8 +414,8 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     const bool engaged_ = BoardEngaged(board);
     const bool searching_ = BoardSearching(board);
     const bool suspicious_ = BoardSuspicious(board);
-    const bool threatened_ = engaged_ || searching_ || suspicious_ || board.SeesTarget ||
-                             board.HearsNoise;
+    const bool threatened_ =
+        engaged_ || searching_ || suspicious_ || board.SeesTarget || board.HearsNoise;
     const f32 approach_ =
         board.ApproachThreshold > 0.0f ? board.ApproachThreshold : board.AttackReach;
     const f32 preferredMax_ = board.PreferredMax > 0.0f ? board.PreferredMax : board.AttackReach;
@@ -353,39 +423,46 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     const bool inReach_ = board.SeesTarget && board.DistanceToTarget < board.AttackReach;
     const bool inPreferred_ = board.SeesTarget && board.DistanceToTarget >= preferredMin_ &&
                               board.DistanceToTarget <= preferredMax_;
-    const bool tooClose_ = board.SeesTarget && preferredMin_ > 0.0f &&
-                           board.DistanceToTarget < preferredMin_;
+    const bool tooClose_ =
+        board.SeesTarget && preferredMin_ > 0.0f && board.DistanceToTarget < preferredMin_;
     const bool outsideApproach_ = board.SeesTarget && board.DistanceToTarget > approach_;
     const bool awayFromHome_ = board.DistanceToHome > kAiHomeArriveDistance;
     const bool memoryLive_ = BoardHasMemory(board);
     const bool opening_ = board.ObservedTarget == ObservedTargetState::AttackRecovery ||
                           board.ObservedTarget == ObservedTargetState::Stagger;
     const bool threatenedBySwing_ = board.ObservedTarget == ObservedTargetState::ActiveAttack;
+    const bool coolingDown_ = board.ReengageCooldownRemaining > 0.0f;
+    const bool greedyScavenge_ = personality.Greed >= kAiThreatenedScavengeGreed;
 
     // Idle
     if (board.CombatBusy)
         SetReject(candidates[0], EnemyAiState::Idle, AiRejectReason::CombatCommitted);
     else
         SetScore(candidates[0], EnemyAiState::Idle, threatened_ ? 0.12f : 0.28f,
-                 personality.ScoreBias[0]);
+                 personality.ScoreBias[0], personality, board);
 
     // Alert
     if (!board.HearsNoise && !board.SeesTarget && !suspicious_)
         SetReject(candidates[1], EnemyAiState::Alert,
                   board.HasLastKnownTarget ? AiRejectReason::NoNoise : AiRejectReason::NoTarget);
     else if (board.SeesTarget)
-        SetScore(candidates[1], EnemyAiState::Alert, 0.42f, personality.ScoreBias[1]);
+        SetScore(candidates[1], EnemyAiState::Alert, 0.42f, personality.ScoreBias[1], personality,
+                 board);
     else
-        SetScore(candidates[1], EnemyAiState::Alert, 0.80f, personality.ScoreBias[1]);
+        SetScore(candidates[1], EnemyAiState::Alert, 0.80f, personality.ScoreBias[1], personality,
+                 board);
 
     // Pursue
     if (board.HasTarget && !board.TargetAlive)
         SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::TargetInvalid);
+    else if (coolingDown_ && !board.RetreatCornered)
+        SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::ReengageCooldown);
     else if (board.SeesTarget)
-        SetScore(candidates[2], EnemyAiState::Pursue,
-                 outsideApproach_ || !inReach_ ? 0.86f : 0.42f, personality.ScoreBias[2]);
+        SetScore(candidates[2], EnemyAiState::Pursue, outsideApproach_ || !inReach_ ? 0.86f : 0.42f,
+                 personality.ScoreBias[2], personality, board);
     else if (engaged_ && memoryLive_)
-        SetScore(candidates[2], EnemyAiState::Pursue, 0.70f, personality.ScoreBias[2]);
+        SetScore(candidates[2], EnemyAiState::Pursue, 0.70f, personality.ScoreBias[2], personality,
+                 board);
     else if (searching_)
         SetReject(candidates[2], EnemyAiState::Pursue, AiRejectReason::TargetLost);
     else
@@ -393,7 +470,10 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
 
     // Attack
     if (board.CombatBusy)
-        SetScore(candidates[3], EnemyAiState::Attack, 0.96f, personality.ScoreBias[3]);
+        SetScore(candidates[3], EnemyAiState::Attack, 0.96f, personality.ScoreBias[3], personality,
+                 board);
+    else if (coolingDown_ && !board.RetreatCornered)
+        SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::ReengageCooldown);
     else if (!board.SeesTarget)
         SetReject(candidates[3], EnemyAiState::Attack,
                   board.HasTarget ? AiRejectReason::TargetLost : AiRejectReason::NoTarget);
@@ -409,19 +489,28 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         SetReject(candidates[3], EnemyAiState::Attack, AiRejectReason::AttackUnavailable);
     else
         SetScore(candidates[3], EnemyAiState::Attack, opening_ ? 0.96f : 0.92f,
-                 personality.ScoreBias[3]);
+                 personality.ScoreBias[3], personality, board);
 
     // Scavenge
     if (!personality.SeeksLoot)
         SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::NotSeekingLoot);
     else if (board.CarryingLoot)
         SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::CarryingLoot);
-    else if (threatened_)
+    else if (board.RetreatLatched)
         SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::NoLoot);
     else if (!board.HasNearbyLoot)
         SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::NoLoot);
-    else
-        SetScore(candidates[4], EnemyAiState::Scavenge, 0.66f, personality.ScoreBias[4]);
+    else if (threatened_ && !greedyScavenge_)
+        SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::NoLoot);
+    else if (threatened_) {
+        const bool lootCloser_ =
+            board.DistanceToLoot + 8.0f < board.DistanceToTarget && board.DistanceToLoot < 48.0f;
+        SetScore(candidates[4], EnemyAiState::Scavenge, lootCloser_ ? 0.72f : 0.40f,
+                 personality.ScoreBias[4], personality, board);
+    } else
+        SetScore(candidates[4], EnemyAiState::Scavenge,
+                 board.DistanceToLoot > 0.0f && board.DistanceToLoot < 48.0f ? 0.78f : 0.66f,
+                 personality.ScoreBias[4], personality, board);
 
     // Escape
     if (!board.CarryingLoot)
@@ -429,7 +518,8 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else if (personality.ScoreBias[5] <= 0.0f)
         SetReject(candidates[5], EnemyAiState::Escape, AiRejectReason::PersonalityDisabled);
     else
-        SetScore(candidates[5], EnemyAiState::Escape, 0.98f, personality.ScoreBias[5]);
+        SetScore(candidates[5], EnemyAiState::Escape, 0.98f, personality.ScoreBias[5], personality,
+                 board);
 
     // Return
     if (!awayFromHome_)
@@ -438,7 +528,7 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         SetReject(candidates[6], EnemyAiState::Return, AiRejectReason::NoTarget);
     else
         SetScore(candidates[6], EnemyAiState::Return, searching_ ? 0.40f : 0.50f,
-                 personality.ScoreBias[6]);
+                 personality.ScoreBias[6], personality, board);
 
     // Recovery
     if (board.CombatBusy)
@@ -446,14 +536,15 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else if (!board.IntendedAttackUnaffordable)
         SetReject(candidates[7], EnemyAiState::Recovery, AiRejectReason::NotRecovering);
     else
-        SetScore(candidates[7], EnemyAiState::Recovery, 0.94f, personality.ScoreBias[7]);
+        SetScore(candidates[7], EnemyAiState::Recovery, 0.94f, personality.ScoreBias[7],
+                 personality, board);
 
     // Investigate
     if (engaged_ && board.SeesTarget)
         SetReject(candidates[8], EnemyAiState::Investigate, AiRejectReason::NoNoise);
     else if (board.HearsNoise || suspicious_ || (searching_ && !board.HasSearchDestination))
         SetScore(candidates[8], EnemyAiState::Investigate, searching_ ? 0.72f : 0.84f,
-                 personality.ScoreBias[8]);
+                 personality.ScoreBias[8], personality, board);
     else
         SetReject(candidates[8], EnemyAiState::Investigate, AiRejectReason::NoNoise);
 
@@ -463,7 +554,8 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else if (!memoryLive_)
         SetReject(candidates[9], EnemyAiState::Search, AiRejectReason::NoMemory);
     else
-        SetScore(candidates[9], EnemyAiState::Search, 0.82f, personality.ScoreBias[9]);
+        SetScore(candidates[9], EnemyAiState::Search, 0.82f, personality.ScoreBias[9], personality,
+                 board);
 
     // HoldPosition
     if (!board.SeesTarget)
@@ -478,7 +570,7 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else
         SetScore(candidates[10], EnemyAiState::HoldPosition,
                  inPreferred_ ? (board.HasEligibleAttack ? 0.58f : 0.74f) : 0.64f,
-                 personality.ScoreBias[10]);
+                 personality.ScoreBias[10], personality, board);
 
     // Reposition
     if (!board.SeesTarget)
@@ -492,9 +584,10 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
         SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::NoBenefit);
     else if (!board.AttackAligned || !board.AttackPathClear || threatenedBySwing_)
         SetScore(candidates[11], EnemyAiState::Reposition, threatenedBySwing_ ? 0.84f : 0.80f,
-                 personality.ScoreBias[11]);
+                 personality.ScoreBias[11], personality, board);
     else if (!inPreferred_ && !outsideApproach_)
-        SetScore(candidates[11], EnemyAiState::Reposition, 0.68f, personality.ScoreBias[11]);
+        SetScore(candidates[11], EnemyAiState::Reposition, 0.68f, personality.ScoreBias[11],
+                 personality, board);
     else
         SetReject(candidates[11], EnemyAiState::Reposition, AiRejectReason::NoBenefit);
 
@@ -507,14 +600,29 @@ void EvaluateAiBehaviors(const AiBlackboard& board, const AiPersonality& persona
     else if (!tooClose_ && !threatenedBySwing_)
         SetReject(candidates[12], EnemyAiState::CreateDistance, AiRejectReason::NoBenefit);
     else if (board.HasEligibleAttack && !threatenedBySwing_)
-        SetScore(candidates[12], EnemyAiState::CreateDistance, 0.48f, personality.ScoreBias[12]);
+        SetScore(candidates[12], EnemyAiState::CreateDistance, 0.48f, personality.ScoreBias[12],
+                 personality, board);
     else
         SetScore(candidates[12], EnemyAiState::CreateDistance, threatenedBySwing_ ? 0.88f : 0.76f,
-                 personality.ScoreBias[12]);
+                 personality.ScoreBias[12], personality, board);
 
-    // Threatened scavengers keep the Phase 1 priority: fight or chase before loot.
-    if (threatened_ && candidates[4].Eligible)
-        SetReject(candidates[4], EnemyAiState::Scavenge, AiRejectReason::NoLoot);
+    // Retreat
+    if (!personality.FearDrivenRetreat)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::RetreatDisabled);
+    else if (board.CarryingLoot)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::CarryingLoot);
+    else if (board.CombatBusy)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::CombatCommitted);
+    else if (!board.HasPerceivedThreat)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::NoPerceivedThreat);
+    else if (!board.RetreatLatched)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::BelowRetreatThreshold);
+    else if (board.RetreatCornered || !board.HasRetreatDestination)
+        SetReject(candidates[13], EnemyAiState::Retreat, AiRejectReason::Cornered);
+    else
+        SetScore(candidates[13], EnemyAiState::Retreat,
+                 board.Danger >= personality.RetreatEnterThreshold ? 0.90f : 0.78f,
+                 personality.ScoreBias[13], personality, board);
 }
 
 EnemyAiState SelectAiBehavior(const AiBlackboard& board, const AiRuntime& runtime,
@@ -578,16 +686,21 @@ bool AiCurrentBehaviorValid(const AiBlackboard& board, EnemyAiState behavior)
         return board.HearsNoise || board.SeesTarget ||
                board.Awareness == AwarenessState::Suspicious;
     case EnemyAiState::Pursue:
-        return board.SeesTarget || (board.ConfirmedHostile && memoryLive_ &&
-                                    board.Awareness == AwarenessState::Engaged);
+        return (board.SeesTarget || (board.ConfirmedHostile && memoryLive_ &&
+                                     board.Awareness == AwarenessState::Engaged)) &&
+               (board.ReengageCooldownRemaining <= 0.0f || board.RetreatCornered);
     case EnemyAiState::Attack:
         return board.CombatBusy ||
-               (board.SeesTarget && board.DistanceToTarget < board.AttackReach &&
+               ((board.ReengageCooldownRemaining <= 0.0f || board.RetreatCornered) &&
+                board.SeesTarget && board.DistanceToTarget < board.AttackReach &&
                 board.CanAffordAttack && board.AttackPathClear && board.AttackAligned &&
                 (!board.HasAttackCandidates || board.HasEligibleAttack));
     case EnemyAiState::Scavenge:
-        return board.HasNearbyLoot && !board.CarryingLoot && !board.SeesTarget && !board.HearsNoise &&
-               board.Awareness == AwarenessState::Unaware;
+        if (board.CarryingLoot || !board.HasNearbyLoot || board.RetreatLatched)
+            return false;
+        if (board.SeesTarget || board.HearsNoise || board.Awareness != AwarenessState::Unaware)
+            return board.HasNearbyLoot;
+        return true;
     case EnemyAiState::Escape:
         return board.CarryingLoot;
     case EnemyAiState::Return:
@@ -610,6 +723,10 @@ bool AiCurrentBehaviorValid(const AiBlackboard& board, EnemyAiState behavior)
     case EnemyAiState::CreateDistance:
         return board.SeesTarget && !board.CombatBusy &&
                (board.TooClose || board.ObservedTarget == ObservedTargetState::ActiveAttack);
+    case EnemyAiState::Retreat:
+        return board.FearDrivenRetreat && board.RetreatLatched && board.HasPerceivedThreat &&
+               board.HasRetreatDestination && !board.RetreatCornered && !board.CombatBusy &&
+               !board.CarryingLoot && board.RetreatElapsed < kAiRetreatMaxSeconds;
     }
     return false;
 }

@@ -1070,10 +1070,10 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     const Graveweight::AiInspectorSnapshot snap_ =
         m_Arena.CaptureAiInspector(static_cast<usize>(m_AiInspectorIndex));
     const Vec2 panel_{16.0f, 196.0f};
-    renderer.FillPanel(panel_, {470.0f, 620.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
+    renderer.FillPanel(panel_, {520.0f, 860.0f}, {0.04f, 0.05f, 0.07f, 0.92f},
                        {0.45f, 0.70f, 0.80f, 1.0f});
 
-    char line_[160];
+    char line_[192];
     std::snprintf(line_, sizeof(line_), "AI INSPECTOR  [%d/%d]  ID %u  %s", m_AiInspectorIndex + 1,
                   static_cast<int>(enemies_.size()), snap_.EntityId,
                   Graveweight::AiBehaviorName(snap_.Behavior));
@@ -1098,10 +1098,11 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     for (i32 i_ = 0; i_ < Graveweight::kAiBehaviorCount; ++i_) {
         const Graveweight::AiCandidateEval& eval_ = snap_.Candidates[i_];
         if (eval_.Eligible)
-            std::snprintf(line_, sizeof(line_), "%-9s  %.2f", Graveweight::AiBehaviorName(eval_.Behavior),
-                          eval_.Score);
+            std::snprintf(line_, sizeof(line_), "%-13s  %.2f  x%.2f  %.2f",
+                          Graveweight::AiBehaviorName(eval_.Behavior), eval_.BaseScore,
+                          eval_.Modifier, eval_.Score);
         else
-            std::snprintf(line_, sizeof(line_), "%-9s  --  %s",
+            std::snprintf(line_, sizeof(line_), "%-13s  --  %s",
                           Graveweight::AiBehaviorName(eval_.Behavior),
                           Graveweight::AiRejectReasonName(eval_.Reject));
         const Vec4 color_ = eval_.Behavior == snap_.Behavior ? Vec4{0.95f, 0.86f, 0.40f, 1.0f}
@@ -1158,6 +1159,39 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
     std::snprintf(line_, sizeof(line_), "SELECTED %s",
                   snap_.SelectedAttackName != nullptr ? snap_.SelectedAttackName : "None");
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.95f, 0.86f, 0.40f, 1.0f}, 1);
+    y_ += 20.0f;
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), "AI INSPECTOR — PERSONALITY",
+                  {0.70f, 0.90f, 0.95f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "PERSONALITY %s  %s",
+                  snap_.PersonalityName != nullptr ? snap_.PersonalityName : "",
+                  snap_.PersonalityIdentity != nullptr ? snap_.PersonalityIdentity : "");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "AGG %.2f  COU %.2f  GRD %.2f  PAT %.2f", snap_.Aggression,
+                  snap_.Courage, snap_.Greed, snap_.Patience);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "MOB %.2f  SLF %.2f  OPN %.2f", snap_.Mobility,
+                  snap_.SelfPreservation, snap_.OpeningExploitation);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.85f, 0.85f, 0.80f, 1.0f}, 1);
+    y_ += 16.0f;
+    if (snap_.FearDrivenRetreat)
+        std::snprintf(line_, sizeof(line_), "DANGER %.2f  ENTER %.2f  EXIT %.2f  LATCH %s",
+                      snap_.Danger, snap_.RetreatEnterThreshold, snap_.RetreatExitThreshold,
+                      snap_.RetreatLatched ? "YES" : "NO");
+    else
+        std::snprintf(line_, sizeof(line_), "DANGER %.2f  RETREAT DISABLED  LATCH NO", snap_.Danger);
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.90f, 0.82f, 0.45f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "RECENT DMG %.1f  RETREAT %.2fs  REENGAGE %.2fs  CORNER %s",
+                  snap_.RecentDamage, snap_.RetreatElapsed, snap_.ReengageCooldownRemaining,
+                  snap_.RetreatCornered ? "YES" : "NO");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
+    y_ += 16.0f;
+    std::snprintf(line_, sizeof(line_), "STA THREAT %.2f  STA DANGER %.2f  EXHAUSTED %s",
+                  snap_.StaminaThreat, snap_.StaminaDanger, snap_.Exhausted ? "YES" : "NO");
+    DrawDebugText(renderer, panel_ + Vec2(12.0f, y_), line_, {0.82f, 0.82f, 0.76f, 1.0f}, 1);
     y_ += 20.0f;
     DrawDebugText(renderer, panel_ + Vec2(12.0f, y_),
                   "F9/F10 CYCLE   F8 CLOSE   F11 WORLD DEBUG", {0.60f, 0.70f, 0.75f, 1.0f}, 1);

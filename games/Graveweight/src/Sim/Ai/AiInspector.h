@@ -3,6 +3,7 @@
 // Read-only AI Inspector snapshot. Capturing this view never writes simulation state.
 
 #include "Sim/Ai/AiCombat.h"
+#include "Sim/Ai/AiPersonality.h"
 #include "Sim/Ai/AiRuntime.h"
 #include "Sim/Entity.h"
 
@@ -66,6 +67,29 @@ struct AiInspectorSnapshot {
     Emerald::Vec2 CombatDestination{};
     Emerald::Vec2 RepositionCandidates[kAiRepositionCandidateCount]{};
     bool RepositionValid[kAiRepositionCandidateCount]{};
+    const char* PersonalityName = "";
+    const char* PersonalityIdentity = "";
+    f32 Aggression = 0.0f;
+    f32 Courage = 0.0f;
+    f32 Greed = 0.0f;
+    f32 Patience = 0.0f;
+    f32 Mobility = 0.0f;
+    f32 SelfPreservation = 0.0f;
+    f32 OpeningExploitation = 0.0f;
+    f32 Danger = 0.0f;
+    f32 RecentDamage = 0.0f;
+    f32 StaminaThreat = 0.0f;
+    f32 StaminaDanger = 0.0f;
+    bool Exhausted = false;
+    f32 RetreatEnterThreshold = 1.0f;
+    f32 RetreatExitThreshold = 0.0f;
+    f32 RetreatElapsed = 0.0f;
+    f32 ReengageCooldownRemaining = 0.0f;
+    bool FearDrivenRetreat = false;
+    bool RetreatLatched = false;
+    bool RetreatCornered = false;
+    bool HasRetreatDestination = false;
+    Emerald::Vec2 RetreatDestination{};
     AiCandidateEval Candidates[kAiBehaviorCount]{};
     AttackCandidateEval AttackCandidates[kAiMaxAttacks]{};
 };

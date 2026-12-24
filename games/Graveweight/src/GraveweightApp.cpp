@@ -22,6 +22,8 @@
 
 #include <Emerald/Math/Math.h>
 
+#include "Anim/KnightAnim.h"
+#include "Anim/LocalAnim.h"
 #include "InputMap.h"
 #include "ServiceUi.h"
 
@@ -288,6 +290,9 @@ void GraveweightApp::OnStart()
     m_Camera.SetZoom(1.0f);
     m_Camera.SetPixelSnap(true);
     m_Arena.BeginRun();
+    m_HadBackpack = m_Arena.GetPlayer().m_Inventory.HasBackpack();
+    m_KnightWasAlive = m_Arena.GetPlayer().m_Alive;
+    m_KnightPose = Graveweight::EvaluateKnightPose(MakeKnightAnimInput());
     m_RunEpochSeen = m_Arena.GetRunEpoch();
     SyncCameraToWorld();
     m_Camera.SetPosition(m_Arena.GetPlayer().m_Body.Position);
@@ -440,6 +445,7 @@ void GraveweightApp::OnFixedUpdate(f32 dt)
     if (m_ShowInventory && !m_Arena.IsInventoryOpen())
         m_ShowInventory = false;
     PlayEvents();
+    UpdateKnightAnim(dt);
     UpdateFx(dt);
     m_DustCooldown = std::max(0.0f, m_DustCooldown - dt);
     for (const Entity& enemy_ : m_Arena.GetEnemies()) {
@@ -468,6 +474,11 @@ void GraveweightApp::OnUpdate(f32 /*deltaSeconds*/)
         m_LightAttackLatch = false;
         m_HeavyAttackLatch = false;
         m_ShowInventory = false;
+        m_PackDropping = false;
+        m_PackPickingUp = false;
+        m_PackAnimTime = 0.0f;
+        m_KnightClipTime = 0.0f;
+        m_HadBackpack = m_Arena.GetPlayer().m_Inventory.HasBackpack();
     }
 
     const bool runMenu_ = m_Arena.IsDescentOpen() || m_Arena.IsRunDeceased();
@@ -490,6 +501,12 @@ void GraveweightApp::OnUpdate(f32 /*deltaSeconds*/)
         m_Camera.Snap();
         m_ShowInventory = false;
         m_Arena.SetInventoryOpen(false);
+        m_PackDropping = false;
+        m_PackPickingUp = false;
+        m_PackAnimTime = 0.0f;
+        m_KnightClipTime = 0.0f;
+        m_HadBackpack = m_Arena.GetPlayer().m_Inventory.HasBackpack();
+        m_KnightPose = Graveweight::EvaluateKnightPose(MakeKnightAnimInput());
     }
     if (!m_Paused && GetInput().WasActionPressed("ToggleMinimapReveal"))
         m_RevealMinimapRoles = !m_RevealMinimapRoles;
@@ -594,8 +611,29 @@ void GraveweightApp::PlayEvents()
     m_Arena.ClearEvents();
 }
 
+void GraveweightApp::LoadLocalAnims()
+{
+    m_LocalAnimDir = Graveweight::FindLocalAnimDir();
+    m_LocalSprites.clear();
+    std::error_code error_;
+    if (!std::filesystem::exists(m_LocalAnimDir, error_))
+        return;
+
+    const auto loadIfPresent_ = [&](const std::string& fileName_) {
+        if (!Graveweight::LocalAnimFramePresent(m_LocalAnimDir, fileName_))
+            return;
+        const std::filesystem::path path_ = m_LocalAnimDir / fileName_;
+        m_LocalSprites[fileName_] = GetAssets().Load<Emerald::Texture>(
+            path_.string(), {.Filter = Emerald::TextureFilter::Nearest});
+    };
+
+    for (const std::string& fileName_ : Graveweight::ExpectedKnightAnimFiles())
+        loadIfPresent_(fileName_);
+}
+
 void GraveweightApp::LoadArt()
 {
+    LoadLocalAnims();
     const std::filesystem::path root_ = FindPhase0Root();
     std::ifstream manifest_(root_ / "manifest.json");
     if (!manifest_)
@@ -633,6 +671,161 @@ const Emerald::Texture* GraveweightApp::FindSprite(const std::string& path)
     return &texture_;
 }
 
+const Emerald::Texture* GraveweightApp::FindLocalSprite(const std::string& fileName)
+{
+    const auto found_ = m_LocalSprites.find(fileName);
+    if (found_ == m_LocalSprites.end() || !found_->second)
+        return nullptr;
+    const Emerald::Texture& texture_ = *found_->second;
+    const auto info_ = GetAssets().GetInfo(found_->second.GetId());
+    if (info_ && info_->Placeholder)
+        return nullptr;
+    if (texture_.GetWidth() == 0 || texture_.GetHeight() == 0)
+        return nullptr;
+    return &texture_;
+}
+
+Graveweight::KnightAnimInput GraveweightApp::MakeKnightAnimInput() const
+{
+    const Entity& player_ = m_Arena.GetPlayer();
+    Graveweight::KnightAnimInput input_{};
+    input_.Phase = player_.m_Combat.Phase;
+    input_.PhaseTime = player_.m_Combat.PhaseTime;
+    input_.PhaseDuration = Graveweight::KnightPhaseDuration(player_.m_Combat, player_.Stats());
+    input_.ClipTime = (m_PackDropping || m_PackPickingUp) ? m_PackAnimTime : m_KnightClipTime;
+    input_.Tier = player_.Stats().Tier;
+    input_.Facing = player_.m_Body.Facing;
+    input_.HeavyAttack = player_.m_Combat.HeavyAttack;
+    input_.Blocking = player_.m_Combat.Blocking;
+    input_.Alive = player_.m_Alive;
+    input_.PackDropping = m_PackDropping;
+    input_.PackPickingUp = m_PackPickingUp;
+    input_.HasShield = player_.m_Inventory.GetEquipped(EquipSlot::Offhand) == ItemId::Shield;
+    input_.HasBackpack = player_.m_Inventory.HasBackpack();
+    input_.HasWeapon = player_.m_Inventory.GetEquipped(EquipSlot::Weapon) != ItemId::None;
+    return input_;
+}
+
+void GraveweightApp::UpdateKnightAnim(f32 dt)
+{
+    const Entity& player_ = m_Arena.GetPlayer();
+    const bool hasPack_ = player_.m_Inventory.HasBackpack();
+    if (m_HadBackpack && !hasPack_) {
+        m_PackDropping = true;
+        m_PackPickingUp = false;
+        m_PackAnimTime = 0.0f;
+    } else if (!m_HadBackpack && hasPack_) {
+        m_PackPickingUp = true;
+        m_PackDropping = false;
+        m_PackAnimTime = 0.0f;
+    }
+    m_HadBackpack = hasPack_;
+
+    if (m_PackDropping || m_PackPickingUp) {
+        m_PackAnimTime += dt;
+        const Graveweight::KnightClip clip_ =
+            m_PackDropping ? Graveweight::KnightClip::DropPack : Graveweight::KnightClip::PickupPack;
+        const f32 duration_ = static_cast<f32>(Graveweight::KnightClipFrameCount(clip_)) /
+                              Graveweight::KnightClipFps(clip_);
+        if (m_PackAnimTime >= duration_) {
+            m_PackDropping = false;
+            m_PackPickingUp = false;
+            m_PackAnimTime = 0.0f;
+        }
+    }
+
+    if (player_.m_Combat.Phase != m_KnightPhaseSeen || player_.m_Alive != m_KnightWasAlive) {
+        m_KnightClipTime = 0.0f;
+        m_KnightPhaseSeen = player_.m_Combat.Phase;
+        m_KnightWasAlive = player_.m_Alive;
+    } else {
+        m_KnightClipTime += dt;
+    }
+
+    m_KnightPose = Graveweight::EvaluateKnightPose(MakeKnightAnimInput());
+}
+
+void GraveweightApp::DrawAttachedSprite(Emerald::Renderer2D& renderer, const Emerald::Texture* texture,
+                                       Vec2 feet, Vec2 offset, bool flipX, Vec4 tint, Vec4 fallback)
+{
+    const Vec2 at_ = feet + offset;
+    if (texture != nullptr) {
+        renderer.DrawSprite(*texture, at_,
+                            {.Origin = {0.5f, 0.5f}, .Tint = tint, .FlipX = flipX, .PixelSnap = true});
+        return;
+    }
+    renderer.FillRect(at_ - Vec2(6.0f, 6.0f), {12.0f, 12.0f}, fallback);
+}
+
+void GraveweightApp::DrawKnight(Emerald::Renderer2D& renderer, const Entity& entity, Vec4 tint)
+{
+    const bool armored_ = entity.m_Inventory.GetEquipped(EquipSlot::Armor) != ItemId::None;
+    const Graveweight::KnightFacing idleFacing_ =
+        Graveweight::ResolveKnightFacing(entity.m_Body.Facing, Graveweight::KnightClip::Idle);
+    Graveweight::KnightPose pose_ = m_KnightPose;
+    if (entity.m_Kind != EntityKind::Player) {
+        Graveweight::KnightAnimInput input_{};
+        input_.Phase = entity.m_Combat.Phase;
+        input_.Facing = entity.m_Body.Facing;
+        input_.Alive = entity.m_Alive;
+        input_.Tier = entity.Stats().Tier;
+        pose_ = Graveweight::EvaluateKnightPose(input_);
+    }
+
+    const std::string localName_ = Graveweight::KnightFrameFileName(pose_);
+    const Emerald::Texture* local_ = localName_.empty() ? nullptr : FindLocalSprite(localName_);
+    const bool useLocal_ = pose_.Clip != Graveweight::KnightClip::Idle && local_ != nullptr;
+    const std::string bodyPath_ =
+        Graveweight::ResolveKnightBodySprite(pose_, useLocal_, armored_, idleFacing_);
+    const bool flipX_ = useLocal_ ? pose_.Facing.FlipX : idleFacing_.FlipX;
+    const Vec2 feet_ = entity.m_Body.Position;
+
+    const auto drawBody_ = [&]() {
+        if (useLocal_) {
+            renderer.DrawSprite(*local_, feet_,
+                                {.Origin = pose_.Origin,
+                                 .Tint = tint,
+                                 .FlipX = flipX_,
+                                 .PixelSnap = pose_.PixelSnap});
+            return;
+        }
+        DrawSpriteOrFallback(renderer, bodyPath_, feet_, Graveweight::kKnightFeetOrigin,
+                             {0.35f, 0.62f, 0.95f, 1.0f}, flipX_, 0.0f, tint);
+    };
+
+    const Emerald::Texture* backpack_ =
+        FindSprite(PackSprite(entity.m_Inventory.GetBackpackSpec().Kind));
+    const char* weaponPath_ = ItemSprite(entity.m_Inventory.GetEquipped(EquipSlot::Weapon));
+    const Emerald::Texture* weapon_ = weaponPath_[0] != '\0' ? FindSprite(weaponPath_) : nullptr;
+    const Emerald::Texture* shieldLocal_ = FindLocalSprite("item_shield_kite.png");
+    if (shieldLocal_ == nullptr)
+        shieldLocal_ = FindLocalSprite("knight_heavy_shield.png");
+    const Emerald::Texture* shield_ =
+        shieldLocal_ != nullptr ? shieldLocal_ : FindSprite("items/item_shield_kite.png");
+
+    if (pose_.DrawBackpack && !pose_.Layers.BackpackInFront)
+        DrawAttachedSprite(renderer, backpack_, feet_, pose_.BackpackOffset, flipX_, tint,
+                           {0.55f, 0.38f, 0.18f, 1.0f});
+    if (pose_.DrawWeapon && !pose_.Layers.WeaponInFront)
+        DrawAttachedSprite(renderer, weapon_, feet_, pose_.WeaponOffset, flipX_, tint,
+                           {0.70f, 0.72f, 0.78f, 1.0f});
+    if (pose_.DrawShield && !pose_.Layers.ShieldInFront)
+        DrawAttachedSprite(renderer, shield_, feet_, pose_.ShieldOffset, flipX_, tint,
+                           {0.62f, 0.66f, 0.78f, 1.0f});
+
+    drawBody_();
+
+    if (pose_.DrawShield && pose_.Layers.ShieldInFront)
+        DrawAttachedSprite(renderer, shield_, feet_, pose_.ShieldOffset, flipX_, tint,
+                           {0.62f, 0.66f, 0.78f, 1.0f});
+    if (pose_.DrawWeapon && pose_.Layers.WeaponInFront)
+        DrawAttachedSprite(renderer, weapon_, feet_, pose_.WeaponOffset, flipX_, tint,
+                           {0.70f, 0.72f, 0.78f, 1.0f});
+    if (pose_.DrawBackpack && pose_.Layers.BackpackInFront)
+        DrawAttachedSprite(renderer, backpack_, feet_, pose_.BackpackOffset, flipX_, tint,
+                           {0.55f, 0.38f, 0.18f, 1.0f});
+}
+
 void GraveweightApp::DrawSpriteOrFallback(Emerald::Renderer2D& renderer, const std::string& path,
                                          Vec2 position, Vec2 origin, Vec4 fallback, bool flipX,
                                          f32 rotation, Vec4 tint, Vec2 scale)
@@ -663,6 +856,11 @@ void GraveweightApp::SpawnFx(Graveweight::SimEventKind kind, Vec2 position, f32 
         m_Fx.push_back(burst_);
         burst_.Sprite = amount >= 12.0f ? "fx/fx_blood_burst_heavy.png" : "fx/fx_blood_burst_small.png";
         m_Fx.push_back(burst_);
+        burst_.Sprite = "fx/fx_hit_spark.png";
+        burst_.Life = 0.16f;
+        burst_.Position = position + Vec2(6.0f, -10.0f);
+        m_Fx.push_back(burst_);
+        burst_.Position = position;
         break;
     case Graveweight::SimEventKind::Death:
         burst_.Sprite = "fx/fx_blood_burst_heavy.png";
@@ -684,9 +882,17 @@ void GraveweightApp::SpawnFx(Graveweight::SimEventKind kind, Vec2 position, f32 
         burst_.Sprite = "fx/fx_shockwave_ring.png";
         burst_.Life = 0.32f;
         m_Fx.push_back(burst_);
+        burst_.Sprite = "fx/fx_hit_spark.png";
+        burst_.Life = 0.18f;
+        m_Fx.push_back(burst_);
         break;
     case Graveweight::SimEventKind::Dodge:
         burst_.Sprite = "fx/fx_dust_puff.png";
+        m_Fx.push_back(burst_);
+        burst_.Sprite = "fx/fx_slash_light.png";
+        burst_.Life = 0.18f;
+        burst_.Rotation = std::atan2(m_Arena.GetPlayer().m_Body.Facing.y,
+                                     m_Arena.GetPlayer().m_Body.Facing.x);
         m_Fx.push_back(burst_);
         break;
     default:
@@ -972,8 +1178,11 @@ void GraveweightApp::DrawWorld(Emerald::Renderer2D& renderer)
                 tint_ = {0.90f, 0.88f, 0.78f, tint_.w};
             else if (tier_ == Graveweight::ArmorTier::Heavy)
                 tint_ = {0.78f, 0.80f, 0.86f, tint_.w};
-            DrawSpriteOrFallback(renderer, sprite_, entity_.m_Body.Position, {0.5f, 47.0f / 48.0f},
-                                 fallback_, face_.FlipX, 0.0f, tint_);
+            if (entity_.m_Kind == EntityKind::Player)
+                DrawKnight(renderer, entity_, tint_);
+            else
+                DrawSpriteOrFallback(renderer, sprite_, entity_.m_Body.Position, {0.5f, 47.0f / 48.0f},
+                                     fallback_, face_.FlipX, 0.0f, tint_);
             if (entity_.m_Alive && entity_.m_Combat.Phase == ActionPhase::Active) {
                 const bool heavy_ = entity_.m_Combat.CurrentAttack.Heavy;
                 const bool thrust_ =
@@ -1057,7 +1266,7 @@ void GraveweightApp::DrawAiInspector(Emerald::Renderer2D& renderer)
         return;
 
     const Emerald::Vec2i window_ = GetWindowSize();
-    const f32 hudBottom_ = 8.0f + (m_Arena.IsDungeonMode() ? 176.0f : 168.0f);
+    const f32 hudBottom_ = 8.0f + (m_Arena.IsDungeonMode() ? 176.0f : 200.0f);
     const f32 margin_ = 8.0f;
     const f32 padX_ = 12.0f;
     const f32 padY_ = 8.0f;
@@ -1345,7 +1554,7 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
     const Graveweight::WeightStats stats_ = m_Arena.GetPlayerStats();
     const Emerald::Vec2i window_ = GetWindowSize();
 
-    renderer.FillPanel({8.0f, 8.0f}, {620.0f, m_Arena.IsDungeonMode() ? 176.0f : 168.0f},
+    renderer.FillPanel({8.0f, 8.0f}, {620.0f, m_Arena.IsDungeonMode() ? 176.0f : 200.0f},
                        {0.05f, 0.05f, 0.06f, 0.82f}, {0.45f, 0.40f, 0.32f, 1.0f});
     DrawDebugText(renderer, {16.0f, 14.0f}, "HEALTH", {0.90f, 0.45f, 0.40f, 1.0f}, 1);
     renderer.DrawMeter({80.0f, 14.0f}, {200.0f, 10.0f}, player_.m_Health / player_.m_MaxHealth,
@@ -1403,6 +1612,20 @@ void GraveweightApp::DrawHud(Emerald::Renderer2D& renderer)
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
     DrawDebugText(renderer, {16.0f, 144.0f}, "PAD LS/RS  RT LIGHT  LT HEAVY  A DODGE  Y BLOCK  RB SWAP",
                   {0.70f, 0.70f, 0.68f, 1.0f}, 1);
+    if (!m_Arena.IsDungeonMode()) {
+        const char* dodgeName_ = Graveweight::KnightClipName(
+            Graveweight::DodgeClipForTier(stats_.Tier));
+        const std::string localName_ = Graveweight::KnightFrameFileName(m_KnightPose);
+        const bool localReady_ = !localName_.empty() && FindLocalSprite(localName_) != nullptr;
+        const std::string animLine_ =
+            std::string("ANIM ") + Graveweight::KnightClipName(m_KnightPose.Clip) + "  " +
+            m_KnightPose.Facing.Suffix + (m_KnightPose.Facing.FlipX ? " FLIP" : "") + "  F" +
+            std::to_string(m_KnightPose.SourceFrame) + (localReady_ ? "  LOCAL" : "  IDLE FALLBACK");
+        DrawDebugText(renderer, {16.0f, 160.0f}, animLine_, {0.95f, 0.86f, 0.45f, 1.0f}, 1);
+        const std::string sandboxLine_ =
+            std::string("F6 SANDBOX  DODGE ") + dodgeName_ + "  X SHIELD  F DROP PACK  E PICKUP  RMB HEAVY";
+        DrawDebugText(renderer, {16.0f, 176.0f}, sandboxLine_, {0.70f, 0.78f, 0.90f, 1.0f}, 1);
+    }
         if (m_Arena.IsDungeonMode()) {
         const i32 room_ = m_Arena.FindRoomAt(m_Arena.GetPlayer().m_Body.Position);
         if (room_ >= 0) {

@@ -24,6 +24,11 @@ compile_commands.json
 .DS_Store
 Thumbs.db
 
+# Private Graveweight animation frames. Paid art stays local and uncommitted.
+games/Graveweight/assets/local_anim/
+**/assets/local_anim/
+assets/local_anim/
+
 # Runtime
 imgui.ini
 # Values saved from the Tweaks panel: local tuning (copy the good ones back into the code)

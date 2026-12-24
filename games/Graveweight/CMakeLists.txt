@@ -2,6 +2,8 @@
 # Simulation lives in GraveweightCore so headless tests can run without a window or GPU.
 
 add_library(GraveweightCore STATIC
+    src/Anim/KnightAnim.cpp
+    src/Anim/LocalAnim.cpp
     src/Sim/Ai/Ai.cpp
     src/Sim/Ai/AiCombat.cpp
     src/Sim/Ai/AiPerception.cpp
@@ -57,6 +59,7 @@ if(EMERALD_BUILD_TESTS)
         tests/CombatTests.cpp
         tests/InputTests.cpp
         tests/InventoryTests.cpp
+        tests/KnightAnimTests.cpp
         tests/Phase12Tests.cpp
         tests/Phase12bTests.cpp
         tests/Phase13Tests.cpp

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <Emerald/Emerald.h>
 
+#include "Anim/KnightAnim.h"
 #include "InputMap.h"
 #include "RunUi.h"
 #include "ServiceUi.h"
@@ -58,6 +60,14 @@ private:
     void SpawnFx(Graveweight::SimEventKind kind, Emerald::Vec2 position, f32 amount);
     void UpdateFx(f32 dt);
     [[nodiscard]] const Emerald::Texture* FindSprite(const std::string& path);
+    [[nodiscard]] const Emerald::Texture* FindLocalSprite(const std::string& fileName);
+    void LoadLocalAnims();
+    void UpdateKnightAnim(f32 dt);
+    [[nodiscard]] Graveweight::KnightAnimInput MakeKnightAnimInput() const;
+    void DrawKnight(Emerald::Renderer2D& renderer, const Graveweight::Entity& entity, Emerald::Vec4 tint);
+    void DrawAttachedSprite(Emerald::Renderer2D& renderer, const Emerald::Texture* texture,
+                            Emerald::Vec2 feet, Emerald::Vec2 offset, bool flipX, Emerald::Vec4 tint,
+                            Emerald::Vec4 fallback);
     void DrawSpriteOrFallback(Emerald::Renderer2D& renderer, const std::string& path,
                               Emerald::Vec2 position, Emerald::Vec2 origin, Emerald::Vec4 fallback,
                               bool flipX = false, f32 rotation = 0.0f,
@@ -104,6 +114,16 @@ private:
     Emerald::Sound m_Loot;
     Emerald::Sound m_Hurt;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_Sprites;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_LocalSprites;
+    std::filesystem::path m_LocalAnimDir;
+    Graveweight::KnightPose m_KnightPose{};
+    f32 m_KnightClipTime = 0.0f;
+    f32 m_PackAnimTime = 0.0f;
+    bool m_PackDropping = false;
+    bool m_PackPickingUp = false;
+    bool m_HadBackpack = true;
+    bool m_KnightWasAlive = true;
+    Graveweight::ActionPhase m_KnightPhaseSeen = Graveweight::ActionPhase::Idle;
     struct FxBurst {
         std::string Sprite;
         Emerald::Vec2 Position{};

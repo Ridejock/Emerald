@@ -123,6 +123,32 @@ selected pack item.
 The default boot is a seeded dungeon floor. `F6` returns to the original arena encounter used by
 the Phase 0–1.2 combat tests.
 
+## Local knight animations
+
+Approved knight animation frames stay private and uncommitted. Drop the RGBA PNGs into
+`assets/local_anim/` next to the executable (or the working directory). A Release build looks
+in `build/release/bin/assets/local_anim/`. Override the folder with `GRAVEWEIGHT_ANIM_DIR`.
+Missing frames fall back to the existing static idle sprites, so public builds and CI stay
+green without private art.
+
+Expected filename stems:
+
+- `knight_heavy_attack_heavy_s_00..03`
+- `knight_heavy_dodge_roll_e_00..03`
+- `knight_heavy_dodge_hop_e_00..02`
+- `knight_heavy_dodge_braced_e_00..01`
+- `knight_heavy_dodge_braced_s_00..01`
+- `knight_heavy_hit_s_00..01`
+- `knight_heavy_death_se_00..03`
+- `knight_heavy_drop_pack_s_00..02`
+
+Optional shield overlays: `item_shield_kite.png` or `knight_heavy_shield.png`.
+
+In the F6 sandbox, `1` / `2` / `3` switch loadouts, pick up extra loot to reach Overloaded,
+`RMB` plays the heavy attack, `Space` plays roll / hop / braced guard by weight tier, `X`
+toggles the kite shield, `F` drops the pack, and `E` picks it back up. The HUD reports the
+current clip, direction, frame, and whether local art or the idle fallback is drawing.
+
 ## Systems
 
 Phase 0 is split so later work can extend the signature mechanic without rewriting the core:

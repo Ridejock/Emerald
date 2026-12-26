@@ -22,6 +22,25 @@ enum class Formation : u8 { Line, Column, Limbered, Deployed };
 enum class BattlePhase : u8 { Planning, Resolving, Finished };
 enum class Arc : u8 { Front, Flank, Rear };
 enum class MapEdge : u8 { West, East, North, South };
+enum class OrderKind : u8 { Hold, Move, Face, Form, Fire, Charge, Rally, Withdraw };
+enum class BrigadeOrderKind : u8 { Advance, Defend, HoldReserve, Withdraw };
+enum class ActionKind : u8 { None, Hold, Move, Rotate, Form, Fire, Charge, Rally, Withdraw };
+enum class EventKind : u8 {
+    OrdersCommitted,
+    TickStarted,
+    ActionStarted,
+    ActionCompleted,
+    MoveAccepted,
+    MoveBlocked,
+    Conflict,
+    Stalled,
+    FacingChanged,
+    FormationChanged,
+    VisibilityUpdated,
+    TickEnded,
+    PlanningStarted,
+    OrderRejected
+};
 
 inline constexpr i32 kFacingCount = 6;
 inline constexpr i32 kSchemaVersion = 1;
@@ -30,10 +49,17 @@ inline constexpr i32 kSchemaVersion = 1;
 [[nodiscard]] const char* UnitTypeName(UnitType type);
 [[nodiscard]] const char* FormationName(Formation formation);
 [[nodiscard]] const char* MapEdgeName(MapEdge edge);
+[[nodiscard]] const char* OrderKindName(OrderKind kind);
+[[nodiscard]] const char* BrigadeOrderKindName(BrigadeOrderKind kind);
+[[nodiscard]] const char* ActionKindName(ActionKind kind);
+[[nodiscard]] const char* EventKindName(EventKind kind);
+[[nodiscard]] const char* BattlePhaseName(BattlePhase phase);
 
 [[nodiscard]] bool ParseTerrain(const char* name, Terrain& terrain);
 [[nodiscard]] bool ParseUnitType(const char* name, UnitType& type);
 [[nodiscard]] bool ParseFormation(const char* name, Formation& formation);
 [[nodiscard]] bool ParseMapEdge(const char* name, MapEdge& edge);
+[[nodiscard]] bool ParseOrderKind(const char* name, OrderKind& kind);
+[[nodiscard]] bool ParseBrigadeOrderKind(const char* name, BrigadeOrderKind& kind);
 
 } // namespace NationUnborn

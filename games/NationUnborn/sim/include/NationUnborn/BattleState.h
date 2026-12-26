@@ -1,19 +1,28 @@
 #pragma once
 
-// Immutable initial battle state built from validated rules and a scenario.
-// M1 constructs turn-0 planning state only. No tick resolution lives here.
+// Authoritative battle state. M1 constructed turn-0 planning state. M2 adds
+// WEGO orders, action progress, fog memory, and the event log. Mutation goes
+// through Battle so planning drafts cannot silently rewrite unit positions.
 
 #include <string>
 #include <vector>
 
+#include <optional>
+
+#include "NationUnborn/Events.h"
+#include "NationUnborn/Fog.h"
 #include "NationUnborn/Hash.h"
 #include "NationUnborn/Hex.h"
+#include "NationUnborn/Orders.h"
 #include "NationUnborn/RulesProfile.h"
 #include "NationUnborn/Scenario.h"
 #include "NationUnborn/Types.h"
 #include "NationUnborn/Validation.h"
 
 namespace NationUnborn {
+
+class Battle;
+struct BattleStateAccess;
 
 struct UnitState {
     i32 m_Id = 0;
@@ -37,6 +46,17 @@ struct UnitState {
     bool m_Destroyed = false;
     bool m_Surrendered = false;
     bool m_Withdrawn = false;
+    ActionKind m_Action = ActionKind::None;
+    i32 m_ActionDuration = 0;
+    i32 m_FaceTarget = 0;
+    Formation m_FormTarget = Formation::Line;
+    std::vector<Hex> m_Path;
+    i32 m_PathIndex = 0;
+    i32 m_ConsecutiveBlocks = 0;
+    bool m_Stalled = false;
+    std::optional<i32> m_FinalFacing;
+    std::vector<UnitOrder> m_Orders;
+    std::vector<UnitOrder> m_Standing;
 };
 
 struct BrigadeState {
@@ -46,6 +66,7 @@ struct BrigadeState {
     i32 m_CommanderRating = 0;
     Hex m_Objective{};
     std::string m_Stance;
+    BrigadeOrder m_Order{};
 };
 
 class BattleState {
@@ -64,11 +85,15 @@ public:
     [[nodiscard]] const std::vector<UnitState>& GetUnits() const { return m_Units; }
     [[nodiscard]] const std::vector<BrigadeState>& GetBrigades() const { return m_Brigades; }
     [[nodiscard]] const ObjectiveDef& GetObjective() const { return m_Objective; }
+    [[nodiscard]] const std::vector<BattleEvent>& GetEvents() const { return m_Events; }
     [[nodiscard]] const UnitState* FindUnit(i32 id) const;
     [[nodiscard]] const UnitState* UnitAt(Hex hex) const;
+    [[nodiscard]] bool SideCommitted(i32 side) const;
 
 private:
     friend struct BattleStateFactory;
+    friend class Battle;
+    friend struct BattleStateAccess;
     i32 m_Turn = 0;
     i32 m_Tick = 0;
     BattlePhase m_Phase = BattlePhase::Planning;
@@ -83,6 +108,15 @@ private:
     std::vector<UnitState> m_Units;
     std::vector<BrigadeState> m_Brigades;
     ObjectiveDef m_Objective{};
+    std::vector<BattleEvent> m_Events;
+    OrderSet m_DraftA{};
+    OrderSet m_DraftB{};
+    bool m_HasDraftA = false;
+    bool m_HasDraftB = false;
+    bool m_CommittedA = false;
+    bool m_CommittedB = false;
+    std::vector<RememberedContact> m_MemoryA;
+    std::vector<RememberedContact> m_MemoryB;
 };
 
 struct BattleStateFactory {

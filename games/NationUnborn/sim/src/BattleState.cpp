@@ -20,10 +20,26 @@ const UnitState* BattleState::FindUnit(i32 id) const
 const UnitState* BattleState::UnitAt(Hex hex) const
 {
     for (const UnitState& unit_ : m_Units) {
+        if (unit_.m_Withdrawn || unit_.m_Destroyed)
+            continue;
         if (unit_.m_Hex == hex)
             return &unit_;
     }
     return nullptr;
+}
+
+bool BattleState::SideCommitted(i32 side) const
+{
+    std::vector<i32> ids_;
+    ids_.reserve(m_Scenario.m_Factions.size());
+    for (const FactionDef& faction_ : m_Scenario.m_Factions)
+        ids_.push_back(faction_.m_Id);
+    std::sort(ids_.begin(), ids_.end());
+    if (!ids_.empty() && side == ids_[0])
+        return m_CommittedA;
+    if (ids_.size() > 1 && side == ids_[1])
+        return m_CommittedB;
+    return false;
 }
 
 BattleState BattleStateFactory::Build(const RulesProfile& rules, const Scenario& scenario)
@@ -62,6 +78,10 @@ BattleState BattleStateFactory::Build(const RulesProfile& rules, const Scenario&
         unit_.m_Discipline = def_.m_Discipline;
         unit_.m_Ammo = def_.m_Ammo;
         unit_.m_Leadership = def_.m_Leadership;
+        UnitOrder hold_;
+        hold_.m_UnitId = unit_.m_Id;
+        hold_.m_Kind = OrderKind::Hold;
+        unit_.m_Standing.push_back(hold_);
         state_.m_Units.push_back(unit_);
     }
 
@@ -75,6 +95,9 @@ BattleState BattleStateFactory::Build(const RulesProfile& rules, const Scenario&
         brigade_.m_CommanderRating = def_.m_CommanderRating;
         brigade_.m_Objective = def_.m_Objective;
         brigade_.m_Stance = def_.m_Stance;
+        brigade_.m_Order.m_BrigadeId = def_.m_Id;
+        brigade_.m_Order.m_Kind = BrigadeOrderKind::Defend;
+        brigade_.m_Order.m_Objective = def_.m_Objective;
         for (const UnitState& unit_ : state_.m_Units) {
             if (unit_.m_Brigade == def_.m_Id)
                 brigade_.m_Members.push_back(unit_.m_Id);

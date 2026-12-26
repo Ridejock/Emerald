@@ -8,7 +8,7 @@ TEST(NationUnbornSimSmoke)
 {
     CHECK(NationUnborn::SimLibraryName() != nullptr);
     CHECK(std::strcmp(NationUnborn::SimLibraryName(), "NationUnbornSim") == 0);
-    CHECK(NationUnborn::SimScaffoldRevision() == 1);
+    CHECK(NationUnborn::SimScaffoldRevision() == 2);
 }
 
 TEST(NationUnbornSimLinksWithoutGraphics)

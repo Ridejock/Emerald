@@ -71,11 +71,15 @@ function(nation_unborn_set_warnings target)
 endfunction()
 
 add_library(NationUnbornSim STATIC
+    sim/src/Battle.cpp
     sim/src/BattleState.cpp
+    sim/src/Fog.cpp
     sim/src/Hash.cpp
     sim/src/Hex.cpp
     sim/src/Json.cpp
     sim/src/LoadUtil.cpp
+    sim/src/Movement.cpp
+    sim/src/Orders.cpp
     sim/src/Pathfinding.cpp
     sim/src/RulesProfile.cpp
     sim/src/Scenario.cpp
@@ -96,6 +100,8 @@ if(EMERALD_BUILD_TESTS)
         ${NATION_UNBORN_EMERALD_ROOT}/tests/TestMain.cpp
         tests/HexAndPathTests.cpp
         tests/IndependenceTests.cpp
+        tests/MovementAndFogTests.cpp
+        tests/OrderAndClockTests.cpp
         tests/ScenarioTests.cpp
         tests/SmokeTests.cpp
     )

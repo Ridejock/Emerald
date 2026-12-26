@@ -118,9 +118,16 @@ bool FactionSeesUnit(const BattleState& state, i32 side, const UnitState& unit)
 
 bool IsGlobalEvent(const BattleEvent& event)
 {
-    if (event.m_Kind == EventKind::BattleEnded || event.m_Kind == EventKind::ObjectiveHeld)
+    if (event.m_Kind == EventKind::BattleEnded)
         return true;
     return event.m_UnitId == 0 && event.m_OtherId == 0;
+}
+
+bool IsMovementStart(const BattleEvent& event)
+{
+    if (event.m_Kind != EventKind::ActionStarted)
+        return false;
+    return event.m_Code == "move" || event.m_Code == "withdraw" || event.m_Code == "rout";
 }
 
 bool RecordFactionEvent(const BattleState& state, i32 side, const BattleEvent& event,
@@ -131,10 +138,17 @@ bool RecordFactionEvent(const BattleState& state, i32 side, const BattleEvent& e
         return true;
 
     const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
-    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
     const bool unitOwn_ = unit_ != nullptr && unit_->m_Side == side;
-    const bool otherOwn_ = other_ != nullptr && other_->m_Side == side;
     const bool unitVisible_ = unit_ != nullptr && FactionSeesUnit(state, side, *unit_);
+
+    if (event.m_Kind == EventKind::ObjectiveHeld) {
+        if (unit_ != nullptr && !unitOwn_ && !unitVisible_)
+            recorded.m_UnitId = 0;
+        return true;
+    }
+
+    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
+    const bool otherOwn_ = other_ != nullptr && other_->m_Side == side;
     const bool otherVisible_ = other_ != nullptr && FactionSeesUnit(state, side, *other_);
 
     if (unit_ != nullptr && !unitOwn_ && !unitVisible_) {
@@ -157,6 +171,8 @@ bool RecordFactionEvent(const BattleState& state, i32 side, const BattleEvent& e
         recorded.m_Hex = Hex{};
         recorded.m_Amount = 0;
     }
+    if (unit_ != nullptr && !unitOwn_ && IsMovementStart(event))
+        recorded.m_Hex = unit_->m_Hex;
     return true;
 }
 

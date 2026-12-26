@@ -964,3 +964,123 @@ TEST(M3_02_HiddenAttackerFireDoesNotLeakIdentityOrHex)
     const ContentHash hashB_ = battle_.CanonicalHash();
     CHECK(hashA_ == hashB_);
 }
+
+TEST(M3_03_ObjectiveVictoryProducesReconciledReport)
+{
+    Battle hold_(BattleState{});
+    if (!StartCustom(
+            hold_, {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{12, 9}, 0, Formation::Line, 220),
+                    MakeUnit(201, 2, 21, UnitType::Infantry, Hex{20, 5}, 3, Formation::Line, 220)}))
+        return;
+    CHECK(CommitBoth(hold_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeHold(201)})));
+    hold_.RunUntilPlanningOrEnd();
+    CHECK(hold_.GetPhase() == BattlePhase::Planning);
+    CHECK(hold_.SetDraftOrders(MakeSideOrders(1, 1, {MakeHold(101)})).m_Ok);
+    CHECK(hold_.SetDraftOrders(MakeSideOrders(2, 1, {MakeHold(201)})).m_Ok);
+    CHECK(hold_.CommitSide(1));
+    CHECK(hold_.CommitSide(2));
+    hold_.RunUntilPlanningOrEnd();
+    CHECK(hold_.GetPhase() == BattlePhase::Finished);
+    CHECK(hold_.GetOutcome().m_Reason == "objective_held");
+    bool sawObjective_ = false;
+    for (const BattleEvent& event_ : hold_.State().GetEvents()) {
+        if (event_.m_Kind == EventKind::ObjectiveHeld) {
+            sawObjective_ = true;
+            CHECK(event_.m_UnitId == 101);
+            CHECK(event_.m_OtherId == 1);
+        }
+    }
+    CHECK(sawObjective_);
+    const BattleReport report_ = hold_.GetReport();
+    CHECK(report_.m_Reconciled);
+    CHECK(report_.m_AmmoNonNegative);
+    CHECK(report_.m_UnitSummariesMatchState);
+    CHECK(report_.m_EventsUseLiveIds);
+    CHECK(LedgerReconciles(report_));
+}
+
+TEST(M3_04_ObservedEnemyMoveStartHidesDestination)
+{
+    Battle battle_(BattleState{});
+    if (!StartCustom(
+            battle_,
+            {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 220),
+             MakeUnit(201, 2, 21, UnitType::Infantry, Hex{8, 5}, 0, Formation::Column, 220)}))
+        return;
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeMove(201, Hex{10, 5})})));
+    StepN(battle_, 1);
+    bool authDest_ = false;
+    for (const BattleEvent& event_ : battle_.State().GetEvents()) {
+        if (event_.m_Kind == EventKind::ActionStarted && event_.m_UnitId == 201 &&
+            event_.m_Code == "move") {
+            CHECK((event_.m_Hex == Hex{10, 5}));
+            authDest_ = true;
+        }
+    }
+    CHECK(authDest_);
+    bool ownDest_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(2)) {
+        if (event_.m_Kind == EventKind::ActionStarted && event_.m_UnitId == 201 &&
+            event_.m_Code == "move") {
+            CHECK((event_.m_Hex == Hex{10, 5}));
+            ownDest_ = true;
+        }
+    }
+    CHECK(ownDest_);
+    bool observed_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        if (event_.m_Kind == EventKind::ActionStarted && event_.m_UnitId == 201 &&
+            event_.m_Code == "move") {
+            CHECK((event_.m_Hex != Hex{10, 5}));
+            CHECK((event_.m_Hex == Hex{8, 5}));
+            observed_ = true;
+        }
+    }
+    CHECK(observed_);
+    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+}
+
+TEST(M3_04_ObjectiveHeldHidesUnseenEnemyUnitId)
+{
+    Battle battle_(BattleState{});
+    if (!StartCustom(
+            battle_,
+            {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Line, 220),
+             MakeUnit(201, 2, 21, UnitType::Infantry, Hex{12, 9}, 3, Formation::Line, 220)}))
+        return;
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeHold(201)})));
+    battle_.RunUntilPlanningOrEnd();
+    bool authHeld_ = false;
+    for (const BattleEvent& event_ : battle_.State().GetEvents()) {
+        if (event_.m_Kind == EventKind::ObjectiveHeld) {
+            CHECK(event_.m_UnitId == 201);
+            CHECK(event_.m_OtherId == 2);
+            authHeld_ = true;
+        }
+    }
+    CHECK(authHeld_);
+    bool factionHeld_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        if (event_.m_Kind == EventKind::ObjectiveHeld) {
+            CHECK(event_.m_UnitId == 0);
+            CHECK(event_.m_OtherId == 2);
+            factionHeld_ = true;
+        }
+        CHECK(event_.m_UnitId != 201);
+    }
+    CHECK(factionHeld_);
+    bool ownerHeld_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(2)) {
+        if (event_.m_Kind == EventKind::ObjectiveHeld) {
+            CHECK(event_.m_UnitId == 201);
+            ownerHeld_ = true;
+        }
+    }
+    CHECK(ownerHeld_);
+    CHECK(battle_.GetReport().m_EventsUseLiveIds);
+}

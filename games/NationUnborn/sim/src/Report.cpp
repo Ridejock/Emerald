@@ -5,6 +5,38 @@
 
 namespace NationUnborn {
 
+namespace {
+
+bool IsKnownSide(const BattleState& state, i32 side)
+{
+    for (const FactionDef& faction_ : state.GetScenario().m_Factions) {
+        if (faction_.m_Id == side)
+            return true;
+    }
+    return false;
+}
+
+bool EventIdsAreValid(const BattleState& state, const BattleEvent& event)
+{
+    if (event.m_Kind == EventKind::BattleEnded) {
+        if (event.m_UnitId != 0 && state.FindUnit(event.m_UnitId) == nullptr)
+            return false;
+        return event.m_OtherId == 0 || IsKnownSide(state, event.m_OtherId);
+    }
+    if (event.m_Kind == EventKind::ObjectiveHeld) {
+        if (event.m_UnitId != 0 && state.FindUnit(event.m_UnitId) == nullptr)
+            return false;
+        return event.m_OtherId == 0 || IsKnownSide(state, event.m_OtherId);
+    }
+    if (event.m_UnitId != 0 && state.FindUnit(event.m_UnitId) == nullptr)
+        return false;
+    if (event.m_OtherId != 0 && state.FindUnit(event.m_OtherId) == nullptr)
+        return false;
+    return true;
+}
+
+} // namespace
+
 BattleReport BuildBattleReport(const BattleState& state)
 {
     BattleReport report_;
@@ -75,10 +107,7 @@ BattleReport BuildBattleReport(const BattleState& state)
 
     report_.m_EventsUseLiveIds = true;
     for (const BattleEvent& event_ : state.GetEvents()) {
-        if (event_.m_UnitId != 0 && state.FindUnit(event_.m_UnitId) == nullptr)
-            report_.m_EventsUseLiveIds = false;
-        if (event_.m_Kind != EventKind::BattleEnded && event_.m_OtherId != 0 &&
-            state.FindUnit(event_.m_OtherId) == nullptr)
+        if (!EventIdsAreValid(state, event_))
             report_.m_EventsUseLiveIds = false;
     }
 

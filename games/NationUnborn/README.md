@@ -1,20 +1,21 @@
-# A Nation Unborn — M1 grid, content, and battle state
+# A Nation Unborn — M2 WEGO clock, orders, movement, and fog
 
-Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M1**:
-hex geometry, deterministic weighted pathfinding, versioned rules/scenario
-validation, initial battle state, and the synthetic bilateral fixture.
-There is no turn resolution, combat, AI, UI, or rendering in M1.
+Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M2**:
+the planning/commit/resolve clock, order validation, simultaneous movement,
+formation and facing timers, and faction-limited views. There is no combat
+resolution, AI, UI, or rendering in M2.
 
-Pinned Emerald engine revision: `393329de0613de7a5ff3026d69628dfaa9501f7c`
-(`main`, 2026-12-26, *NationUnborn M0.5: scaffolding and zero-SDL baseline (#72)*).
+Pinned Emerald engine revision: `418918875607a44ec45b029c4c709c6ec70cd0d2`
+(`main`, 2026-12-26, *NationUnborn M1: hex grid, content validation, and battle state. (#73)*).
 
-M0.5 PR #72 is already merged. Standalone configuration verification remains
+M1 PR #73 is already merged. Standalone configuration verification remains
 documented below.
 
 ## Locked M0 decisions
 
 1. The game lives at `games/NationUnborn/` inside `Ridejock/Emerald`.
-2. M0.5 was scaffolding only. M1 adds grid, content, and battle state.
+2. M0.5 was scaffolding only. M1 added grid, content, and battle state. M2
+   adds the WEGO clock, orders, movement, and fog.
 3. Future rendering uses batched hex sprites with polygon outlines. Rendering
    pipelines stay unchanged.
 4. Emerald enhancements stay additive and reusable.
@@ -69,6 +70,37 @@ Provisional gameplay numbers live in `content/rules/phase1_default_v1.json`.
 The synthetic 24×18 battlefield lives in
 `content/scenarios/synthetic_bilateral_v1.json`.
 
+## M2 WEGO rules
+
+- Planning drafts do not mutate unit positions. Invalid or foreign orders are
+  rejected with reason codes and do not commit.
+- Resolution starts only after both factions commit. A turn then runs exactly
+  `ticks_per_turn` ticks (`30` in the default profile) before the next planning
+  boundary. M2 has no terminal combat conditions.
+- Tick order is fixed: start/advance actions, collect movement intents from the
+  tick-start snapshot, resolve conflicts, apply accepted moves, finish rotate
+  and reform, recompute faction visibility, emit ordered events, advance the
+  tick. Units iterate by stable id. Destination groups iterate by `(q, r)`.
+- Movement duration is `ceil(ticks_per_hex * destination_cost * fatigue_modifier)`
+  using integer basis points. Fatigue modifier is
+  `1 + floor(fatigue / fatigue_move_step) * (fatigue_move_penalty_bp / 10000)`.
+- A move auto-rotates toward the next path hex before the hex-step timer starts.
+- Conflict resolver: a destination occupied at tick start is refused, including
+  swaps. Two or more intents for the same empty hex all wait, with one conflict
+  event per destination. After `stall_after_blocks` consecutive blocks the unit
+  is marked Stalled.
+- Formation changes consume `reform_ticks`. Facing changes consume
+  `rotate_ticks_per_step` per facing step. Deployed artillery cannot move. A
+  unit has one active action; Move/Form and Fire cannot run together.
+- Fire, Charge, and Rally may be submitted and occupy the action slot. M2 does
+  not resolve volleys, casualties, morale, routs, or rally recovery.
+- Standing Move/Withdraw orders persist across turns until complete. Otherwise
+  the unit stands on Hold.
+- Faction views include own units in full. Enemy units appear only when any
+  friendly unit has observation range and LOS. Hidden enemy ids, positions,
+  orders, paths, and strength are omitted. Remembered contacts age at planning
+  boundaries. Path preview blocks only own units and currently visible enemies.
+
 ## Build and test
 
 From the Emerald repository root. Linux CI builds SPIR-V only
@@ -113,16 +145,16 @@ ctest --preset release --output-on-failure
 With the option OFF, `NationUnbornSim` and `NationUnbornTests` are not generated.
 Graveweight and the Emerald engine tests stay in the build.
 
-## M1 verification
+## M2 verification
 
 Recorded on Linux x86-64, GCC 13.3.0, CMake 3.28.3, Ninja, with
 `-DEMERALD_WARNINGS_AS_ERRORS=ON -DEMERALD_SHADER_FORMATS=SPIRV`.
-Base SHA: `393329de0613de7a5ff3026d69628dfaa9501f7c`.
+Base SHA: `418918875607a44ec45b029c4c709c6ec70cd0d2`.
 
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **9 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **15 tests, 0 failed**).
 - `ldd`: `libstdc++`, `libm`, `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
 - Link line: `NationUnbornTests` objects plus `libNationUnbornSim.a` only.
@@ -138,12 +170,18 @@ Base SHA: `393329de0613de7a5ff3026d69628dfaa9501f7c`.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `9 tests, 0 failed`:
+`NationUnbornTests` reported `15 tests, 0 failed`:
 
 - `T01_AxialNeighborsAndDistance`
 - `T02_HexWorldRoundTripAndPick`
 - `T03_WeightedPathsAndDeterministicTies`
 - `T04_InvalidScenarioFailsValidation`
+- `T05_PlanningDraftsDoNotMutateAndRejectIllegalOrders`
+- `T06_ResolutionWaitsForBothCommitsAndRunsThirtyTicks`
+- `T07_MoveDurationMatchesFormationTerrainAndFatigue`
+- `T08_MovementConflictsWaitAndNeverDoubleOccupy`
+- `T09_FormationFacingConsumeTicksAndBlockIncompatibleActions`
+- `T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths`
 - `T29_EmeraldGraveweightRegressionGate`
 - `T30_HeadlessHasNoSdlDependency`
 - `SyntheticBattlefieldFixtureLoads`
@@ -176,5 +214,5 @@ games/NationUnborn/
   tests/
 ```
 
-Submit M1 for review before starting M2. M2 adds the WEGO clock, orders, and
-movement resolution.
+Submit M2 for review before starting M3. M3 adds combat, morale, and battle
+outcome.

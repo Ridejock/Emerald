@@ -9,7 +9,7 @@ namespace NationUnborn {
 // Stable name of this library, used by the smoke test.
 [[nodiscard]] const char* SimLibraryName();
 
-// Scaffold revision. M0.5 was 0; M1 is 1 now that grid, content, and state exist.
+// Scaffold revision. M0.5 was 0; M1 is 1; M2 is 2 with WEGO clock and orders.
 [[nodiscard]] int SimScaffoldRevision();
 
 } // namespace NationUnborn

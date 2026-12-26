@@ -1,10 +1,10 @@
-# A Nation Unborn: M0.5 scaffolding. NationUnbornSim is a zero-SDL static library so
-# headless tests can run without a window, GPU, SDL3, or Emerald::Emerald.
+# A Nation Unborn: zero-SDL simulation. NationUnbornSim and NationUnbornTests link
+# no SDL3 and no Emerald::Emerald so headless tests can run without a window or GPU.
 #
 # In-tree: added from the Emerald root when EMERALD_BUILD_NATION_UNBORN is ON.
 # Standalone: cmake -S games/NationUnborn -B build/nation-unborn-standalone
 # Standalone configure uses the parent Emerald checkout for the test harness and
-# header-only Emerald/Math. It does not fetch SDL3, Vulkan, or shadercross.
+# header-only Emerald/Math. It does not fetch SDL3, Vulkan, shadercross, or JSON.
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.24)
@@ -71,16 +71,32 @@ function(nation_unborn_set_warnings target)
 endfunction()
 
 add_library(NationUnbornSim STATIC
+    sim/src/BattleState.cpp
+    sim/src/Hash.cpp
+    sim/src/Hex.cpp
+    sim/src/Json.cpp
+    sim/src/LoadUtil.cpp
+    sim/src/Pathfinding.cpp
+    sim/src/RulesProfile.cpp
+    sim/src/Scenario.cpp
     sim/src/Sim.cpp
+    sim/src/Types.cpp
+    sim/src/Validation.cpp
 )
-target_include_directories(NationUnbornSim PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/sim/include)
+target_include_directories(NationUnbornSim
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sim/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sim/src)
 target_compile_features(NationUnbornSim PUBLIC cxx_std_20)
+target_compile_definitions(NationUnbornSim PUBLIC
+    NATION_UNBORN_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content")
 nation_unborn_set_warnings(NationUnbornSim)
 
 if(EMERALD_BUILD_TESTS)
     add_executable(NationUnbornTests
         ${NATION_UNBORN_EMERALD_ROOT}/tests/TestMain.cpp
+        tests/HexAndPathTests.cpp
+        tests/IndependenceTests.cpp
+        tests/ScenarioTests.cpp
         tests/SmokeTests.cpp
     )
     # Test.h / TestMain.cpp reuse Emerald's harness. They include header-only
@@ -88,6 +104,8 @@ if(EMERALD_BUILD_TESTS)
     target_include_directories(NationUnbornTests PRIVATE
         ${NATION_UNBORN_EMERALD_ROOT}/tests
         ${NATION_UNBORN_EMERALD_ROOT}/include)
+    target_compile_definitions(NationUnbornTests PRIVATE
+        NATION_UNBORN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(NationUnbornTests PRIVATE NationUnbornSim)
     nation_unborn_set_warnings(NationUnbornTests)
     add_test(NAME NationUnbornTests COMMAND NationUnbornTests)

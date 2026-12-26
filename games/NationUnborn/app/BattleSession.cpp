@@ -7,27 +7,13 @@
 #include "NationUnborn/Movement.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <sstream>
 
 namespace NationUnborn {
 
 namespace {
-
-std::string EventLine(const BattleEvent& event)
-{
-    std::ostringstream out_;
-    out_ << "T" << event.m_Turn << "." << event.m_Tick << " " << EventKindName(event.m_Kind);
-    if (event.m_UnitId != 0)
-        out_ << " u" << event.m_UnitId;
-    if (event.m_OtherId != 0)
-        out_ << " ->" << event.m_OtherId;
-    if (!event.m_Code.empty())
-        out_ << " " << event.m_Code;
-    if (event.m_Amount != 0)
-        out_ << " " << event.m_Amount;
-    return out_.str();
-}
 
 i32 OtherSide(const Scenario& scenario, i32 side)
 {
@@ -36,6 +22,35 @@ i32 OtherSide(const Scenario& scenario, i32 side)
             return faction_.m_Id;
     }
     return 0;
+}
+
+bool IsNoisyEvent(EventKind kind)
+{
+    return kind == EventKind::TickStarted || kind == EventKind::TickEnded ||
+           kind == EventKind::VisibilityUpdated || kind == EventKind::FatigueChanged;
+}
+
+std::string ReasonText(const std::string& reason)
+{
+    if (reason == "objective_held")
+        return "Objective held";
+    if (reason == "time_cap_strength")
+        return "Time cap decided by remaining strength";
+    if (reason == "time_cap_objective")
+        return "Time cap decided by objective control";
+    if (reason == "army_destroyed")
+        return "Opposing army destroyed";
+    if (reason == "army_routed")
+        return "Opposing army routed";
+    if (reason == "mutual_destruction")
+        return "Both armies destroyed";
+    if (reason == "mutual_rout")
+        return "Both armies routed";
+    if (reason == "simultaneous_terminal")
+        return "Simultaneous terminal claims";
+    if (reason.empty())
+        return "Battle ended";
+    return reason;
 }
 
 } // namespace
@@ -96,7 +111,13 @@ bool BattleSession::Load(const SessionLoadOptions& options, std::string& error)
     m_PlayerDelegated = options.m_PlayerDelegated;
     ClearDraft();
     m_SeenEvents = 0;
+    SyncTimeline();
     return true;
+}
+
+bool BattleSession::CanEditOrders() const
+{
+    return m_Battle != nullptr && m_Battle->GetPhase() == BattlePhase::Planning;
 }
 
 FactionView BattleSession::PlayerView() const
@@ -109,6 +130,16 @@ bool BattleSession::HasPlayerOrders() const
     return !m_Draft.m_Orders.empty() || !m_Draft.m_BrigadeOrders.empty();
 }
 
+std::vector<UnitOrder> BattleSession::UnitQueue(i32 unitId) const
+{
+    std::vector<UnitOrder> queue_;
+    for (const UnitOrder& order_ : m_Draft.m_Orders) {
+        if (order_.m_UnitId == unitId)
+            queue_.push_back(order_);
+    }
+    return queue_;
+}
+
 void BattleSession::ClearDraft()
 {
     m_Draft = OrderSet{};
@@ -117,6 +148,8 @@ void BattleSession::ClearDraft()
 
 void BattleSession::CancelUnitOrders(i32 unitId)
 {
+    if (!CanEditOrders())
+        return;
     std::vector<UnitOrder> kept_;
     for (const UnitOrder& order_ : m_Draft.m_Orders) {
         if (order_.m_UnitId != unitId)
@@ -125,19 +158,52 @@ void BattleSession::CancelUnitOrders(i32 unitId)
     m_Draft.m_Orders = kept_;
 }
 
+void BattleSession::CancelLastUnitOrder(i32 unitId)
+{
+    if (!CanEditOrders())
+        return;
+    for (std::size_t i_ = m_Draft.m_Orders.size(); i_ > 0; --i_) {
+        if (m_Draft.m_Orders[i_ - 1].m_UnitId == unitId) {
+            m_Draft.m_Orders.erase(m_Draft.m_Orders.begin() + static_cast<std::ptrdiff_t>(i_ - 1));
+            return;
+        }
+    }
+}
+
 OrderValidation BattleSession::QueueUnitOrder(const UnitOrder& order)
 {
-    CancelUnitOrders(order.m_UnitId);
+    OrderValidation result_;
+    if (!CanEditOrders()) {
+        result_.m_Ok = false;
+        result_.m_Issues.push_back(OrderIssue{
+            "not_planning", "orders can be drafted only during planning", order.m_UnitId, 0});
+        return result_;
+    }
+    const OrderSet previous_ = m_Draft;
+    if (QueuedActionCount(order.m_UnitId) >= m_Rules.m_MaxActionsPerUnit) {
+        result_.m_Ok = false;
+        result_.m_Issues.push_back(
+            OrderIssue{"too_many_actions", "unit exceeds max_actions_per_unit", order.m_UnitId, 0});
+        return result_;
+    }
     m_Draft.m_Orders.push_back(order);
     RebuildDraftHeader();
-    const OrderValidation check_ = m_Battle->ValidateOrders(m_PlayerSide, m_Draft);
-    if (!check_.m_Ok)
-        CancelUnitOrders(order.m_UnitId);
-    return check_;
+    result_ = m_Battle->ValidateOrders(m_PlayerSide, m_Draft);
+    if (!result_.m_Ok)
+        m_Draft = previous_;
+    return result_;
 }
 
 OrderValidation BattleSession::QueueBrigadeOrder(const BrigadeOrder& order)
 {
+    OrderValidation result_;
+    if (!CanEditOrders()) {
+        result_.m_Ok = false;
+        result_.m_Issues.push_back(OrderIssue{
+            "not_planning", "orders can be drafted only during planning", 0, order.m_BrigadeId});
+        return result_;
+    }
+    const OrderSet previous_ = m_Draft;
     std::vector<BrigadeOrder> kept_;
     for (const BrigadeOrder& existing_ : m_Draft.m_BrigadeOrders) {
         if (existing_.m_BrigadeId != order.m_BrigadeId)
@@ -146,16 +212,10 @@ OrderValidation BattleSession::QueueBrigadeOrder(const BrigadeOrder& order)
     kept_.push_back(order);
     m_Draft.m_BrigadeOrders = kept_;
     RebuildDraftHeader();
-    const OrderValidation check_ = m_Battle->ValidateOrders(m_PlayerSide, m_Draft);
-    if (!check_.m_Ok) {
-        std::vector<BrigadeOrder> reverted_;
-        for (const BrigadeOrder& existing_ : m_Draft.m_BrigadeOrders) {
-            if (existing_.m_BrigadeId != order.m_BrigadeId)
-                reverted_.push_back(existing_);
-        }
-        m_Draft.m_BrigadeOrders = reverted_;
-    }
-    return check_;
+    result_ = m_Battle->ValidateOrders(m_PlayerSide, m_Draft);
+    if (!result_.m_Ok)
+        m_Draft = previous_;
+    return result_;
 }
 
 PathResult BattleSession::PreviewMove(i32 unitId, Hex dest) const
@@ -214,6 +274,7 @@ bool BattleSession::CommitPlanning(bool confirmUnset, std::string& error)
         return false;
     }
     ClearDraft();
+    SyncTimeline();
     return true;
 }
 
@@ -225,10 +286,7 @@ bool BattleSession::StepResolutionTick(std::string& error)
     }
     const std::vector<BattleEvent> tickEvents_ = m_Battle->StepTick();
     (void)tickEvents_;
-    const std::vector<BattleEvent> events_ = m_Battle->GetViewEvents(m_PlayerSide);
-    for (std::size_t i_ = m_SeenEvents; i_ < events_.size(); ++i_)
-        PushTimeline(events_[i_]);
-    m_SeenEvents = events_.size();
+    SyncTimeline();
     return true;
 }
 
@@ -236,6 +294,24 @@ void BattleSession::ResolveImmediately()
 {
     if (m_Battle->GetPhase() == BattlePhase::Resolving)
         m_Battle->RunUntilPlanningOrEnd();
+    SyncTimeline();
+}
+
+void BattleSession::SyncTimeline()
+{
+    if (m_Battle == nullptr)
+        return;
+    const std::vector<BattleEvent> events_ = m_Battle->GetViewEvents(m_PlayerSide);
+    if (m_SeenEvents > events_.size()) {
+        m_Timeline.clear();
+        m_SeenEvents = 0;
+    }
+    for (std::size_t i_ = m_SeenEvents; i_ < events_.size(); ++i_) {
+        if (IsNoisyEvent(events_[i_].m_Kind))
+            continue;
+        m_Timeline.push_back(FormatEvent(events_[i_]));
+    }
+    m_SeenEvents = events_.size();
 }
 
 bool BattleSession::ApplyCommittedTrace(const std::vector<CommittedTurn>& turns, std::string& error)
@@ -243,6 +319,7 @@ bool BattleSession::ApplyCommittedTrace(const std::vector<CommittedTurn>& turns,
     for (const CommittedTurn& turn_ : turns) {
         if (!ApplyCommittedTurn(*m_Battle, turn_, error))
             return false;
+        SyncTimeline();
     }
     return true;
 }
@@ -261,6 +338,7 @@ bool BattleSession::RunDelegatedToEnd(std::string& error)
             return false;
         }
     }
+    SyncTimeline();
     return m_Battle->GetPhase() == BattlePhase::Finished;
 }
 
@@ -297,6 +375,9 @@ bool BattleSession::LoadReplay(const std::string& path, std::string& error)
         return false;
     }
     m_Battle = std::make_unique<Battle>(ran_.m_State);
+    m_Timeline.clear();
+    m_SeenEvents = 0;
+    SyncTimeline();
     return true;
 }
 
@@ -305,13 +386,6 @@ void BattleSession::RebuildDraftHeader()
     m_Draft.m_Side = m_PlayerSide;
     m_Draft.m_Turn = m_Battle == nullptr ? 0 : m_Battle->GetTurn();
     m_Draft.m_Revision += 1;
-}
-
-void BattleSession::PushTimeline(const BattleEvent& event)
-{
-    m_Timeline.push_back(EventLine(event));
-    if (m_Timeline.size() > 80)
-        m_Timeline.erase(m_Timeline.begin());
 }
 
 OrderSet BattleSession::BuildPlayerOrders()
@@ -333,6 +407,117 @@ OrderSet BattleSession::BuildPlayerOrders()
 const AiPreset* BattleSession::FindPreset(const std::string& name) const
 {
     return m_Ai.FindPreset(name);
+}
+
+i32 BattleSession::QueuedActionCount(i32 unitId) const
+{
+    i32 count_ = 0;
+    for (const UnitOrder& order_ : m_Draft.m_Orders) {
+        if (order_.m_UnitId == unitId)
+            count_ += 1;
+    }
+    return count_;
+}
+
+std::string BattleSession::FactionName(i32 side) const
+{
+    for (const FactionDef& faction_ : m_Scenario.m_Factions) {
+        if (faction_.m_Id == side)
+            return faction_.m_Name;
+    }
+    return "Unknown";
+}
+
+std::string BattleSession::FormatEvent(const BattleEvent& event) const
+{
+    std::ostringstream out_;
+    out_ << "Turn " << event.m_Turn << " · ";
+    switch (event.m_Kind) {
+    case EventKind::OrdersCommitted:
+        out_ << "Both sides committed orders.";
+        break;
+    case EventKind::PlanningStarted:
+        out_ << "Planning started.";
+        break;
+    case EventKind::MoveAccepted:
+        out_ << "Unit " << event.m_UnitId << " moved to (" << event.m_Hex.m_Q << ","
+             << event.m_Hex.m_R << ").";
+        break;
+    case EventKind::MoveBlocked:
+        out_ << "Unit " << event.m_UnitId << " was blocked at (" << event.m_Hex.m_Q << ","
+             << event.m_Hex.m_R << ").";
+        break;
+    case EventKind::Conflict:
+        out_ << "Movement conflict at (" << event.m_Hex.m_Q << "," << event.m_Hex.m_R << ").";
+        break;
+    case EventKind::Stalled:
+        out_ << "Unit " << event.m_UnitId << " is stalled.";
+        break;
+    case EventKind::FacingChanged:
+        out_ << "Unit " << event.m_UnitId << " changed facing.";
+        break;
+    case EventKind::FormationChanged:
+        out_ << "Unit " << event.m_UnitId << " changed formation.";
+        break;
+    case EventKind::VolleyFired:
+        out_ << "Unit " << event.m_UnitId << " fired at unit " << event.m_OtherId << ".";
+        break;
+    case EventKind::Casualties:
+        out_ << "Unit " << event.m_UnitId << " lost " << event.m_Amount << " soldiers.";
+        break;
+    case EventKind::ChargeResolved:
+        out_ << "Charge resolved between unit " << event.m_UnitId << " and unit " << event.m_OtherId
+             << ".";
+        break;
+    case EventKind::MoraleChanged:
+        out_ << "Unit " << event.m_UnitId << " morale is now " << event.m_Amount << ".";
+        break;
+    case EventKind::Routed:
+        out_ << "Unit " << event.m_UnitId << " routed.";
+        break;
+    case EventKind::Rallied:
+        out_ << "Unit " << event.m_UnitId << " rallied.";
+        break;
+    case EventKind::Withdrawn:
+        out_ << "Unit " << event.m_UnitId << " withdrew from the field.";
+        break;
+    case EventKind::Destroyed:
+        out_ << "Unit " << event.m_UnitId << " was destroyed.";
+        break;
+    case EventKind::ObjectiveHeld:
+        out_ << FactionName(event.m_OtherId) << " holds the objective (" << event.m_Amount
+             << " turn" << (event.m_Amount == 1 ? "" : "s") << ").";
+        break;
+    case EventKind::BattleEnded:
+        out_ << "Battle ended: " << ReasonText(event.m_Code) << ".";
+        break;
+    case EventKind::ActionStarted:
+        out_ << "Unit " << event.m_UnitId << " began " << event.m_Code << ".";
+        break;
+    case EventKind::ActionCompleted:
+        out_ << "Unit " << event.m_UnitId << " completed " << event.m_Code << ".";
+        break;
+    case EventKind::OrderRejected:
+        out_ << "An order was rejected.";
+        break;
+    case EventKind::RallyProgress:
+        out_ << "Unit " << event.m_UnitId << " continues rallying.";
+        break;
+    default:
+        out_ << EventKindName(event.m_Kind);
+        if (event.m_UnitId != 0)
+            out_ << " (unit " << event.m_UnitId << ")";
+        out_ << ".";
+        break;
+    }
+    return out_.str();
+}
+
+std::string BattleSession::OutcomeReasonText() const
+{
+    if (m_Battle == nullptr)
+        return {};
+    return ReasonText(m_Battle->GetOutcome().m_Reason);
 }
 
 } // namespace NationUnborn

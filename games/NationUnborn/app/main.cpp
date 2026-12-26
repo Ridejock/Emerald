@@ -1,6 +1,7 @@
 // A Nation Unborn playable tactical prototype. The simulation stays in
 // NationUnbornSim; this executable is the Emerald adapter.
 
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -32,6 +33,8 @@ int main(int argc, char** argv)
     NationUnbornApp::LaunchOptions launch_;
     launch_.Session.m_Fixture = NationUnborn::SessionFixture::Playtest;
     launch_.Session.m_ContentRoot = NationUnborn::DefaultContentRoot();
+    u32 width_ = 1280;
+    u32 height_ = 720;
 
     for (int i_ = 1; i_ < argc; ++i_) {
         const std::string arg_ = argv[i_];
@@ -65,6 +68,13 @@ int main(int argc, char** argv)
             launch_.ReplayOut = need_("--save-replay");
         } else if (arg_ == "--content") {
             launch_.Session.m_ContentRoot = need_("--content");
+        } else if (arg_ == "--demo") {
+            launch_.Demo = need_("--demo");
+            launch_.AutoStart = true;
+        } else if (arg_ == "--width") {
+            width_ = static_cast<u32>(std::strtoul(need_("--width").c_str(), nullptr, 10));
+        } else if (arg_ == "--height") {
+            height_ = static_cast<u32>(std::strtoul(need_("--height").c_str(), nullptr, 10));
         } else if (arg_ == "--seed") {
             launch_.Session.m_HasSeed = true;
             launch_.Session.m_Seed =
@@ -74,8 +84,8 @@ int main(int argc, char** argv)
 
     Emerald::ApplicationSpec spec;
     spec.Window.Title = "A Nation Unborn";
-    spec.Window.Width = 1280;
-    spec.Window.Height = 720;
+    spec.Window.Width = width_ == 0 ? 1280 : width_;
+    spec.Window.Height = height_ == 0 ? 720 : height_;
     spec.ClearColor = {0.07f, 0.09f, 0.08f, 1.0f};
     spec.ShaderFormats = Emerald::ShaderFormatFromMask(EMERALD_SHADER_FORMATS);
     spec.Args = {argv, static_cast<usize>(argc)};

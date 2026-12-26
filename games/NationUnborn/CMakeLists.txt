@@ -164,15 +164,18 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_include_directories(NationUnborn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/app)
     target_link_libraries(NationUnborn PRIVATE NationUnbornAi NationUnbornSim Emerald::Emerald)
     target_compile_definitions(NationUnborn PRIVATE
-        NATION_UNBORN_FONT_PATH="${NATION_UNBORN_EMERALD_ROOT}/sandbox/assets/fonts/PressStart2P-Regular.ttf")
+        NATION_UNBORN_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-Regular.ttf")
     emerald_add_shaders(NationUnborn)
     nation_unborn_set_warnings(NationUnborn)
     add_custom_target(NationUnbornAssets ALL
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${CMAKE_CURRENT_SOURCE_DIR}/content $<TARGET_FILE_DIR:NationUnborn>/content
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${NATION_UNBORN_EMERALD_ROOT}/sandbox/assets/fonts/PressStart2P-Regular.ttf
-                $<TARGET_FILE_DIR:NationUnborn>/PressStart2P-Regular.ttf
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-Regular.ttf
+                $<TARGET_FILE_DIR:NationUnborn>/LiberationSans-Regular.ttf
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-OFL.txt
+                $<TARGET_FILE_DIR:NationUnborn>/LiberationSans-OFL.txt
         VERBATIM)
     add_dependencies(NationUnborn NationUnbornAssets)
 endif()

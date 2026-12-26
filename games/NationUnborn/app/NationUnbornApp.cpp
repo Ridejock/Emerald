@@ -14,20 +14,12 @@ using namespace NationUnborn;
 
 namespace {
 
-constexpr f32 kMinZoom = 0.35f;
+constexpr f32 kMinZoom = 0.28f;
 constexpr f32 kMaxZoom = 2.8f;
 
 Vec4 HudText()
 {
-    return {0.92f, 0.93f, 0.88f, 1.0f};
-}
-
-std::string UnitLabel(const OwnUnitView& unit)
-{
-    std::ostringstream out_;
-    out_ << "U" << unit.m_Id << " " << UnitTypeName(unit.m_Type) << " "
-         << FormationName(unit.m_Formation);
-    return out_.str();
+    return {0.90f, 0.93f, 0.88f, 1.0f};
 }
 
 } // namespace
@@ -42,8 +34,9 @@ void NationUnbornApp::OnStart()
     BindControls();
     LoadFont();
     LoadHexSprite();
+    ApplyUiStyle();
     m_Camera.SetViewSize({1280.0f, 720.0f});
-    if (m_Options.AutoStart || m_Options.AutoComplete) {
+    if (m_Options.AutoStart || m_Options.AutoComplete || !m_Options.Demo.empty()) {
         std::string error_;
         if (!m_Session.Load(m_Options.Session, error_)) {
             m_Status = error_;
@@ -52,16 +45,21 @@ void NationUnbornApp::OnStart()
         m_Screen = Screen::Battle;
         m_BattleStarted = true;
         FitCameraToMap();
+        RefreshView();
         if (m_Options.AutoComplete) {
             if (!m_Session.RunDelegatedToEnd(error_))
                 m_Status = error_;
-            else
-                m_Status = "auto-complete hash " + FormatContentHash(m_Session.Hash());
+            else {
+                m_Status = "Battle finished";
+                m_Screen = Screen::Results;
+            }
             if (!m_Options.ReplayOut.empty()) {
                 std::string saveError_;
                 if (!m_Session.SaveReplay(m_Options.ReplayOut, saveError_))
                     m_Status = saveError_;
             }
+        } else if (!m_Options.Demo.empty()) {
+            ApplyDemo();
         }
     }
 }
@@ -69,6 +67,13 @@ void NationUnbornApp::OnStart()
 void NationUnbornApp::OnUpdate(f32 deltaSeconds)
 {
     RecordFrame(deltaSeconds);
+    const Vec2i pixels_ = GetWindowSizeInPixels();
+    if (pixels_.x != m_LastWindow.x || pixels_.y != m_LastWindow.y) {
+        m_LastWindow = pixels_;
+        if (m_BattleStarted)
+            FitCameraToMap();
+    }
+
     const Vec2 mouse_ = MousePixels();
     UiInput input_ = ReadUiInput(GetInput(), mouse_);
     input_.Mouse = mouse_;
@@ -76,14 +81,14 @@ void NationUnbornApp::OnUpdate(f32 deltaSeconds)
 
     if (m_Screen == Screen::Setup)
         HandleSetupUi();
-    else
+    else if (m_Screen == Screen::Battle)
         HandleBattleUi();
 
     m_Ui.End();
 
-    if (m_Screen == Screen::Battle && m_Session.IsLoaded()) {
+    if ((m_Screen == Screen::Battle || m_Screen == Screen::Results) && m_Session.IsLoaded()) {
         HandleCamera(deltaSeconds);
-        if (!m_Ui.IsPointerOver(mouse_))
+        if (m_Screen == Screen::Battle && !m_Ui.IsPointerOver(mouse_))
             HandleBattleInput();
         AdvanceResolution(deltaSeconds);
         RefreshView();
@@ -93,14 +98,35 @@ void NationUnbornApp::OnUpdate(f32 deltaSeconds)
         m_View.m_HasHover = m_Session.ScenarioDef().Contains(hover_);
         m_View.m_PathPreview.clear();
         m_View.m_HasPathDest = false;
-        if (m_SelectedUnit != 0 && m_View.m_HasHover &&
-            m_Session.GetBattle().GetPhase() == BattlePhase::Planning) {
-            const PathResult path_ = m_Session.PreviewMove(m_SelectedUnit, hover_);
-            if (path_.m_Found) {
-                m_View.m_PathPreview = path_.m_Hexes;
-                m_View.m_PathDest = hover_;
-                m_View.m_HasPathDest = true;
+        m_View.m_PixelsPerUnit = m_Camera.GetPixelsPerUnit();
+        if (m_SelectedUnit != 0 && m_Session.CanEditOrders()) {
+            if (m_View.m_HasHover &&
+                (m_TargetMode == TargetMode::Move || m_TargetMode == TargetMode::None)) {
+                const PathResult path_ = m_Session.PreviewMove(m_SelectedUnit, hover_);
+                if (path_.m_Found) {
+                    m_View.m_PathPreview = path_.m_Hexes;
+                    m_View.m_PathDest = hover_;
+                    m_View.m_HasPathDest = true;
+                }
             }
+            if (!m_View.m_HasPathDest) {
+                for (const UnitOrder& order_ : m_Session.UnitQueue(m_SelectedUnit)) {
+                    if (order_.m_Kind == OrderKind::Move && !order_.m_Path.empty()) {
+                        m_View.m_PathPreview = order_.m_Path;
+                        m_View.m_PathDest = order_.m_Destination;
+                        m_View.m_HasPathDest = true;
+                    }
+                }
+            }
+        }
+        const Layout layout_ = MakeLayout();
+        if (mouse_.x >= static_cast<f32>(layout_.Log.X) &&
+            mouse_.x < static_cast<f32>(layout_.Log.X + layout_.Log.W) &&
+            mouse_.y >= static_cast<f32>(layout_.Log.Y) &&
+            mouse_.y < static_cast<f32>(layout_.Log.Y + layout_.Log.H)) {
+            const f32 wheel_ = GetInput().GetMouse().GetWheel().y;
+            if (wheel_ != 0.0f)
+                m_LogScroll = std::max(0, m_LogScroll - static_cast<i32>(wheel_));
         }
     }
     m_LastMouse = mouse_;
@@ -110,20 +136,37 @@ void NationUnbornApp::OnRender2D(Renderer2D& renderer)
 {
     const Vec2i pixels_ = GetWindowSizeInPixels();
     m_Camera.SetTargetSize({static_cast<f32>(pixels_.x), static_cast<f32>(pixels_.y)});
-    if (m_Screen == Screen::Battle && m_Session.IsLoaded()) {
-        renderer.Begin(m_Camera);
-        DrawBattlefield(renderer, m_HexSprite, m_Session.GetBattle(), m_CachedView, m_View);
+    const Layout layout_ = MakeLayout();
+    if ((m_Screen == Screen::Battle || m_Screen == Screen::Results) && m_Session.IsLoaded()) {
+        renderer.Begin(m_Camera.GetViewProjection(), layout_.Battle);
+        DrawBattlefield(renderer, m_HexSprite, m_Font, m_Session.GetBattle(), m_CachedView, m_View);
         renderer.End();
     }
     renderer.Begin(Mat4::OrthoPixelSpace(static_cast<f32>(pixels_.x), static_cast<f32>(pixels_.y)));
     if (m_Screen == Screen::Setup)
         DrawSetup(renderer);
     else {
-        DrawHud(renderer);
-        if (m_Session.IsLoaded() && m_Session.GetBattle().GetPhase() == BattlePhase::Finished)
-            DrawReport(renderer);
+        DrawChrome(renderer);
+        DrawTopBar(renderer);
+        DrawBattleLog(renderer);
     }
     m_Ui.Draw(renderer, m_Font);
+    if (m_Screen == Screen::Battle)
+        DrawSelectedMeters(renderer);
+    if (m_Screen == Screen::Battle && m_Session.CanEditOrders()) {
+        const Layout commit_ = MakeLayout();
+        renderer.FillPanel(
+            {static_cast<f32>(commit_.Commit.X + 12), static_cast<f32>(commit_.Commit.Y + 40)},
+            {static_cast<f32>(commit_.Commit.W - 24), 44.0f}, {0.32f, 0.43f, 0.29f, 1.0f},
+            {0.55f, 0.70f, 0.48f, 1.0f});
+        renderer.DrawString(
+            m_Font, "COMMIT TURN",
+            {static_cast<f32>(commit_.Commit.X) + static_cast<f32>(commit_.Commit.W) * 0.5f,
+             static_cast<f32>(commit_.Commit.Y + 52)},
+            {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, TextAlign::Center);
+    }
+    if (m_Screen == Screen::Results)
+        DrawResults(renderer);
     renderer.End();
 }
 
@@ -151,20 +194,20 @@ void NationUnbornApp::LoadFont()
 {
     const std::filesystem::path candidates_[] = {
         std::filesystem::path(NATION_UNBORN_FONT_PATH),
-        Paths::GetBasePath() / "PressStart2P-Regular.ttf",
-        std::filesystem::path("sandbox/assets/fonts/PressStart2P-Regular.ttf"),
+        Paths::GetBasePath() / "LiberationSans-Regular.ttf",
+        std::filesystem::path("games/NationUnborn/assets/fonts/LiberationSans-Regular.ttf"),
     };
     for (const std::filesystem::path& path_ : candidates_) {
         if (path_.empty() || !std::filesystem::exists(path_))
             continue;
         std::optional<Font> loaded_ =
-            Font::Load(GetRenderer().GetDevice(), path_, {.Size = 14.0f, .Oversample = 1});
+            Font::Load(GetRenderer().GetDevice(), path_, {.Size = 16.0f, .Oversample = 2});
         if (loaded_.has_value()) {
             m_Font = std::move(*loaded_);
             return;
         }
     }
-    m_Font = Font::CreatePlaceholder(GetRenderer().GetDevice(), {.Size = 14.0f});
+    m_Font = Font::CreatePlaceholder(GetRenderer().GetDevice(), {.Size = 16.0f});
 }
 
 void NationUnbornApp::LoadHexSprite()
@@ -179,8 +222,47 @@ void NationUnbornApp::LoadHexSprite()
     m_HexSprite = Sprite::FromTexture(m_HexTexture);
 }
 
+void NationUnbornApp::ApplyUiStyle()
+{
+    UiStyle& style_ = m_Ui.GetStyle();
+    style_.PanelFill = {0.15f, 0.21f, 0.23f, 0.96f};
+    style_.PanelBorder = {0.28f, 0.38f, 0.40f, 1.0f};
+    style_.Widget = {0.23f, 0.30f, 0.32f, 1.0f};
+    style_.Highlight = {0.45f, 0.62f, 0.42f, 1.0f};
+    style_.Title = {0.89f, 0.91f, 0.86f, 1.0f};
+    style_.Text = {0.88f, 0.91f, 0.86f, 1.0f};
+    style_.RowHeight = 26.0f;
+}
+
+NationUnbornApp::Layout NationUnbornApp::MakeLayout() const
+{
+    const Vec2i size_ = GetWindowSizeInPixels();
+    const i32 margin_ = 8;
+    const i32 topH_ = 42;
+    const i32 bottomH_ = size_.y >= 900 ? 150 : 128;
+    const i32 leftW_ = size_.x >= 1600 ? 260 : 220;
+    const i32 rightW_ = size_.x >= 1600 ? 280 : 240;
+    const i32 commitW_ = rightW_;
+    Layout layout_;
+    layout_.Top = {margin_, margin_, size_.x - margin_ * 2, topH_};
+    layout_.Left = {margin_, margin_ + topH_ + 8, leftW_,
+                    size_.y - topH_ - bottomH_ - margin_ * 2 - 16};
+    layout_.Right = {size_.x - margin_ - rightW_, margin_ + topH_ + 8, rightW_,
+                     size_.y - topH_ - bottomH_ - margin_ * 2 - 16};
+    layout_.Battle = {margin_ + leftW_ + 8, margin_ + topH_ + 8,
+                      size_.x - leftW_ - rightW_ - margin_ * 2 - 16,
+                      size_.y - topH_ - bottomH_ - margin_ * 2 - 16};
+    layout_.Log = {margin_, size_.y - margin_ - bottomH_, size_.x - commitW_ - margin_ * 2 - 8,
+                   bottomH_};
+    layout_.Commit = {size_.x - margin_ - commitW_, size_.y - margin_ - bottomH_, commitW_,
+                      bottomH_};
+    return layout_;
+}
+
 void NationUnbornApp::FitCameraToMap()
 {
+    if (!m_Session.IsLoaded())
+        return;
     const Scenario& scenario_ = m_Session.ScenarioDef();
     f32 minX_ = 0.0f;
     f32 minY_ = 0.0f;
@@ -202,15 +284,35 @@ void NationUnbornApp::FitCameraToMap()
             }
         }
     }
-    const f32 pad_ = kHexWorldSpacing;
-    const f32 mapW_ = (maxX_ - minX_) + pad_ * 2.0f;
-    const f32 mapH_ = (maxY_ - minY_) + pad_ * 2.0f;
+    const Layout layout_ = MakeLayout();
     const Vec2i pixels_ = GetWindowSizeInPixels();
     m_Camera.SetViewSize({static_cast<f32>(pixels_.x), static_cast<f32>(pixels_.y)});
-    m_Camera.SetPosition({(minX_ + maxX_) * 0.5f, (minY_ + maxY_) * 0.5f});
-    const f32 zoomX_ = static_cast<f32>(pixels_.x) / std::max(1.0f, mapW_);
-    const f32 zoomY_ = static_cast<f32>(pixels_.y) / std::max(1.0f, mapH_);
-    m_Camera.SetZoom(std::clamp(std::min(zoomX_, zoomY_) * 0.82f, kMinZoom, kMaxZoom));
+    m_Camera.SetTargetSize({static_cast<f32>(pixels_.x), static_cast<f32>(pixels_.y)});
+    Vec2 focus_{(minX_ + maxX_) * 0.5f, (minY_ + maxY_) * 0.5f};
+    RefreshView();
+    if (!m_CachedView.m_OwnUnits.empty()) {
+        f32 sumX_ = 0.0f;
+        f32 sumY_ = 0.0f;
+        for (const OwnUnitView& unit_ : m_CachedView.m_OwnUnits) {
+            const WorldPos center_ = HexToWorld(unit_.m_Hex, kHexWorldSpacing);
+            sumX_ += center_.m_X;
+            sumY_ += center_.m_Y;
+        }
+        const f32 count_ = static_cast<f32>(m_CachedView.m_OwnUnits.size());
+        focus_ = {sumX_ / count_, sumY_ / count_};
+        const WorldPos objective_ =
+            HexToWorld(m_Session.GetBattle().State().GetObjective().m_Hex, kHexWorldSpacing);
+        focus_ = {(focus_.x + objective_.m_X) * 0.5f, (focus_.y + objective_.m_Y) * 0.5f};
+    }
+    const f32 hexPx_ = pixels_.y >= 900 ? 46.0f : 40.0f;
+    m_Camera.SetZoom(std::clamp(hexPx_ / kHexWorldSpacing, kMinZoom, kMaxZoom));
+    const f32 ppu_ = m_Camera.GetPixelsPerUnit();
+    const Vec2 battleCenter_{
+        static_cast<f32>(layout_.Battle.X) + static_cast<f32>(layout_.Battle.W) * 0.5f,
+        static_cast<f32>(layout_.Battle.Y) + static_cast<f32>(layout_.Battle.H) * 0.5f};
+    const Vec2 windowCenter_{static_cast<f32>(pixels_.x) * 0.5f,
+                             static_cast<f32>(pixels_.y) * 0.5f};
+    m_Camera.SetPosition(focus_ - (battleCenter_ - windowCenter_) / std::max(0.01f, ppu_));
     m_Camera.Snap();
 }
 
@@ -233,16 +335,20 @@ void NationUnbornApp::HandleCamera(f32 dt)
         m_Dragging = false;
     if (m_Dragging) {
         const Vec2 now_ = MousePixels();
-        const Vec2 worldNow_ = m_Camera.ScreenToWorld(now_);
-        const Vec2 worldPrev_ = m_Camera.ScreenToWorld(m_LastMouse);
-        pos_ += worldPrev_ - worldNow_;
+        pos_ += m_Camera.ScreenToWorld(m_LastMouse) - m_Camera.ScreenToWorld(now_);
     }
     m_Camera.SetPosition(pos_);
+    const Layout layout_ = MakeLayout();
+    const Vec2 mousePos_ = MousePixels();
+    const bool overBattle_ = mousePos_.x >= static_cast<f32>(layout_.Battle.X) &&
+                             mousePos_.x < static_cast<f32>(layout_.Battle.X + layout_.Battle.W) &&
+                             mousePos_.y >= static_cast<f32>(layout_.Battle.Y) &&
+                             mousePos_.y < static_cast<f32>(layout_.Battle.Y + layout_.Battle.H);
     const f32 wheel_ = mouse_.GetWheel().y;
-    if (wheel_ != 0.0f) {
+    if (wheel_ != 0.0f && overBattle_) {
         const f32 next_ =
             std::clamp(m_Camera.GetZoom() * (wheel_ > 0.0f ? 1.1f : 0.9f), kMinZoom, kMaxZoom);
-        m_Camera.ZoomAtScreenPoint(next_, MousePixels());
+        m_Camera.ZoomAtScreenPoint(next_, mousePos_);
     }
 }
 
@@ -259,19 +365,33 @@ void NationUnbornApp::HandleBattleInput()
     if (input_.WasActionPressed("ToggleFacing"))
         m_View.m_ShowFacing = !m_View.m_ShowFacing;
     if (input_.WasActionPressed("Cancel")) {
+        m_TargetMode = TargetMode::None;
         if (m_SelectedUnit != 0)
-            m_Session.CancelUnitOrders(m_SelectedUnit);
+            m_Session.CancelLastUnitOrder(m_SelectedUnit);
         m_ConfirmUnset = false;
-        m_Status = "Orders cancelled";
+        m_Status = "Last queued action cancelled";
     }
     if (input_.WasActionPressed("Commit"))
         TryCommit();
 
-    if (m_Session.GetBattle().GetPhase() != BattlePhase::Planning)
+    if (!m_Session.CanEditOrders())
+        return;
+
+    const Layout layout_ = MakeLayout();
+    const Vec2 mousePos_ = MousePixels();
+    const bool overBattle_ = mousePos_.x >= static_cast<f32>(layout_.Battle.X) &&
+                             mousePos_.x < static_cast<f32>(layout_.Battle.X + layout_.Battle.W) &&
+                             mousePos_.y >= static_cast<f32>(layout_.Battle.Y) &&
+                             mousePos_.y < static_cast<f32>(layout_.Battle.Y + layout_.Battle.H);
+    if (!overBattle_)
         return;
 
     const Hex hex_ = PickHexAtMouse();
     if (mouse_.WasButtonPressed(MouseButton::Left) && m_Session.ScenarioDef().Contains(hex_)) {
+        if (m_TargetMode != TargetMode::None) {
+            IssueTargetedOrder(hex_);
+            return;
+        }
         RefreshView();
         m_SelectedUnit = 0;
         for (const OwnUnitView& unit_ : m_CachedView.m_OwnUnits) {
@@ -291,10 +411,10 @@ void NationUnbornApp::HandleSetupUi()
 {
     const Vec2i size_ = GetWindowSizeInPixels();
     m_Ui.BeginPanel("A NATION UNBORN", {.Position = {static_cast<f32>(size_.x) * 0.5f, 80.0f},
-                                        .Width = 420.0f,
+                                        .Width = 460.0f,
                                         .Pivot = {0.5f, 0.0f}});
     m_Ui.Label("M5 playable tactical prototype");
-    m_Ui.Label("Playtest fixture uses a provisional 4-turn objective hold.");
+    m_Ui.Label("Playtest fixture uses a provisional 4-turn hold.");
     if (m_Ui.Button("Play as Patriot"))
         m_Options.Session.m_PlayerSide = 1;
     if (m_Ui.Button("Play as Crown"))
@@ -310,7 +430,8 @@ void NationUnbornApp::HandleSetupUi()
             m_Screen = Screen::Battle;
             m_BattleStarted = true;
             FitCameraToMap();
-            m_Status = m_Options.Session.m_PlayerSide == 1 ? "Patriot planning" : "Crown planning";
+            RefreshView();
+            m_Status = "Planning";
         }
     }
     m_Ui.EndPanel();
@@ -320,166 +441,228 @@ void NationUnbornApp::HandleBattleUi()
 {
     if (!m_Session.IsLoaded())
         return;
-    const Battle& battle_ = m_Session.GetBattle();
-    const Vec2i size_ = GetWindowSizeInPixels();
-    m_Ui.BeginPanel("COMMAND", {.Position = {12.0f, 12.0f}, .Width = 250.0f});
-    std::ostringstream phase_;
-    phase_ << BattlePhaseName(battle_.GetPhase()) << "  turn " << battle_.GetTurn() << "  tick "
-           << battle_.GetTick();
-    m_Ui.Label(phase_.str());
-    m_Ui.Label(m_Session.PlayerSide() == 1 ? "Faction: Patriot" : "Faction: Crown");
-    m_Ui.Label(m_Session.PlayerDelegated() ? "Orders: Delegated" : "Orders: Manual");
+    const Layout layout_ = MakeLayout();
+    const bool planning_ = m_Session.CanEditOrders();
+    RefreshView();
+
+    m_Ui.BeginPanel("BRIGADE COMMAND", {.Position = {static_cast<f32>(layout_.Left.X),
+                                                     static_cast<f32>(layout_.Left.Y)},
+                                        .Width = static_cast<f32>(layout_.Left.W)});
+    m_Ui.Label(BrigadeName(m_SelectedBrigade));
+    m_Ui.Label(m_Session.PlayerDelegated() ? "Delegated control" : "Manual control");
     if (m_Ui.Button(m_Session.PlayerDelegated() ? "Switch to Manual" : "Delegate remainder"))
         m_Session.SetPlayerDelegated(!m_Session.PlayerDelegated());
-    m_Ui.Label("Brigade");
-    RefreshView();
-    for (const OwnUnitView& unit_ : m_CachedView.m_OwnUnits) {
-        if (unit_.m_Brigade == m_SelectedBrigade || m_SelectedBrigade == 0) {
-            m_SelectedBrigade = unit_.m_Brigade;
-            break;
-        }
-    }
-    std::ostringstream brigade_;
-    brigade_ << "Selected brigade " << m_SelectedBrigade;
-    m_Ui.Label(brigade_.str());
-    if (m_Ui.Button("Brigade Advance") && m_SelectedBrigade != 0) {
+    if (planning_ && m_Ui.Button("Advance") && m_SelectedBrigade != 0) {
         BrigadeOrder order_;
         order_.m_BrigadeId = m_SelectedBrigade;
         order_.m_Kind = BrigadeOrderKind::Advance;
-        order_.m_Objective = battle_.State().GetObjective().m_Hex;
+        order_.m_Objective = m_Session.GetBattle().State().GetObjective().m_Hex;
         const OrderValidation check_ = m_Session.QueueBrigadeOrder(order_);
-        m_Status = check_.m_Ok ? "Brigade advance ordered"
-                               : (check_.m_Issues.empty() ? "Brigade order rejected"
-                                                          : check_.m_Issues.front().m_Message);
+        m_Status = check_.m_Ok ? "Brigade advance ordered" : "Brigade order rejected";
     }
-    if (m_Ui.Button("Brigade Defend") && m_SelectedBrigade != 0) {
+    if (planning_ && m_Ui.Button("Defend") && m_SelectedBrigade != 0) {
         BrigadeOrder order_;
         order_.m_BrigadeId = m_SelectedBrigade;
         order_.m_Kind = BrigadeOrderKind::Defend;
-        order_.m_Objective = battle_.State().GetObjective().m_Hex;
+        order_.m_Objective = m_Session.GetBattle().State().GetObjective().m_Hex;
         const OrderValidation check_ = m_Session.QueueBrigadeOrder(order_);
-        m_Status = check_.m_Ok ? "Brigade defend ordered"
-                               : (check_.m_Issues.empty() ? "Brigade order rejected"
-                                                          : check_.m_Issues.front().m_Message);
+        m_Status = check_.m_Ok ? "Brigade defend ordered" : "Brigade order rejected";
     }
-    if (m_Ui.Button("Brigade Reserve") && m_SelectedBrigade != 0) {
+    if (planning_ && m_Ui.Button("Hold reserve") && m_SelectedBrigade != 0) {
         BrigadeOrder order_;
         order_.m_BrigadeId = m_SelectedBrigade;
         order_.m_Kind = BrigadeOrderKind::HoldReserve;
         const OrderValidation check_ = m_Session.QueueBrigadeOrder(order_);
-        m_Status = check_.m_Ok ? "Brigade reserve ordered"
-                               : (check_.m_Issues.empty() ? "Brigade order rejected"
-                                                          : check_.m_Issues.front().m_Message);
+        m_Status = check_.m_Ok ? "Brigade reserve ordered" : "Brigade order rejected";
     }
-    if (m_Ui.Button("Brigade Withdraw") && m_SelectedBrigade != 0) {
+    if (planning_ && m_Ui.Button("Withdraw") && m_SelectedBrigade != 0) {
         BrigadeOrder order_;
         order_.m_BrigadeId = m_SelectedBrigade;
         order_.m_Kind = BrigadeOrderKind::Withdraw;
         const OrderValidation check_ = m_Session.QueueBrigadeOrder(order_);
-        m_Status = check_.m_Ok ? "Brigade withdraw ordered"
-                               : (check_.m_Issues.empty() ? "Brigade order rejected"
-                                                          : check_.m_Issues.front().m_Message);
+        m_Status = check_.m_Ok ? "Brigade withdraw ordered" : "Brigade order rejected";
     }
     m_Ui.EndPanel();
 
-    m_Ui.BeginPanel("UNIT", {.Position = {static_cast<f32>(size_.x) - 16.0f, 12.0f},
-                             .Width = 248.0f,
-                             .Pivot = {1.0f, 0.0f}});
+    m_Ui.BeginPanel("SELECTED REGIMENT", {.Position = {static_cast<f32>(layout_.Right.X),
+                                                       static_cast<f32>(layout_.Right.Y)},
+                                          .Width = static_cast<f32>(layout_.Right.W)});
     const OwnUnitView* selected_ = SelectedOwn();
     if (selected_ == nullptr)
-        m_Ui.Label("Select a unit");
+        m_Ui.Label("Select a regiment");
     else {
-        m_Ui.Label(UnitLabel(*selected_));
-        std::ostringstream stats_;
-        stats_ << "Str " << selected_->m_Strength << "  Ammo " << selected_->m_Ammo << "  Rel "
-               << selected_->m_ReloadCooldown;
-        m_Ui.Label(stats_.str());
+        const i32 unitId_ = selected_->m_Id;
+        m_Ui.Label(UnitDisplayName(*selected_));
+        std::ostringstream strength_;
+        strength_ << "Strength: " << selected_->m_Strength;
+        m_Ui.Label(strength_.str());
+        std::ostringstream ammo_;
+        ammo_ << "Ammo " << selected_->m_Ammo << "  Reload " << selected_->m_ReloadCooldown
+              << "  Fatigue " << selected_->m_Fatigue;
+        m_Ui.Label(ammo_.str());
         std::ostringstream morale_;
-        morale_ << MoraleBandName(selected_->m_MoraleBand) << "  Mor " << selected_->m_Morale
-                << "  Coh " << selected_->m_Cohesion << "  Fat " << selected_->m_Fatigue;
+        morale_ << "Morale " << selected_->m_Morale << "  "
+                << MoraleBandName(selected_->m_MoraleBand);
         m_Ui.Label(morale_.str());
-        std::ostringstream action_;
-        action_ << ActionKindName(selected_->m_Action) << "  face " << selected_->m_Facing;
-        if (selected_->m_Stalled)
-            action_ << "  STALLED";
-        if (selected_->m_Routed)
-            action_ << "  ROUTED";
-        m_Ui.Label(action_.str());
-        if (m_View.m_HasPathDest) {
-            const PathResult path_ = m_Session.PreviewMove(selected_->m_Id, m_View.m_PathDest);
-            std::ostringstream eta_;
-            eta_ << "Path ticks " << m_Session.EstimateMoveTicks(selected_->m_Id, path_);
-            m_Ui.Label(eta_.str());
+        m_Ui.Space(10.0f);
+        std::ostringstream cohesion_;
+        cohesion_ << "Cohesion " << selected_->m_Cohesion;
+        m_Ui.Label(cohesion_.str());
+        m_Ui.Space(10.0f);
+        const std::vector<UnitOrder> queue_ = m_Session.UnitQueue(unitId_);
+        if (queue_.empty())
+            m_Ui.Label("Queued: none");
+        else {
+            std::string queued_ = "Queued:";
+            for (const UnitOrder& order_ : queue_) {
+                queued_ += " ";
+                queued_ += OrderKindName(order_.m_Kind);
+            }
+            m_Ui.Label(queued_);
+        }
+        if (planning_) {
+            m_Ui.Columns(2);
+            if (m_Ui.Button("Move")) {
+                m_TargetMode = TargetMode::Move;
+                m_Status = "Click a destination hex";
+            }
+            if (m_Ui.Button("Fire")) {
+                m_TargetMode = TargetMode::Fire;
+                m_Status = "Click a visible enemy";
+            }
+            m_Ui.Columns(2);
+            if (m_Ui.Button("Charge")) {
+                m_TargetMode = TargetMode::Charge;
+                m_Status = "Click an adjacent enemy";
+            }
+            if (m_Ui.Button("Formation"))
+                QueueFormation();
+            m_Ui.Columns(2);
+            if (m_Ui.Button("Rally"))
+                QueueSimpleOrder(OrderKind::Rally);
+            if (m_Ui.Button("Withdraw"))
+                QueueSimpleOrder(OrderKind::Withdraw);
+            m_Ui.Columns(2);
+            if (m_Ui.Button("Hold"))
+                QueueSimpleOrder(OrderKind::Hold);
+            if (m_Ui.Button("Hold Fire")) {
+                UnitOrder order_;
+                order_.m_UnitId = unitId_;
+                order_.m_Kind = OrderKind::Fire;
+                order_.m_HoldFire = true;
+                const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
+                m_Status = check_.m_Ok ? "Hold fire ordered" : "Order rejected";
+            }
+            m_Ui.Columns(2);
+            if (m_Ui.Button("Cancel last"))
+                m_Session.CancelLastUnitOrder(unitId_);
+            if (m_Ui.Button("Clear orders"))
+                m_Session.CancelUnitOrders(unitId_);
+        } else {
+            m_Ui.Label("Orders locked until planning");
         }
     }
-    m_Ui.Columns(2);
-    if (m_Ui.Button("Hold"))
-        QueueSimpleOrder(OrderKind::Hold);
-    if (m_Ui.Button("Rally"))
-        QueueSimpleOrder(OrderKind::Rally);
-    if (m_Ui.Button("Line/Limber")) {
-        if (selected_ != nullptr) {
-            UnitOrder order_;
-            order_.m_UnitId = selected_->m_Id;
-            order_.m_Kind = OrderKind::Form;
-            order_.m_Formation =
-                selected_->m_Type == UnitType::Artillery ? Formation::Limbered : Formation::Line;
-            const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
-            m_Status = check_.m_Ok ? "Formation ordered" : check_.m_Issues.front().m_Message;
-        }
-    }
-    if (m_Ui.Button("Column/Deploy")) {
-        if (selected_ != nullptr) {
-            UnitOrder order_;
-            order_.m_UnitId = selected_->m_Id;
-            order_.m_Kind = OrderKind::Form;
-            order_.m_Formation =
-                selected_->m_Type == UnitType::Artillery ? Formation::Deployed : Formation::Column;
-            const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
-            m_Status = check_.m_Ok ? "Formation ordered" : check_.m_Issues.front().m_Message;
-        }
-    }
-    if (m_Ui.Button("Withdraw"))
-        QueueSimpleOrder(OrderKind::Withdraw);
-    if (m_Ui.Button("Hold Fire")) {
-        if (selected_ != nullptr) {
-            UnitOrder order_;
-            order_.m_UnitId = selected_->m_Id;
-            order_.m_Kind = OrderKind::Fire;
-            order_.m_HoldFire = true;
-            const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
-            m_Status = check_.m_Ok ? "Hold fire ordered"
-                                   : (check_.m_Issues.empty() ? "Order rejected"
-                                                              : check_.m_Issues.front().m_Message);
-        }
-    }
-    m_Ui.Columns(1);
-    if (m_Ui.Button("Commit turn"))
-        TryCommit();
-    if (m_ConfirmUnset)
-        m_Ui.Label("No orders set. Press Commit again to confirm.");
     if (!m_Status.empty())
         m_Ui.Label(m_Status);
+    if (m_ConfirmUnset)
+        m_Ui.Label("Press Commit again to confirm.");
+    m_Ui.EndPanel();
+
+    m_Ui.BeginPanel("COMMIT", {.Position = {static_cast<f32>(layout_.Commit.X),
+                                            static_cast<f32>(layout_.Commit.Y)},
+                               .Width = static_cast<f32>(layout_.Commit.W)});
+    const f32 previousRow_ = m_Ui.GetStyle().RowHeight;
+    m_Ui.GetStyle().RowHeight = 44.0f;
+    if (planning_ && m_Ui.Button("COMMIT TURN"))
+        TryCommit();
+    m_Ui.GetStyle().RowHeight = previousRow_;
+    if (!planning_)
+        m_Ui.Label(BattlePhaseName(m_Session.GetBattle().GetPhase()));
     m_Ui.EndPanel();
 }
 
-void NationUnbornApp::DrawHud(Renderer2D& renderer)
+void NationUnbornApp::DrawChrome(Renderer2D& renderer)
 {
-    const Vec2i size_ = GetWindowSizeInPixels();
-    renderer.FillRect({0.0f, static_cast<f32>(size_.y) - 92.0f}, {static_cast<f32>(size_.x), 92.0f},
-                      {0.05f, 0.07f, 0.08f, 0.88f});
-    renderer.DrawString(m_Font, "Event timeline", {12.0f, static_cast<f32>(size_.y) - 86.0f},
-                        HudText(), 1.0f);
-    const std::vector<std::string>& timeline_ = m_Session.Timeline();
-    const std::size_t start_ = timeline_.size() > 4 ? timeline_.size() - 4 : 0;
-    f32 y_ = static_cast<f32>(size_.y) - 68.0f;
-    for (std::size_t i_ = start_; i_ < timeline_.size(); ++i_) {
-        renderer.DrawString(m_Font, timeline_[i_], {12.0f, y_}, HudText(), 0.9f);
-        y_ += 14.0f;
+    const Layout layout_ = MakeLayout();
+    const Vec4 fill_{0.15f, 0.21f, 0.23f, 0.96f};
+    const Vec4 edge_{0.28f, 0.38f, 0.40f, 1.0f};
+    renderer.FillPanel({static_cast<f32>(layout_.Left.X), static_cast<f32>(layout_.Left.Y)},
+                       {static_cast<f32>(layout_.Left.W), static_cast<f32>(layout_.Left.H)}, fill_,
+                       edge_);
+    renderer.FillPanel({static_cast<f32>(layout_.Right.X), static_cast<f32>(layout_.Right.Y)},
+                       {static_cast<f32>(layout_.Right.W), static_cast<f32>(layout_.Right.H)},
+                       fill_, edge_);
+    renderer.FillPanel({static_cast<f32>(layout_.Commit.X), static_cast<f32>(layout_.Commit.Y)},
+                       {static_cast<f32>(layout_.Commit.W), static_cast<f32>(layout_.Commit.H)},
+                       fill_, edge_);
+}
+
+void NationUnbornApp::DrawSelectedMeters(Renderer2D& renderer)
+{
+    const OwnUnitView* selected_ = SelectedOwn();
+    if (selected_ == nullptr)
+        return;
+    const Layout layout_ = MakeLayout();
+    const f32 x_ = static_cast<f32>(layout_.Right.X + 12);
+    const f32 width_ = static_cast<f32>(layout_.Right.W - 24);
+    const f32 row_ = m_Ui.GetStyle().RowHeight + m_Ui.GetStyle().Spacing;
+    const f32 moraleY_ = static_cast<f32>(layout_.Right.Y) + 12.0f + row_ * 5.0f - 1.0f;
+    const f32 cohesionY_ = moraleY_ + row_ + 10.0f;
+    renderer.DrawMeter({x_, moraleY_}, {width_, 8.0f},
+                       static_cast<f32>(selected_->m_Morale) / 100.0f, {0.51f, 0.68f, 0.46f, 1.0f});
+    renderer.DrawMeter({x_, cohesionY_}, {width_, 8.0f},
+                       static_cast<f32>(selected_->m_Cohesion) / 100.0f,
+                       {0.56f, 0.66f, 0.78f, 1.0f});
+}
+
+void NationUnbornApp::DrawTopBar(Renderer2D& renderer)
+{
+    const Layout layout_ = MakeLayout();
+    renderer.FillPanel({static_cast<f32>(layout_.Top.X), static_cast<f32>(layout_.Top.Y)},
+                       {static_cast<f32>(layout_.Top.W), static_cast<f32>(layout_.Top.H)},
+                       {0.16f, 0.22f, 0.24f, 1.0f}, {0.28f, 0.38f, 0.40f, 1.0f});
+    renderer.DrawString(
+        m_Font, "A NATION UNBORN",
+        {static_cast<f32>(layout_.Top.X + 12), static_cast<f32>(layout_.Top.Y + 10)}, HudText());
+    std::ostringstream center_;
+    center_ << "Turn " << m_Session.GetBattle().GetTurn() << "  "
+            << BattlePhaseName(m_Session.GetBattle().GetPhase());
+    renderer.DrawString(m_Font, center_.str(),
+                        {static_cast<f32>(layout_.Top.X) + static_cast<f32>(layout_.Top.W) * 0.5f,
+                         static_cast<f32>(layout_.Top.Y + 10)},
+                        HudText(), 1.0f, TextAlign::Center);
+    const std::string faction_ = m_Session.FactionName(m_Session.PlayerSide()) + " Command";
+    renderer.DrawString(m_Font, faction_,
+                        {static_cast<f32>(layout_.Top.X + layout_.Top.W - 12),
+                         static_cast<f32>(layout_.Top.Y + 10)},
+                        HudText(), 1.0f, TextAlign::Right);
+}
+
+void NationUnbornApp::DrawBattleLog(Renderer2D& renderer)
+{
+    const Layout layout_ = MakeLayout();
+    renderer.FillPanel({static_cast<f32>(layout_.Log.X), static_cast<f32>(layout_.Log.Y)},
+                       {static_cast<f32>(layout_.Log.W), static_cast<f32>(layout_.Log.H)},
+                       {0.15f, 0.21f, 0.23f, 0.96f}, {0.28f, 0.38f, 0.40f, 1.0f});
+    renderer.DrawString(m_Font, "BATTLE LOG",
+                        {static_cast<f32>(layout_.Log.X + 12), static_cast<f32>(layout_.Log.Y + 8)},
+                        HudText());
+    std::vector<std::string> lines_ = m_Session.Timeline();
+    if (lines_.empty()) {
+        std::ostringstream waiting_;
+        waiting_ << "Turn " << m_Session.GetBattle().GetTurn() << " · Awaiting orders.";
+        lines_.push_back(waiting_.str());
     }
-    renderer.DrawString(m_Font, "LMB select  RMB order  Wheel zoom  MMB/WASD pan  Space commit",
-                        {12.0f, static_cast<f32>(size_.y) - 16.0f}, {0.7f, 0.75f, 0.7f, 1.0f},
-                        0.85f);
+    const i32 visible_ = std::max(1, (layout_.Log.H - 36) / 18);
+    const i32 maxScroll_ = std::max(0, static_cast<i32>(lines_.size()) - visible_);
+    m_LogScroll = std::clamp(m_LogScroll, 0, maxScroll_);
+    const i32 start_ = std::max(0, static_cast<i32>(lines_.size()) - visible_ - m_LogScroll);
+    f32 y_ = static_cast<f32>(layout_.Log.Y + 30);
+    for (i32 i_ = start_; i_ < static_cast<i32>(lines_.size()) && i_ < start_ + visible_; ++i_) {
+        renderer.DrawString(m_Font, lines_[static_cast<std::size_t>(i_)],
+                            {static_cast<f32>(layout_.Log.X + 12), y_}, HudText(), 0.9f);
+        y_ += 18.0f;
+    }
 }
 
 void NationUnbornApp::DrawSetup(Renderer2D& renderer)
@@ -487,56 +670,114 @@ void NationUnbornApp::DrawSetup(Renderer2D& renderer)
     (void)renderer;
 }
 
-void NationUnbornApp::DrawReport(Renderer2D& renderer)
+void NationUnbornApp::DrawResults(Renderer2D& renderer)
 {
+    const Vec2i size_ = GetWindowSizeInPixels();
+    renderer.FillRect({0.0f, 0.0f}, {static_cast<f32>(size_.x), static_cast<f32>(size_.y)},
+                      {0.05f, 0.07f, 0.08f, 1.0f});
+    const f32 panelW_ = std::min(980.0f, static_cast<f32>(size_.x) - 48.0f);
+    const f32 panelH_ = std::min(static_cast<f32>(size_.y) - 48.0f, 920.0f);
+    const Vec2 origin_{(static_cast<f32>(size_.x) - panelW_) * 0.5f,
+                       (static_cast<f32>(size_.y) - panelH_) * 0.5f};
+    renderer.FillPanel(origin_, {panelW_, panelH_}, {0.12f, 0.16f, 0.18f, 1.0f},
+                       {0.45f, 0.62f, 0.42f, 1.0f});
     const BattleReport report_ = m_Session.Report();
-    const Vec2 origin_{280.0f, 140.0f};
-    renderer.FillPanel(origin_, {520.0f, 200.0f}, {0.06f, 0.08f, 0.09f, 0.94f},
-                       {0.35f, 0.85f, 0.55f, 1.0f});
-    f32 y_ = origin_.y + 12.0f;
-    renderer.DrawString(m_Font, "After-action report", {origin_.x + 16.0f, y_}, HudText());
+    f32 y_ = origin_.y + 18.0f;
+    renderer.DrawString(m_Font, "After-action report", {origin_.x + 24.0f, y_}, HudText());
+    y_ += 28.0f;
+    renderer.DrawString(m_Font, "Scenario " + m_Session.ScenarioDef().m_ScenarioId,
+                        {origin_.x + 24.0f, y_}, HudText(), 0.9f);
     y_ += 22.0f;
-    std::ostringstream line_;
-    line_ << BattleResultName(report_.m_Outcome.m_Result) << " winner "
-          << report_.m_Outcome.m_WinnerSide << " " << report_.m_Outcome.m_Reason;
-    renderer.DrawString(m_Font, line_.str(), {origin_.x + 16.0f, y_}, HudText(), 0.9f);
-    y_ += 20.0f;
+    std::ostringstream rules_;
+    rules_ << "Rules " << m_Session.Rules().m_RulesId << " " << m_Session.Rules().m_RulesVersion
+           << "   Seed " << m_Session.ScenarioDef().m_Seed;
+    renderer.DrawString(m_Font, rules_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+    y_ += 22.0f;
+    std::ostringstream outcome_;
+    outcome_ << BattleResultName(report_.m_Outcome.m_Result);
+    if (report_.m_Outcome.m_Result == BattleResult::Win)
+        outcome_ << "  " << m_Session.FactionName(report_.m_Outcome.m_WinnerSide);
+    outcome_ << "  " << m_Session.OutcomeReasonText();
+    renderer.DrawString(m_Font, outcome_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+    y_ += 22.0f;
+    std::ostringstream duration_;
+    duration_ << "Duration " << m_Session.GetBattle().GetTurn() << " turns   Objective hold "
+              << m_Session.GetBattle().State().GetObjectiveHoldTurns() << "/"
+              << m_Session.Rules().m_Objective.m_HoldTurns;
+    renderer.DrawString(m_Font, duration_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+    y_ += 26.0f;
     for (const SideLedger& side_ : report_.m_Sides) {
         std::ostringstream row_;
-        row_ << "Side " << side_.m_Side << " fit " << side_.m_FitActive << " routed "
-             << side_.m_FitRouted << " withdrawn " << side_.m_WithdrawnAlive << " lost "
-             << side_.m_OutOfFight;
-        renderer.DrawString(m_Font, row_.str(), {origin_.x + 16.0f, y_}, HudText(), 0.85f);
-        y_ += 18.0f;
+        row_ << m_Session.FactionName(side_.m_Side) << "  initial " << side_.m_InitialStrength
+             << "  fit " << side_.m_FitActive << "  routed " << side_.m_FitRouted << "  withdrawn "
+             << side_.m_WithdrawnAlive << "  lost " << side_.m_OutOfFight << "  ammo spent "
+             << side_.m_AmmoSpent;
+        renderer.DrawString(m_Font, row_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.85f);
+        y_ += 20.0f;
     }
+    i32 moraleSum_ = 0;
+    i32 cohesionSum_ = 0;
+    i32 counted_ = 0;
+    for (const UnitBattleSummary& unit_ : report_.m_Units) {
+        moraleSum_ += unit_.m_Morale;
+        cohesionSum_ += unit_.m_Cohesion;
+        counted_ += 1;
+    }
+    std::ostringstream ready_;
+    ready_ << "Aggregate readiness  morale " << (counted_ == 0 ? 0 : moraleSum_ / counted_)
+           << "  cohesion " << (counted_ == 0 ? 0 : cohesionSum_ / counted_);
+    renderer.DrawString(m_Font, ready_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.85f);
+    y_ += 22.0f;
     renderer.DrawString(m_Font, "Hash " + FormatContentHash(m_Session.Hash()),
-                        {origin_.x + 16.0f, y_}, HudText(), 0.85f);
+                        {origin_.x + 24.0f, y_}, HudText(), 0.85f);
+    y_ += 24.0f;
+    renderer.DrawString(m_Font, "Unit remainders", {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+    y_ += 20.0f;
+    const f32 colW_ = (panelW_ - 48.0f) * 0.5f;
+    i32 index_ = 0;
+    for (const UnitBattleSummary& unit_ : report_.m_Units) {
+        if (y_ > origin_.y + panelH_ - 28.0f)
+            break;
+        std::ostringstream row_;
+        row_ << m_Session.FactionName(unit_.m_Side) << " " << unit_.m_Id << "  str "
+             << unit_.m_RemainingStrength << "/" << unit_.m_InitialStrength << "  cas "
+             << unit_.m_Casualties << "  mor " << unit_.m_Morale << "  coh " << unit_.m_Cohesion
+             << "  ammo " << unit_.m_AmmoRemaining;
+        if (unit_.m_Destroyed)
+            row_ << "  destroyed";
+        else if (unit_.m_Withdrawn)
+            row_ << "  withdrawn";
+        else if (unit_.m_Routed)
+            row_ << "  routed";
+        const f32 x_ = origin_.x + 24.0f + ((index_ % 2) == 0 ? 0.0f : colW_);
+        renderer.DrawString(m_Font, row_.str(), {x_, y_}, HudText(), 0.75f);
+        if ((index_ % 2) == 1)
+            y_ += 18.0f;
+        index_ += 1;
+    }
 }
 
 void NationUnbornApp::IssueContextualOrder(Hex hex)
 {
+    RefreshView();
     const OwnUnitView* selected_ = SelectedOwn();
     if (selected_ == nullptr)
         return;
-    RefreshView();
+    const i32 unitId_ = selected_->m_Id;
+    const Hex unitHex_ = selected_->m_Hex;
     const VisibleEnemyView* enemy_ = nullptr;
     for (const VisibleEnemyView& candidate_ : m_CachedView.m_VisibleEnemies) {
         if (candidate_.m_Hex == hex)
             enemy_ = &candidate_;
     }
     UnitOrder order_;
-    order_.m_UnitId = selected_->m_Id;
+    order_.m_UnitId = unitId_;
     if (enemy_ != nullptr) {
-        const i32 dist_ = Distance(selected_->m_Hex, enemy_->m_Hex);
-        if (dist_ <= 1) {
-            order_.m_Kind = OrderKind::Charge;
-            order_.m_TargetId = enemy_->m_Id;
-        } else {
-            order_.m_Kind = OrderKind::Fire;
-            order_.m_TargetId = enemy_->m_Id;
-        }
+        const i32 dist_ = Distance(unitHex_, enemy_->m_Hex);
+        order_.m_Kind = dist_ <= 1 ? OrderKind::Charge : OrderKind::Fire;
+        order_.m_TargetId = enemy_->m_Id;
     } else {
-        const PathResult path_ = m_Session.PreviewMove(selected_->m_Id, hex);
+        const PathResult path_ = m_Session.PreviewMove(unitId_, hex);
         if (!path_.m_Found) {
             m_Status = "No legal path";
             return;
@@ -547,11 +788,54 @@ void NationUnbornApp::IssueContextualOrder(Hex hex)
     }
     const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
     m_Status = check_.m_Ok ? std::string(OrderKindName(order_.m_Kind)) + " ordered"
-                           : check_.m_Issues.front().m_Message;
+                           : (check_.m_Issues.empty() ? "Order rejected"
+                                                      : check_.m_Issues.front().m_Message);
+}
+
+void NationUnbornApp::IssueTargetedOrder(Hex hex)
+{
+    RefreshView();
+    const OwnUnitView* selected_ = SelectedOwn();
+    if (selected_ == nullptr) {
+        m_TargetMode = TargetMode::None;
+        return;
+    }
+    const i32 unitId_ = selected_->m_Id;
+    UnitOrder order_;
+    order_.m_UnitId = unitId_;
+    if (m_TargetMode == TargetMode::Move) {
+        const PathResult path_ = m_Session.PreviewMove(unitId_, hex);
+        if (!path_.m_Found) {
+            m_Status = "No legal path";
+            return;
+        }
+        order_.m_Kind = OrderKind::Move;
+        order_.m_Destination = hex;
+        order_.m_Path = path_.m_Hexes;
+    } else {
+        const VisibleEnemyView* enemy_ = nullptr;
+        for (const VisibleEnemyView& candidate_ : m_CachedView.m_VisibleEnemies) {
+            if (candidate_.m_Hex == hex)
+                enemy_ = &candidate_;
+        }
+        if (enemy_ == nullptr) {
+            m_Status = "Select a visible enemy";
+            return;
+        }
+        order_.m_Kind = m_TargetMode == TargetMode::Charge ? OrderKind::Charge : OrderKind::Fire;
+        order_.m_TargetId = enemy_->m_Id;
+    }
+    const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
+    m_Status = check_.m_Ok ? std::string(OrderKindName(order_.m_Kind)) + " ordered"
+                           : (check_.m_Issues.empty() ? "Order rejected"
+                                                      : check_.m_Issues.front().m_Message);
+    if (check_.m_Ok)
+        m_TargetMode = TargetMode::None;
 }
 
 void NationUnbornApp::QueueSimpleOrder(OrderKind kind)
 {
+    RefreshView();
     const OwnUnitView* selected_ = SelectedOwn();
     if (selected_ == nullptr)
         return;
@@ -559,8 +843,8 @@ void NationUnbornApp::QueueSimpleOrder(OrderKind kind)
     order_.m_UnitId = selected_->m_Id;
     order_.m_Kind = kind;
     if (kind == OrderKind::Withdraw) {
-        const Scenario& scenario_ = m_Session.ScenarioDef();
         Hex dest_ = selected_->m_Hex;
+        const Scenario& scenario_ = m_Session.ScenarioDef();
         for (const FactionDef& faction_ : scenario_.m_Factions) {
             if (faction_.m_Id != m_Session.PlayerSide())
                 continue;
@@ -580,9 +864,30 @@ void NationUnbornApp::QueueSimpleOrder(OrderKind kind)
                                                       : check_.m_Issues.front().m_Message);
 }
 
+void NationUnbornApp::QueueFormation()
+{
+    RefreshView();
+    const OwnUnitView* selected_ = SelectedOwn();
+    if (selected_ == nullptr)
+        return;
+    UnitOrder order_;
+    order_.m_UnitId = selected_->m_Id;
+    order_.m_Kind = OrderKind::Form;
+    if (selected_->m_Type == UnitType::Artillery)
+        order_.m_Formation = selected_->m_Formation == Formation::Limbered ? Formation::Deployed
+                                                                           : Formation::Limbered;
+    else
+        order_.m_Formation =
+            selected_->m_Formation == Formation::Line ? Formation::Column : Formation::Line;
+    const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
+    m_Status = check_.m_Ok ? "Formation ordered"
+                           : (check_.m_Issues.empty() ? "Order rejected"
+                                                      : check_.m_Issues.front().m_Message);
+}
+
 void NationUnbornApp::TryCommit()
 {
-    if (m_Session.GetBattle().GetPhase() != BattlePhase::Planning)
+    if (!m_Session.CanEditOrders())
         return;
     if (!m_Session.HasPlayerOrders() && !m_Session.PlayerDelegated() && !m_ConfirmUnset) {
         m_ConfirmUnset = true;
@@ -595,6 +900,7 @@ void NationUnbornApp::TryCommit()
         return;
     }
     m_ConfirmUnset = false;
+    m_TargetMode = TargetMode::None;
     m_ResolveAccum = 0.0f;
     m_Status = "Resolving";
 }
@@ -613,8 +919,60 @@ void NationUnbornApp::AdvanceResolution(f32 dt)
     }
     if (m_Session.GetBattle().GetPhase() == BattlePhase::Planning)
         m_Status = "Planning";
-    if (m_Session.GetBattle().GetPhase() == BattlePhase::Finished)
+    if (m_Session.GetBattle().GetPhase() == BattlePhase::Finished) {
         m_Status = "Battle finished";
+        m_Screen = Screen::Results;
+    }
+}
+
+void NationUnbornApp::ApplyDemo()
+{
+    RefreshView();
+    if (m_CachedView.m_OwnUnits.empty())
+        return;
+    m_SelectedUnit = m_CachedView.m_OwnUnits.front().m_Id;
+    m_SelectedBrigade = m_CachedView.m_OwnUnits.front().m_Brigade;
+    const OwnUnitView& unit_ = m_CachedView.m_OwnUnits.front();
+    UnitOrder move_;
+    move_.m_UnitId = unit_.m_Id;
+    move_.m_Kind = OrderKind::Move;
+    move_.m_Destination = Hex{unit_.m_Hex.m_Q + 2, unit_.m_Hex.m_R};
+    const PathResult path_ = m_Session.PreviewMove(unit_.m_Id, move_.m_Destination);
+    if (path_.m_Found) {
+        move_.m_Path = path_.m_Hexes;
+        const OrderValidation moved_ = m_Session.QueueUnitOrder(move_);
+        (void)moved_;
+    }
+    UnitOrder form_;
+    form_.m_UnitId = unit_.m_Id;
+    form_.m_Kind = OrderKind::Form;
+    form_.m_Formation = unit_.m_Formation == Formation::Line ? Formation::Column : Formation::Line;
+    const OrderValidation formed_ = m_Session.QueueUnitOrder(form_);
+    (void)formed_;
+    m_View.m_PathPreview = path_.m_Hexes;
+    m_View.m_HasPathDest = path_.m_Found;
+    m_View.m_PathDest = move_.m_Destination;
+    m_Status = "Demo orders queued";
+    if (m_Options.Demo == "resolution" || m_Options.Demo == "report") {
+        std::string error_;
+        if (m_Session.CommitPlanning(true, error_)) {
+            if (m_Options.Demo == "resolution") {
+                for (i32 i_ = 0; i_ < 8; ++i_) {
+                    if (!m_Session.StepResolutionTick(error_))
+                        break;
+                }
+                m_Status = "Resolving";
+            } else {
+                m_Session.ResolveImmediately();
+                while (m_Session.GetBattle().GetPhase() == BattlePhase::Planning) {
+                    if (!m_Session.CommitPlanning(true, error_))
+                        break;
+                    m_Session.ResolveImmediately();
+                }
+                m_Screen = Screen::Results;
+            }
+        }
+    }
 }
 
 void NationUnbornApp::RecordFrame(f32 dt)
@@ -642,9 +1000,6 @@ void NationUnbornApp::WriteMetrics() const
     }
     *out_ << "T27 frames=" << sorted_.size() << " p50_ms=" << pct_(0.50f)
           << " p95_ms=" << pct_(0.95f) << "\n";
-    if (m_Session.IsLoaded())
-        *out_ << "hash " << FormatContentHash(m_Session.Hash()) << " phase "
-              << BattlePhaseName(m_Session.GetBattle().GetPhase()) << "\n";
 }
 
 Vec2 NationUnbornApp::MousePixels()
@@ -685,4 +1040,20 @@ std::string NationUnbornApp::ContentRoot() const
     if (std::filesystem::exists(beside_ / "rules/phase1_default_v1.json"))
         return beside_.string();
     return DefaultContentRoot();
+}
+
+std::string NationUnbornApp::BrigadeName(i32 brigadeId) const
+{
+    for (const BrigadeDef& brigade_ : m_Session.ScenarioDef().m_Brigades) {
+        if (brigade_.m_Id == brigadeId)
+            return brigade_.m_Name;
+    }
+    return "No brigade selected";
+}
+
+std::string NationUnbornApp::UnitDisplayName(const OwnUnitView& unit) const
+{
+    std::ostringstream out_;
+    out_ << (unit.m_Type == UnitType::Artillery ? "Artillery " : "Infantry ") << unit.m_Id;
+    return out_.str();
 }

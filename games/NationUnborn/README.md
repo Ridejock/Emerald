@@ -82,6 +82,9 @@ The synthetic 24×18 battlefield lives in
 `content/scenarios/synthetic_bilateral_v1.json`.
 The M5 playtesting fixture is
 `content/scenarios/synthetic_bilateral_playtest_v1.json`.
+M4 verification tables are preserved in `docs/m4-verification.md`.
+The UI typeface is Liberation Sans, redistributed under the SIL Open Font
+License 1.1 in `assets/fonts/LiberationSans-OFL.txt`.
 AI preset weights live in `content/ai/phase1_ai_v1.json`.
 
 ## M2 WEGO rules
@@ -196,14 +199,20 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
   finish a battle. Manual control still delegates unordered units through the
   same AI. Delegated control accepts explicit overrides at the planning
   boundary.
+- The battle screen uses a top bar, left brigade sidebar, clipped central
+  battlefield, right regiment sidebar, bottom battle log, and a separate
+  Commit Turn panel. The UI font is Liberation Sans.
 - Controls: left-click select, right-click contextual move/fire/charge,
   mouse-wheel zoom toward the cursor, middle-drag or WASD pan, Esc cancel,
   Space commit (second press confirms when no explicit orders are set),
-  F facing preview, G grid, C counters. HUD buttons cover formation, hold,
-  fire/hold-fire, rally, withdraw, brigade orders, delegation, and commit.
+  F facing preview, G grid, C counters. Explicit Move, Fire, and Charge
+  targeting sit beside Hold, Hold Fire, Formation, Rally, and Withdraw.
+  Units may queue up to `max_actions_per_unit` legal actions. A rejected
+  replacement leaves the previous queue unchanged.
 - Placeholder art is generated at runtime: a pointy-top hex fill sprite plus
-  `DrawPolygon` outlines, geometric line/column/limber/deploy glyphs, counters,
-  and facing ticks. No PNG files are committed.
+  `DrawPolygon` outlines, rectangular faction counters, terrain marks, a
+  dashed path preview, and a prominent objective hold marker. No PNG files
+  are committed.
 - Animation advances one simulation tick at a time. Render speed may change
   playback delay; it does not skip ticks or change hashes.
 
@@ -218,6 +227,7 @@ From the Emerald repository root after an in-tree build.
 ./build/debug/bin/NationUnborn --side patriot
 ./build/debug/bin/NationUnborn --side crown --delegated
 ./build/debug/bin/NationUnborn --synthetic --side patriot
+./build/debug/bin/NationUnborn --side patriot --width 1920 --height 1080
 ./build/release/bin/NationUnborn --side patriot --metrics --metrics-out /tmp/anu_metrics.txt --frames 180
 ./build/debug/bin/NationUnborn --auto-complete --side patriot --save-replay /tmp/anu_playtest.json --frames 30
 ```
@@ -350,6 +360,9 @@ games/NationUnborn/
   content/rules/phase1_default_v1.json
   content/scenarios/synthetic_bilateral_v1.json
   content/scenarios/synthetic_bilateral_playtest_v1.json
+  assets/fonts/LiberationSans-Regular.ttf
+  assets/fonts/LiberationSans-OFL.txt
+  docs/m4-verification.md
   sim/include/NationUnborn/
   sim/src/
   ai/include/NationUnborn/
@@ -370,7 +383,8 @@ Vulkan. This is not the RTX 4050 laptop target.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **51 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **54 tests, 0 failed**).
+- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **54 tests, 0 failed**.
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
@@ -385,18 +399,20 @@ Vulkan. This is not the RTX 4050 laptop target.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `51 tests, 0 failed`.
+`NationUnbornTests` reported `54 tests, 0 failed`.
 
 clang-format reported no diffs on the M5 sources. clang-tidy on the changed
-NationUnborn and Emerald translation units reported 0 remaining findings after
-the placeholder-hex draw fixes.
+NationUnborn translation units reported 0 remaining findings after the
+integer-division layout fixes. In-tree ASan ran `NationUnbornTests` with
+**54 tests, 0 failed**, and planning, resolution, and report UI paths completed
+with no heap-use-after-free.
 
 ### Automated vs human checks
 
 | ID | Automated result | Human playtesting |
 | --- | --- | --- |
-| T21 | Adapter committed-trace hash matches headless. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
-| T27 | Headless 40-unit Release `96 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `16.18 ms`, p95 `17.28 ms` on llvmpipe. | Frame timing on the Director's Windows laptop. |
+| T21 | Adapter committed-trace hash matches headless. A multi-turn move sequence issued through `BattleSession` matches the headless committed-trace hash. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
+| T27 | Headless 40-unit Release `92 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `18.87 ms`, p95 `23.85 ms` on llvmpipe. | Frame timing on the Director's Windows laptop. |
 | T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Director and Lead Designer still need to complete a battle as each faction with mouse and keyboard. |
 
 Playtesting-fixture replay reproduced the four-turn hold and the same final
@@ -407,9 +423,9 @@ hash. Default synthetic hold remains 2 turns. T24 seed 1 hash remains
 
 - Placeholder geometry, not final artwork.
 - Conservative collision resolver still produces stalls at chokepoints.
-- Event timeline shows the last four faction-visible events; it is not a
-  scrollable history panel.
-- Windows Visual Studio configure was not re-run on this Linux agent.
+- Windows Visual Studio configure was not re-run on this Linux agent. The
+  previous Windows CI failure was the `/tmp` replay path; tests now use
+  `std::filesystem::temp_directory_path()`.
 - Human T28 playtesting has not been performed.
 
 ## T28 human playtesting checklist

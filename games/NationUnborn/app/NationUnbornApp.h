@@ -19,6 +19,7 @@ public:
         bool RecordMetrics = false;
         std::filesystem::path MetricsPath;
         std::string ReplayOut;
+        std::string Demo;
     };
 
     NationUnbornApp(const Emerald::ApplicationSpec& spec, LaunchOptions options);
@@ -30,23 +31,41 @@ protected:
     void OnShutdown() override;
 
 private:
-    enum class Screen : unsigned char { Setup, Battle };
+    enum class Screen : unsigned char { Setup, Battle, Results };
+    enum class TargetMode : unsigned char { None, Move, Fire, Charge };
+
+    struct Layout {
+        Emerald::PixelRect Top{};
+        Emerald::PixelRect Left{};
+        Emerald::PixelRect Right{};
+        Emerald::PixelRect Battle{};
+        Emerald::PixelRect Log{};
+        Emerald::PixelRect Commit{};
+    };
 
     void BindControls();
     void LoadFont();
     void LoadHexSprite();
+    void ApplyUiStyle();
+    [[nodiscard]] Layout MakeLayout() const;
     void FitCameraToMap();
     void HandleCamera(f32 dt);
     void HandleBattleInput();
     void HandleSetupUi();
     void HandleBattleUi();
-    void DrawHud(Emerald::Renderer2D& renderer);
+    void DrawChrome(Emerald::Renderer2D& renderer);
+    void DrawTopBar(Emerald::Renderer2D& renderer);
+    void DrawBattleLog(Emerald::Renderer2D& renderer);
+    void DrawSelectedMeters(Emerald::Renderer2D& renderer);
     void DrawSetup(Emerald::Renderer2D& renderer);
-    void DrawReport(Emerald::Renderer2D& renderer);
+    void DrawResults(Emerald::Renderer2D& renderer);
     void IssueContextualOrder(NationUnborn::Hex hex);
+    void IssueTargetedOrder(NationUnborn::Hex hex);
     void QueueSimpleOrder(NationUnborn::OrderKind kind);
+    void QueueFormation();
     void TryCommit();
     void AdvanceResolution(f32 dt);
+    void ApplyDemo();
     void RecordFrame(f32 dt);
     void WriteMetrics() const;
     [[nodiscard]] Emerald::Vec2 MousePixels();
@@ -54,10 +73,13 @@ private:
     void RefreshView();
     [[nodiscard]] const NationUnborn::OwnUnitView* SelectedOwn() const;
     [[nodiscard]] std::string ContentRoot() const;
+    [[nodiscard]] std::string BrigadeName(NationUnborn::i32 brigadeId) const;
+    [[nodiscard]] std::string UnitDisplayName(const NationUnborn::OwnUnitView& unit) const;
 
     LaunchOptions m_Options;
     NationUnborn::BattleSession m_Session;
     Screen m_Screen = Screen::Setup;
+    TargetMode m_TargetMode = TargetMode::None;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Emerald::Ui m_Ui;
     Emerald::Font m_Font;
@@ -75,4 +97,6 @@ private:
     std::vector<f32> m_FrameMs;
     bool m_BattleStarted = false;
     NationUnborn::FactionView m_CachedView{};
+    i32 m_LogScroll = 0;
+    Emerald::Vec2i m_LastWindow{};
 };

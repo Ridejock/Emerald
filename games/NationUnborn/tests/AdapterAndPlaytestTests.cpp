@@ -6,6 +6,7 @@
 #include "NationUnborn/Hash.h"
 #include "NationUnborn/Replay.h"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -22,6 +23,24 @@ UnitOrder MakeHold(i32 unitId)
     return order_;
 }
 
+UnitOrder MakeMove(i32 unitId, Hex dest)
+{
+    UnitOrder order_;
+    order_.m_UnitId = unitId;
+    order_.m_Kind = OrderKind::Move;
+    order_.m_Destination = dest;
+    return order_;
+}
+
+UnitOrder MakeForm(i32 unitId, Formation formation)
+{
+    UnitOrder order_;
+    order_.m_UnitId = unitId;
+    order_.m_Kind = OrderKind::Form;
+    order_.m_Formation = formation;
+    return order_;
+}
+
 OrderSet MakeSideOrders(i32 side, i32 turn, const std::vector<UnitOrder>& orders)
 {
     OrderSet set_;
@@ -30,6 +49,11 @@ OrderSet MakeSideOrders(i32 side, i32 turn, const std::vector<UnitOrder>& orders
     set_.m_Revision = 1;
     set_.m_Orders = orders;
     return set_;
+}
+
+std::string TempReplayPath()
+{
+    return (std::filesystem::temp_directory_path() / "nation_unborn_playtest_replay.json").string();
 }
 
 } // namespace
@@ -94,6 +118,84 @@ TEST(T21_InteractiveAdapterCommittedTraceMatchesHeadless)
     CHECK(adapterHash_ == headless_.CanonicalHash());
 }
 
+TEST(T21_AdapterMultiTurnMoveAndCombatSequence)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    const OrderValidation move_ = session_.QueueUnitOrder(MakeMove(102, Hex{6, 8}));
+    CHECK(move_.m_Ok);
+    CHECK(session_.CommitPlanning(true, error_));
+    session_.ResolveImmediately();
+    CHECK(session_.GetBattle().GetPhase() == BattlePhase::Planning);
+    CHECK(!session_.Timeline().empty());
+
+    const UnitState* moved_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(moved_ != nullptr);
+    if (moved_ != nullptr)
+        CHECK((moved_->m_Hex != Hex{2, 8}));
+
+    const OrderValidation hold_ = session_.QueueUnitOrder(MakeHold(102));
+    CHECK(hold_.m_Ok);
+    CHECK(session_.CommitPlanning(true, error_));
+    session_.ResolveImmediately();
+    CHECK(session_.Timeline().size() >= 2);
+
+    const BattleLoadResult loaded_ = LoadSyntheticBattlefield();
+    CHECK(loaded_.m_Ok);
+    Battle headless_(loaded_.m_State);
+    for (const CommittedTurn& turn_ : session_.GetBattle().GetCommittedTurns())
+        CHECK(ApplyCommittedTurn(headless_, turn_, error_));
+    CHECK(session_.Hash() == headless_.CanonicalHash());
+}
+
+TEST(M5_RejectedReplacementPreservesExistingOrders)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+    CHECK(session_.QueueUnitOrder(MakeMove(102, Hex{5, 8})).m_Ok);
+    CHECK(session_.UnitQueue(102).size() == 1);
+    UnitOrder bad_;
+    bad_.m_UnitId = 102;
+    bad_.m_Kind = OrderKind::Fire;
+    bad_.m_TargetId = 201;
+    const OrderValidation rejected_ = session_.QueueUnitOrder(bad_);
+    CHECK(!rejected_.m_Ok);
+    CHECK(session_.UnitQueue(102).size() == 1);
+    CHECK(session_.UnitQueue(102).front().m_Kind == OrderKind::Move);
+}
+
+TEST(M5_MultiActionQueueAndCancel)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+    CHECK(session_.QueueUnitOrder(MakeMove(102, Hex{5, 8})).m_Ok);
+    CHECK(session_.QueueUnitOrder(MakeForm(102, Formation::Line)).m_Ok);
+    CHECK(session_.UnitQueue(102).size() == 2);
+    session_.CancelLastUnitOrder(102);
+    CHECK(session_.UnitQueue(102).size() == 1);
+    CHECK(session_.UnitQueue(102).front().m_Kind == OrderKind::Move);
+}
+
 TEST(M5_PlaytestReplayReproducesFourTurnHold)
 {
     BattleSession session_;
@@ -108,8 +210,9 @@ TEST(M5_PlaytestReplayReproducesFourTurnHold)
     CHECK(session_.Rules().m_Objective.m_HoldTurns == 4);
     CHECK(session_.GetBattle().State().GetObjective().m_HoldTurns == 4);
     CHECK(session_.RunDelegatedToEnd(error_));
+    CHECK(!session_.Timeline().empty());
     const ContentHash hash_ = session_.Hash();
-    const std::string path_ = "/tmp/nation_unborn_playtest_replay.json";
+    const std::string path_ = TempReplayPath();
     CHECK(session_.SaveReplay(path_, error_));
 
     BattleSession replayed_;
@@ -117,6 +220,7 @@ TEST(M5_PlaytestReplayReproducesFourTurnHold)
     CHECK(replayed_.Rules().m_Objective.m_HoldTurns == 4);
     CHECK(replayed_.LoadReplay(path_, error_));
     CHECK(replayed_.Hash() == hash_);
+    CHECK(!replayed_.Timeline().empty());
 }
 
 TEST(T28_AutomatedBothFactionsCanFinishPlaytestBattle)

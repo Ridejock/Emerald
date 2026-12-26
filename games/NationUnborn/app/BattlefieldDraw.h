@@ -25,13 +25,14 @@ struct BattlefieldViewOptions {
     std::vector<Hex> m_PathPreview;
     Hex m_PathDest{};
     bool m_HasPathDest = false;
+    f32 m_PixelsPerUnit = 1.0f;
 };
 
 [[nodiscard]] Emerald::Image MakeHexFillImage(i32 sizePx);
 [[nodiscard]] std::vector<Emerald::Vec2> HexCorners(Hex hex, f32 spacing);
 
 void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSprite,
-                     const Battle& battle, const FactionView& view,
+                     const Emerald::Font& font, const Battle& battle, const FactionView& view,
                      const BattlefieldViewOptions& options);
 
 } // namespace NationUnborn

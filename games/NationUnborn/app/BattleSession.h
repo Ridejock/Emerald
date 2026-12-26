@@ -43,12 +43,15 @@ public:
     [[nodiscard]] i32 OpponentSide() const { return m_OpponentSide; }
     [[nodiscard]] bool PlayerDelegated() const { return m_PlayerDelegated; }
     void SetPlayerDelegated(bool delegated) { m_PlayerDelegated = delegated; }
+    [[nodiscard]] bool CanEditOrders() const;
 
     [[nodiscard]] FactionView PlayerView() const;
     [[nodiscard]] const OrderSet& Draft() const { return m_Draft; }
     [[nodiscard]] bool HasPlayerOrders() const;
+    [[nodiscard]] std::vector<UnitOrder> UnitQueue(i32 unitId) const;
     void ClearDraft();
     void CancelUnitOrders(i32 unitId);
+    void CancelLastUnitOrder(i32 unitId);
     [[nodiscard]] OrderValidation QueueUnitOrder(const UnitOrder& order);
     [[nodiscard]] OrderValidation QueueBrigadeOrder(const BrigadeOrder& order);
     [[nodiscard]] PathResult PreviewMove(i32 unitId, Hex dest) const;
@@ -59,6 +62,7 @@ public:
     [[nodiscard]] bool CommitPlanning(bool confirmUnset, std::string& error);
     [[nodiscard]] bool StepResolutionTick(std::string& error);
     void ResolveImmediately();
+    void SyncTimeline();
 
     [[nodiscard]] bool ApplyCommittedTrace(const std::vector<CommittedTurn>& turns,
                                            std::string& error);
@@ -74,12 +78,15 @@ public:
     [[nodiscard]] const Scenario& ScenarioDef() const { return m_Scenario; }
     [[nodiscard]] const std::string& LastError() const { return m_LastError; }
     [[nodiscard]] const std::vector<std::string>& Timeline() const { return m_Timeline; }
+    [[nodiscard]] std::string FactionName(i32 side) const;
+    [[nodiscard]] std::string FormatEvent(const BattleEvent& event) const;
+    [[nodiscard]] std::string OutcomeReasonText() const;
 
 private:
     void RebuildDraftHeader();
-    void PushTimeline(const BattleEvent& event);
     [[nodiscard]] OrderSet BuildPlayerOrders();
     [[nodiscard]] const AiPreset* FindPreset(const std::string& name) const;
+    [[nodiscard]] i32 QueuedActionCount(i32 unitId) const;
 
     SessionLoadOptions m_Options{};
     RulesProfile m_Rules{};

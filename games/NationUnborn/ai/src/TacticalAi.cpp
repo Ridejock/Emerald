@@ -286,6 +286,25 @@ void Log(std::vector<AiDecision>& log, i32 unitId, i32 brigadeId, OrderKind kind
     log.push_back(decision_);
 }
 
+void PushWithdraw(AiPlan& plan, const PlanningContext& context, const OwnUnitView& unit,
+                  const std::string& reason)
+{
+    if (unit.m_Type == UnitType::Artillery && unit.m_Formation != Formation::Limbered) {
+        UnitOrder form_ = MakeKind(unit.m_Id, OrderKind::Form);
+        form_.m_Formation = Formation::Limbered;
+        PushOrder(plan.m_Orders, form_, context.m_Rules.m_MaxActionsPerUnit);
+        Log(plan.m_Log, unit.m_Id, unit.m_Brigade, OrderKind::Form,
+            "limber artillery before withdrawal");
+    }
+    UnitOrder withdraw_ = MakeKind(unit.m_Id, OrderKind::Withdraw);
+    withdraw_.m_Destination = NearestRetreatHex(context, unit.m_Hex);
+    const PathResult path_ = PlanVisiblePath(context, unit, withdraw_.m_Destination);
+    if (path_.m_Found)
+        withdraw_.m_Path = path_.m_Hexes;
+    PushOrder(plan.m_Orders, withdraw_, context.m_Rules.m_MaxActionsPerUnit);
+    Log(plan.m_Log, unit.m_Id, unit.m_Brigade, OrderKind::Withdraw, reason);
+}
+
 } // namespace
 
 TacticalAi::TacticalAi(AiPreset preset) : m_Preset(std::move(preset))
@@ -360,22 +379,11 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
                                unit_.m_Cohesion < context.m_Rules.m_Recovery.m_RallyReturnMin;
 
         if (brigadeKind_ == BrigadeOrderKind::Withdraw) {
-            UnitOrder withdraw_ = MakeKind(unit_.m_Id, OrderKind::Withdraw);
-            withdraw_.m_Destination = NearestRetreatHex(context, unit_.m_Hex);
-            const PathResult path_ = PlanVisiblePath(context, unit_, withdraw_.m_Destination);
-            if (path_.m_Found)
-                withdraw_.m_Path = path_.m_Hexes;
-            PushOrder(plan_.m_Orders, withdraw_, context.m_Rules.m_MaxActionsPerUnit);
-            Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Withdraw,
-                "brigade withdrawal suppresses autonomous offense");
+            PushWithdraw(plan_, context, unit_, "brigade withdrawal suppresses autonomous offense");
             continue;
         }
         if (breaking_ && ScaleWeight(m_Preset, m_Preset.m_WithdrawWeight, rating_) > 0) {
-            UnitOrder withdraw_ = MakeKind(unit_.m_Id, OrderKind::Withdraw);
-            withdraw_.m_Destination = NearestRetreatHex(context, unit_.m_Hex);
-            PushOrder(plan_.m_Orders, withdraw_, context.m_Rules.m_MaxActionsPerUnit);
-            Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Withdraw,
-                "breaking readiness prefers withdrawal");
+            PushWithdraw(plan_, context, unit_, "breaking readiness prefers withdrawal");
             continue;
         }
         if (lowReady_ && ScaleWeight(m_Preset, m_Preset.m_RallyWeight, rating_) > 0) {

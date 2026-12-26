@@ -71,6 +71,15 @@ UnitDef MakeUnit(i32 id, i32 side, i32 brigade, Hex hex, i32 facing)
     return unit_;
 }
 
+UnitDef MakeArtillery(i32 id, i32 side, i32 brigade, Hex hex, i32 facing, Formation formation)
+{
+    UnitDef unit_ = MakeUnit(id, side, brigade, hex, facing);
+    unit_.m_Type = UnitType::Artillery;
+    unit_.m_Formation = formation;
+    unit_.m_Strength = 40;
+    return unit_;
+}
+
 bool StartCustom(Battle& battle, const std::vector<UnitDef>& units)
 {
     const RulesLoadResult rules_ = LoadRulesFromFile(DefaultRulesPath());
@@ -624,5 +633,95 @@ TEST(M4_06_BrigadeWithdrawReserveAndOverridePriority)
     if (afterRetreat_ != nullptr) {
         CHECK(afterRetreat_->m_Routed);
         CHECK(afterRetreat_->m_Hex.m_Q <= beforeRetreat_.m_Q);
+    }
+}
+
+TEST(M4_06_DeployedArtilleryLimbersThenWithdraws)
+{
+    AiProfile profile_;
+    if (!LoadPresets(profile_))
+        return;
+
+    Battle guns_(BattleState{});
+    if (!StartCustom(guns_,
+                     {MakeArtillery(105, 1, 12, Hex{8, 5}, 0, Formation::Deployed),
+                      MakeUnit(101, 1, 11, Hex{10, 5}, 0), MakeUnit(201, 2, 21, Hex{20, 5}, 3)}))
+        return;
+    const UnitState* start_ = guns_.State().FindUnit(105);
+    CHECK(start_ != nullptr);
+    if (start_ == nullptr)
+        return;
+    CHECK(start_->m_Formation == Formation::Deployed);
+    CHECK((start_->m_Hex == Hex{8, 5}));
+
+    ManualController withdraw_(1, TacticalAi(profile_.m_Basic));
+    OrderSet brigadeWithdraw_;
+    brigadeWithdraw_.m_Side = 1;
+    brigadeWithdraw_.m_Turn = 0;
+    brigadeWithdraw_.m_Revision = 1;
+    brigadeWithdraw_.m_BrigadeOrders.push_back(
+        MakeBrigade(12, BrigadeOrderKind::Withdraw, Hex{0, 5}));
+    withdraw_.SetManualOrders(brigadeWithdraw_);
+    const OrderSet planned_ = withdraw_.Plan(guns_);
+    CHECK(guns_.ValidateOrders(1, planned_).m_Ok);
+    CHECK(CountUnitOrders(planned_, 105) <= guns_.State().GetRules().m_MaxActionsPerUnit);
+
+    i32 formIndex_ = -1;
+    i32 withdrawIndex_ = -1;
+    i32 orderIndex_ = 0;
+    for (const UnitOrder& order_ : planned_.m_Orders) {
+        if (order_.m_UnitId != 105) {
+            orderIndex_ += 1;
+            continue;
+        }
+        if (order_.m_Kind == OrderKind::Form && order_.m_Formation == Formation::Limbered &&
+            formIndex_ < 0)
+            formIndex_ = orderIndex_;
+        if (order_.m_Kind == OrderKind::Withdraw && withdrawIndex_ < 0)
+            withdrawIndex_ = orderIndex_;
+        CHECK(order_.m_Kind != OrderKind::Fire);
+        CHECK(order_.m_Kind != OrderKind::Charge);
+        orderIndex_ += 1;
+    }
+    CHECK(formIndex_ >= 0);
+    CHECK(withdrawIndex_ > formIndex_);
+
+    CHECK(guns_.SetDraftOrders(planned_).m_Ok);
+    CHECK(guns_.SetDraftOrders(MakeSideOrders(2, 0, {MakeHold(201)})).m_Ok);
+    CHECK(guns_.CommitSide(1));
+    CHECK(guns_.CommitSide(2));
+
+    bool sawCannotMove_ = false;
+    bool limbered_ = false;
+    bool withdrewAfterLimber_ = false;
+    Hex hexAfterLimber_ = Hex{8, 5};
+    for (i32 tick_ = 0; tick_ < guns_.State().GetRules().m_TicksPerTurn; ++tick_) {
+        const std::vector<BattleEvent> events_ = guns_.StepTick();
+        for (const BattleEvent& event_ : events_) {
+            if (event_.m_UnitId == 105 && event_.m_Kind == EventKind::OrderRejected &&
+                event_.m_Code == "cannot_move")
+                sawCannotMove_ = true;
+        }
+        const UnitState* gun_ = guns_.State().FindUnit(105);
+        CHECK(gun_ != nullptr);
+        if (gun_ == nullptr)
+            return;
+        if (!limbered_ && gun_->m_Formation == Formation::Limbered) {
+            limbered_ = true;
+            hexAfterLimber_ = gun_->m_Hex;
+            CHECK((hexAfterLimber_ == Hex{8, 5}));
+        }
+        if (limbered_ && gun_->m_Hex != hexAfterLimber_)
+            withdrewAfterLimber_ = true;
+    }
+    CHECK(!sawCannotMove_);
+    CHECK(limbered_);
+    CHECK(withdrewAfterLimber_);
+    const UnitState* after_ = guns_.State().FindUnit(105);
+    CHECK(after_ != nullptr);
+    if (after_ != nullptr) {
+        CHECK(after_->m_Formation == Formation::Limbered);
+        CHECK(after_->m_Hex.m_Q < 8);
+        CHECK(!after_->m_Withdrawn);
     }
 }

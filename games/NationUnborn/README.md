@@ -160,7 +160,8 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
   orders. Changing an unfinished move, form, or charge starts the new order
   instead of continuing the obsolete destination or target. Routed units keep
   automatic retreat. Explicit brigade withdrawal suppresses autonomous fire
-  and charges and issues `Withdraw` orders. Reserve units may fire in
+  and charges and issues `Withdraw` orders. Deployed artillery queues
+  `Form(Limbered)` before `Withdraw`. Reserve units may fire in
   self-defense and do not initiate charges.
 - Both factions plan from the same pre-turn views, then commit. Neither AI
   sees the other faction's draft.
@@ -267,12 +268,12 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **46 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **47 tests, 0 failed**).
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
 - ASan/UBSan standalone Debug (`g++`, `-fsanitize=address,undefined`):
-  **46 tests, 0 failed**, with no heap-use-after-free or other sanitizer
+  **47 tests, 0 failed**, with no heap-use-after-free or other sanitizer
   reports.
 
 ### In-tree CTest
@@ -285,7 +286,7 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `46 tests, 0 failed`, covering T01–T27 except the
+`NationUnbornTests` reported `47 tests, 0 failed`, covering T01–T27 except the
 M5 UI/render portions of T21 and T27, plus T29, T30, M3-01 through M3-04,
 M4-01 through M4-03 and M4-06 regression tests, the synthetic fixture, and
 smoke tests.
@@ -344,8 +345,9 @@ Congestion remains visible as blocked moves and stalls, especially under the
 four-turn hold where units contest the same approaches for longer.
 
 T27 longer 40-unit engagement, hold disabled for the stress fixture, 12 turns,
-hash `fe0bb8d57e377788`: Debug `697 ms`, Release `146 ms`. Both are under the
-5 s Release target. Rendering frame metrics remain for M5.
+hash `5a36d06b2a5fa4b9`: Debug `490 ms`, Release `95 ms`. Both are under the
+5 s Release target. The hash changed after deployed artillery began limbering
+before withdrawal. Rendering frame metrics remain for M5.
 
 ### Hash audit
 

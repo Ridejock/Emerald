@@ -131,6 +131,8 @@ private:
     bool m_CommittedB = false;
     std::vector<RememberedContact> m_MemoryA;
     std::vector<RememberedContact> m_MemoryB;
+    std::vector<BattleEvent> m_FactionEventsA;
+    std::vector<BattleEvent> m_FactionEventsB;
     BattleOutcome m_Outcome{};
     i32 m_ObjectiveHolder = 0;
     i32 m_ObjectiveHoldTurns = 0;

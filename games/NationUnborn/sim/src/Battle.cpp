@@ -94,6 +94,86 @@ std::map<HexKey, i32> TickStartOccupancy(const BattleState& state)
     return occupied_;
 }
 
+bool FactionSeesHex(const BattleState& state, i32 side, Hex hex)
+{
+    if (!state.GetScenario().Contains(hex))
+        return false;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        if (!IsActive(unit_) || unit_.m_Side != side)
+            continue;
+        if (HasVisibility(state.GetScenario(), state.GetRules(), unit_.m_Hex, hex))
+            return true;
+    }
+    return false;
+}
+
+bool FactionSeesUnit(const BattleState& state, i32 side, const UnitState& unit)
+{
+    if (unit.m_Side == side)
+        return true;
+    if (!IsActive(unit))
+        return FactionSeesHex(state, side, unit.m_Hex);
+    return FactionSeesHex(state, side, unit.m_Hex);
+}
+
+bool IsGlobalEvent(const BattleEvent& event)
+{
+    if (event.m_Kind == EventKind::BattleEnded || event.m_Kind == EventKind::ObjectiveHeld)
+        return true;
+    return event.m_UnitId == 0 && event.m_OtherId == 0;
+}
+
+bool RecordFactionEvent(const BattleState& state, i32 side, const BattleEvent& event,
+                        BattleEvent& recorded)
+{
+    recorded = event;
+    if (IsGlobalEvent(event))
+        return true;
+
+    const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
+    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
+    const bool unitOwn_ = unit_ != nullptr && unit_->m_Side == side;
+    const bool otherOwn_ = other_ != nullptr && other_->m_Side == side;
+    const bool unitVisible_ = unit_ != nullptr && FactionSeesUnit(state, side, *unit_);
+    const bool otherVisible_ = other_ != nullptr && FactionSeesUnit(state, side, *other_);
+
+    if (unit_ != nullptr && !unitOwn_ && !unitVisible_) {
+        // Hidden enemy actions stay hidden. Own-side effects are logged on the
+        // friendly unit instead of leaking the unspotted actor or hex.
+        return false;
+    }
+    if (!unitOwn_ && !otherOwn_ && !unitVisible_ && !FactionSeesHex(state, side, event.m_Hex))
+        return false;
+
+    if (unit_ != nullptr && !unitOwn_) {
+        if (event.m_Kind == EventKind::Casualties || event.m_Kind == EventKind::VolleyFired ||
+            event.m_Kind == EventKind::MoraleChanged || event.m_Kind == EventKind::ChargeResolved)
+            recorded.m_Amount = 0;
+    }
+    if (other_ != nullptr && !otherOwn_ && !otherVisible_)
+        recorded.m_OtherId = 0;
+    if (unit_ != nullptr && !unitOwn_ && !unitVisible_) {
+        recorded.m_UnitId = 0;
+        recorded.m_Hex = Hex{};
+        recorded.m_Amount = 0;
+    }
+    return true;
+}
+
+void AppendFactionEvents(BattleState& state, const BattleEvent& event)
+{
+    for (const i32 side_ : SortedFactionIds(state)) {
+        BattleEvent recorded_;
+        if (!RecordFactionEvent(state, side_, event, recorded_))
+            continue;
+        const i32 slot_ = FactionSlot(state, side_);
+        if (slot_ == 0)
+            BattleStateAccess::FactionEventsA(state).push_back(recorded_);
+        else if (slot_ == 1)
+            BattleStateAccess::FactionEventsB(state).push_back(recorded_);
+    }
+}
+
 void Emit(BattleState& state, std::vector<BattleEvent>& tickEvents, EventKind kind, i32 unitId,
           i32 otherId, Hex hex, const std::string& code, i32 amount = 0)
 {
@@ -108,19 +188,7 @@ void Emit(BattleState& state, std::vector<BattleEvent>& tickEvents, EventKind ki
     event_.m_Amount = amount;
     BattleStateAccess::Events(state).push_back(event_);
     tickEvents.push_back(event_);
-}
-
-bool FactionSeesHex(const BattleState& state, i32 side, Hex hex)
-{
-    if (!state.GetScenario().Contains(hex))
-        return false;
-    for (const UnitState& unit_ : state.GetUnits()) {
-        if (!IsActive(unit_) || unit_.m_Side != side)
-            continue;
-        if (HasVisibility(state.GetScenario(), state.GetRules(), unit_.m_Hex, hex))
-            return true;
-    }
-    return false;
+    AppendFactionEvents(state, event_);
 }
 
 std::vector<Hex> CollectVisibleHexes(const BattleState& state, i32 side)
@@ -667,12 +735,21 @@ bool UnderPressure(const BattleState& state, const UnitState& unit)
     return unit.m_IncomingFire || AdjacentEnemy(state, unit);
 }
 
+bool FactionSeesEnemy(const BattleState& state, i32 side, const UnitState& target)
+{
+    if (!IsCombatActive(target) || target.m_Side == side)
+        return false;
+    return FactionSeesHex(state, side, target.m_Hex);
+}
+
 bool TargetVisibleToShooter(const BattleState& state, const UnitState& shooter,
                             const UnitState& target)
 {
     if (!IsCombatActive(target) || target.m_Side == shooter.m_Side)
         return false;
-    return HasVisibility(state.GetScenario(), state.GetRules(), shooter.m_Hex, target.m_Hex);
+    if (!HasLineOfSight(state.GetScenario(), state.GetRules(), shooter.m_Hex, target.m_Hex))
+        return false;
+    return FactionSeesEnemy(state, shooter.m_Side, target);
 }
 
 bool FireLegal(const BattleState& state, const UnitState& shooter, const UnitState& target)
@@ -1259,40 +1336,6 @@ void EvaluateBattleEnd(BattleState& state, std::vector<BattleEvent>& tickEvents,
         FinishBattle(state, tickEvents, BattleResult::Draw, 0, "time_cap_draw");
 }
 
-bool EventVisibleToSide(const BattleState& state, i32 side, const BattleEvent& event)
-{
-    if (event.m_Kind == EventKind::BattleEnded || event.m_Kind == EventKind::ObjectiveHeld)
-        return true;
-    if (event.m_UnitId == 0 && event.m_OtherId == 0)
-        return true;
-    const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
-    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
-    if (unit_ != nullptr && unit_->m_Side == side)
-        return true;
-    if (other_ != nullptr && other_->m_Side == side)
-        return true;
-    if (unit_ != nullptr && unit_->m_Side != side)
-        return FactionSeesHex(state, side, event.m_Hex) ||
-               FactionSeesHex(state, side, unit_->m_Hex);
-    if (other_ != nullptr && other_->m_Side != side)
-        return FactionSeesHex(state, side, other_->m_Hex);
-    return FactionSeesHex(state, side, event.m_Hex);
-}
-
-BattleEvent FilterEventForSide(const BattleState& state, i32 side, BattleEvent event)
-{
-    const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
-    if (unit_ != nullptr && unit_->m_Side != side) {
-        if (event.m_Kind == EventKind::Casualties || event.m_Kind == EventKind::VolleyFired ||
-            event.m_Kind == EventKind::MoraleChanged || event.m_Kind == EventKind::ChargeResolved)
-            event.m_Amount = 0;
-    }
-    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
-    if (other_ != nullptr && other_->m_Side != side && !FactionSeesHex(state, side, other_->m_Hex))
-        event.m_OtherId = 0;
-    return event;
-}
-
 } // namespace
 
 Battle::Battle(BattleState state) : m_State(std::move(state))
@@ -1309,13 +1352,12 @@ FactionView Battle::GetView(i32 side) const
 
 std::vector<BattleEvent> Battle::GetViewEvents(i32 side) const
 {
-    std::vector<BattleEvent> out_;
-    for (const BattleEvent& event_ : m_State.GetEvents()) {
-        if (!EventVisibleToSide(m_State, side, event_))
-            continue;
-        out_.push_back(FilterEventForSide(m_State, side, event_));
-    }
-    return out_;
+    const i32 slot_ = FactionSlot(m_State, side);
+    if (slot_ == 0)
+        return BattleStateAccess::FactionEventsA(m_State);
+    if (slot_ == 1)
+        return BattleStateAccess::FactionEventsB(m_State);
+    return {};
 }
 
 PathResult Battle::PreviewPath(i32 side, i32 unitId, Hex dest) const
@@ -1818,6 +1860,30 @@ ContentHash Battle::CanonicalHash() const
     writer_.Text(m_State.m_Outcome.m_Reason);
     writer_.I32(m_State.m_ObjectiveHolder);
     writer_.I32(m_State.m_ObjectiveHoldTurns);
+    writer_.I32(static_cast<i32>(m_State.m_FactionEventsA.size()));
+    for (const BattleEvent& event_ : m_State.m_FactionEventsA) {
+        writer_.I32(static_cast<i32>(event_.m_Kind));
+        writer_.I32(event_.m_Turn);
+        writer_.I32(event_.m_Tick);
+        writer_.I32(event_.m_UnitId);
+        writer_.I32(event_.m_OtherId);
+        writer_.I32(event_.m_Hex.m_Q);
+        writer_.I32(event_.m_Hex.m_R);
+        writer_.Text(event_.m_Code);
+        writer_.I32(event_.m_Amount);
+    }
+    writer_.I32(static_cast<i32>(m_State.m_FactionEventsB.size()));
+    for (const BattleEvent& event_ : m_State.m_FactionEventsB) {
+        writer_.I32(static_cast<i32>(event_.m_Kind));
+        writer_.I32(event_.m_Turn);
+        writer_.I32(event_.m_Tick);
+        writer_.I32(event_.m_UnitId);
+        writer_.I32(event_.m_OtherId);
+        writer_.I32(event_.m_Hex.m_Q);
+        writer_.I32(event_.m_Hex.m_R);
+        writer_.Text(event_.m_Code);
+        writer_.I32(event_.m_Amount);
+    }
     return writer_.Finish();
 }
 

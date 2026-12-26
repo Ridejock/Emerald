@@ -11,6 +11,22 @@ struct BattleStateAccess {
     static const std::vector<UnitState>& Units(const BattleState& state) { return state.m_Units; }
     static std::vector<BrigadeState>& Brigades(BattleState& state) { return state.m_Brigades; }
     static std::vector<BattleEvent>& Events(BattleState& state) { return state.m_Events; }
+    static std::vector<BattleEvent>& FactionEventsA(BattleState& state)
+    {
+        return state.m_FactionEventsA;
+    }
+    static std::vector<BattleEvent>& FactionEventsB(BattleState& state)
+    {
+        return state.m_FactionEventsB;
+    }
+    static const std::vector<BattleEvent>& FactionEventsA(const BattleState& state)
+    {
+        return state.m_FactionEventsA;
+    }
+    static const std::vector<BattleEvent>& FactionEventsB(const BattleState& state)
+    {
+        return state.m_FactionEventsB;
+    }
     static i32& Turn(BattleState& state) { return state.m_Turn; }
     static i32& Tick(BattleState& state) { return state.m_Tick; }
     static BattlePhase& Phase(BattleState& state) { return state.m_Phase; }

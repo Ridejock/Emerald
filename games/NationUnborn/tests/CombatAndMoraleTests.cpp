@@ -797,3 +797,170 @@ TEST(M3_MoraleBreakDecidesBeforeAttritionAndHandoffKeepsExactState)
     CHECK(battle_.State().FindUnit(101)->m_Fatigue == fatigue_);
     CHECK(battle_.State().FindUnit(101)->m_Cohesion == cohesion_);
 }
+
+TEST(M3_01_WithdrawnCasualtiesRemainInLedger)
+{
+    UnitDef wounded_ = MakeUnit(102, 1, 11, UnitType::Infantry, Hex{3, 5}, 0, Formation::Line, 220);
+    wounded_.m_Morale = 16;
+    Battle battle_(BattleState{});
+    if (!StartCustom(battle_, {wounded_, MakeUnit(201, 2, 21, UnitType::Infantry, Hex{5, 5}, 3,
+                                                  Formation::Line, 220)}))
+        return;
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(102)}),
+                     MakeSideOrders(2, 0, {MakeFire(201, 102)})));
+    bool withdrew_ = false;
+    for (i32 turn_ = 0; turn_ < 4 && battle_.GetPhase() != BattlePhase::Finished; ++turn_) {
+        if (battle_.GetPhase() == BattlePhase::Planning) {
+            CHECK(
+                battle_.SetDraftOrders(MakeSideOrders(1, battle_.GetTurn(), {MakeHold(102)})).m_Ok);
+            CHECK(
+                battle_.SetDraftOrders(MakeSideOrders(2, battle_.GetTurn(), {MakeHold(201)})).m_Ok);
+            CHECK(battle_.CommitSide(1));
+            CHECK(battle_.CommitSide(2));
+        }
+        battle_.RunUntilPlanningOrEnd();
+        const UnitState* unit_ = battle_.State().FindUnit(102);
+        if (unit_ != nullptr && unit_->m_Withdrawn) {
+            withdrew_ = true;
+            break;
+        }
+    }
+    const UnitState* unit_ = battle_.State().FindUnit(102);
+    CHECK(unit_ != nullptr);
+    CHECK(withdrew_);
+    if (unit_ == nullptr)
+        return;
+    CHECK(unit_->m_Withdrawn);
+    CHECK(unit_->m_OutOfFight > 0);
+    CHECK(unit_->m_Strength + unit_->m_OutOfFight == unit_->m_InitialStrength);
+
+    const BattleReport report_ = battle_.GetReport();
+    CHECK(report_.m_Reconciled);
+    CHECK(LedgerReconciles(report_));
+    const SideLedger* patriot_ = nullptr;
+    for (const SideLedger& side_ : report_.m_Sides) {
+        if (side_.m_Side == 1)
+            patriot_ = &side_;
+        CHECK(side_.m_InitialStrength ==
+              side_.m_FitActive + side_.m_FitRouted + side_.m_WithdrawnAlive + side_.m_OutOfFight);
+    }
+    CHECK(patriot_ != nullptr);
+    if (patriot_ != nullptr) {
+        CHECK(patriot_->m_InitialStrength == 220);
+        CHECK(patriot_->m_WithdrawnAlive == unit_->m_Strength);
+        CHECK(patriot_->m_OutOfFight == unit_->m_OutOfFight);
+        CHECK(patriot_->m_FitActive == 0);
+        CHECK(patriot_->m_FitRouted == 0);
+    }
+    bool found_ = false;
+    for (const UnitBattleSummary& row_ : report_.m_Units) {
+        if (row_.m_Id != 102)
+            continue;
+        found_ = true;
+        CHECK(row_.m_Withdrawn);
+        CHECK(row_.m_InitialStrength == 220);
+        CHECK(row_.m_RemainingStrength == unit_->m_Strength);
+        CHECK(row_.m_Casualties == unit_->m_OutOfFight);
+    }
+    CHECK(found_);
+}
+
+TEST(M3_02_UnobservedEnemyActionDoesNotRetroactivelyAppear)
+{
+    Battle battle_(BattleState{});
+    if (!StartCustom(
+            battle_,
+            {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Column, 220),
+             MakeUnit(201, 2, 21, UnitType::Infantry, Hex{20, 5}, 3, Formation::Column, 220)}))
+        return;
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeMove(201, Hex{19, 5})})));
+    battle_.RunUntilPlanningOrEnd();
+    i32 hiddenMoves_ = 0;
+    for (const BattleEvent& event_ : battle_.State().GetEvents()) {
+        if (event_.m_UnitId == 201 && event_.m_Kind == EventKind::MoveAccepted)
+            hiddenMoves_ += 1;
+    }
+    CHECK(hiddenMoves_ > 0);
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        CHECK(event_.m_UnitId != 201);
+        CHECK(event_.m_OtherId != 201);
+    }
+
+    CHECK(battle_.SetDraftOrders(MakeSideOrders(1, 1, {MakeMove(101, Hex{14, 5})})).m_Ok);
+    CHECK(battle_.SetDraftOrders(MakeSideOrders(2, 1, {MakeHold(201)})).m_Ok);
+    CHECK(battle_.CommitSide(1));
+    CHECK(battle_.CommitSide(2));
+    battle_.RunUntilPlanningOrEnd();
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        if (event_.m_Turn == 0 && (event_.m_UnitId == 201 || event_.m_OtherId == 201))
+            CHECK(false);
+    }
+    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+}
+
+TEST(M3_02_ObservedEnemyActionRemainsAfterLeavingSight)
+{
+    Battle battle_(BattleState{});
+    if (!StartCustom(
+            battle_,
+            {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 220),
+             MakeUnit(201, 2, 21, UnitType::Infantry, Hex{8, 5}, 0, Formation::Column, 220)}))
+        return;
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeMove(201, Hex{14, 5})})));
+    battle_.RunUntilPlanningOrEnd();
+    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    bool keptMove_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        if (event_.m_UnitId == 201 && event_.m_Kind == EventKind::MoveAccepted)
+            keptMove_ = true;
+    }
+    CHECK(keptMove_);
+    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+}
+
+TEST(M3_02_HiddenAttackerFireDoesNotLeakIdentityOrHex)
+{
+    const RulesLoadResult loaded_ = LoadRulesFromFile(DefaultRulesPath());
+    CHECK(loaded_.m_Ok);
+    if (!loaded_.m_Ok)
+        return;
+    RulesProfile rules_ = loaded_.m_Rules;
+    rules_.m_ObservationRadius = 4;
+    Battle battle_(BattleState{});
+    if (!StartCustomRules(
+            battle_, rules_,
+            {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 220),
+             MakeUnit(201, 2, 21, UnitType::Infantry, Hex{7, 5}, 3, Formation::Line, 220),
+             MakeUnit(205, 2, 22, UnitType::Artillery, Hex{10, 5}, 3, Formation::Deployed, 40)}))
+        return;
+    CHECK(Distance(Hex{5, 5}, Hex{10, 5}) == 5);
+    CHECK(battle_.GetView(1).FindVisibleEnemy(205) == nullptr);
+    CHECK(battle_.GetView(2).FindVisibleEnemy(101) != nullptr);
+    CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
+                     MakeSideOrders(2, 0, {MakeHold(201), MakeFire(205, 101)})));
+    StepN(battle_, 1);
+    CHECK(battle_.State().FindUnit(101)->m_OutOfFight > 0);
+    bool sawOwnCasualties_ = false;
+    for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
+        CHECK(event_.m_UnitId != 205);
+        CHECK(event_.m_OtherId != 205);
+        CHECK(!(event_.m_Hex == Hex{10, 5}));
+        if (event_.m_Kind == EventKind::Casualties && event_.m_UnitId == 101) {
+            sawOwnCasualties_ = true;
+            CHECK(event_.m_Amount > 0);
+            CHECK((event_.m_Hex == Hex{5, 5}));
+        }
+        if (event_.m_Kind == EventKind::VolleyFired)
+            CHECK(event_.m_UnitId != 205);
+    }
+    CHECK(sawOwnCasualties_);
+    CHECK(battle_.GetReport().m_EventsUseLiveIds);
+    const ContentHash hashA_ = battle_.CanonicalHash();
+    const ContentHash hashB_ = battle_.CanonicalHash();
+    CHECK(hashA_ == hashB_);
+}

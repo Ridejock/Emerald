@@ -199,7 +199,7 @@ Base SHA: `c1d95e252c155c718397d957e8391a96750fd746`.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **26 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **30 tests, 0 failed**).
 - `ldd`: `libstdc++`, `libm`, `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
 
@@ -213,8 +213,9 @@ Base SHA: `c1d95e252c155c718397d957e8391a96750fd746`.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `26 tests, 0 failed`, covering T01–T16, T18–T19,
-T26, T29, T30, the synthetic fixture, and smoke tests.
+`NationUnbornTests` reported `30 tests, 0 failed`, covering T01–T16, T18–T19,
+T26, T29, T30, M3-01/M3-02 regression tests, the synthetic fixture, and smoke
+tests.
 
 Submit M3 for review before starting M4. M4 adds AI, shared resolution modes,
 and replay.

@@ -56,15 +56,17 @@ BattleReport BuildBattleReport(const BattleState& state)
 
         if (unit_.m_Withdrawn) {
             ledger_.m_WithdrawnAlive += unit_.m_Strength;
+            ledger_.m_OutOfFight += unit_.m_OutOfFight;
             continue;
         }
         if (unit_.m_Destroyed || unit_.m_Surrendered || unit_.m_Strength <= 0) {
             ledger_.m_OutOfFight += unit_.m_OutOfFight > 0 ? unit_.m_OutOfFight : initial_;
             continue;
         }
-        ledger_.m_FitActive += unit_.m_Strength;
         if (unit_.m_Routed)
             ledger_.m_FitRouted += unit_.m_Strength;
+        else
+            ledger_.m_FitActive += unit_.m_Strength;
         ledger_.m_OutOfFight += unit_.m_OutOfFight;
     }
     std::sort(
@@ -94,12 +96,11 @@ bool LedgerReconciles(const BattleReport& report)
     if (!report.m_AmmoNonNegative || !report.m_EventsUseLiveIds)
         return false;
     for (const SideLedger& side_ : report.m_Sides) {
-        if (side_.m_FitActive < 0 || side_.m_WithdrawnAlive < 0 || side_.m_OutOfFight < 0)
+        if (side_.m_FitActive < 0 || side_.m_FitRouted < 0 || side_.m_WithdrawnAlive < 0 ||
+            side_.m_OutOfFight < 0)
             return false;
         if (side_.m_InitialStrength !=
-            side_.m_FitActive + side_.m_WithdrawnAlive + side_.m_OutOfFight)
-            return false;
-        if (side_.m_FitRouted > side_.m_FitActive)
+            side_.m_FitActive + side_.m_FitRouted + side_.m_WithdrawnAlive + side_.m_OutOfFight)
             return false;
     }
     return true;

@@ -1,8 +1,9 @@
 #pragma once
 
-// After-action conservation ledger. Initial strength must equal fit active
-// plus withdrawn alive plus out of fight. Routed units still on the field
-// count as fit-but-routed and are not counted twice.
+// After-action conservation ledger. Initial strength equals non-routed fit
+// active plus fit-but-routed still on the field plus withdrawn alive plus
+// out of fight. Withdrawn units keep their accumulated casualties in
+// OutOfFight; routed units still on the field are not counted twice.
 
 #include <vector>
 

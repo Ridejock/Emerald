@@ -345,6 +345,7 @@ FactionView BuildView(const BattleState& state, i32 side)
             own_.m_Cohesion = unit_.m_Cohesion;
             own_.m_Fatigue = unit_.m_Fatigue;
             own_.m_Ammo = unit_.m_Ammo;
+            own_.m_ReloadCooldown = unit_.m_ReloadCooldown;
             own_.m_Stalled = unit_.m_Stalled;
             own_.m_Routed = unit_.m_Routed;
             own_.m_MoraleBand = ClassifyMoraleBand(state.GetRules(), unit_.m_Morale,
@@ -598,8 +599,6 @@ void PersistStanding(UnitState& unit)
             unit.m_FinalFacing.reset();
         }
     }
-    unit.m_ConsecutiveBlocks = 0;
-    unit.m_Stalled = false;
     unit.m_IncomingFire = false;
 }
 
@@ -1565,17 +1564,24 @@ bool Battle::CommitSide(i32 side)
         const Formation priorForm_ = unit_.m_FormTarget;
         const i32 priorFace_ = unit_.m_FaceTarget;
         AssignQueue(unit_, draft_);
+        const Hex priorDest_ = priorPath_.empty() ? Hex{} : priorPath_.back();
+        const bool sameMoveDest_ =
+            !unit_.m_Orders.empty() && (unit_.m_Orders.front().m_Destination == priorDest_ ||
+                                        (unit_.m_Orders.front().m_Kind == OrderKind::Withdraw &&
+                                         unit_.m_Orders.front().m_Destination == Hex{}));
         const bool continueMove_ =
             (priorAction_ == ActionKind::Move || priorAction_ == ActionKind::Rotate) &&
             !unit_.m_Orders.empty() &&
             (unit_.m_Orders.front().m_Kind == OrderKind::Move ||
              unit_.m_Orders.front().m_Kind == OrderKind::Withdraw) &&
-            !priorPath_.empty();
+            !priorPath_.empty() && sameMoveDest_;
         const bool continueForm_ = priorAction_ == ActionKind::Form && !unit_.m_Orders.empty() &&
-                                   unit_.m_Orders.front().m_Kind == OrderKind::Form;
+                                   unit_.m_Orders.front().m_Kind == OrderKind::Form &&
+                                   unit_.m_Orders.front().m_Formation == priorForm_;
         const bool continueCharge_ = priorAction_ == ActionKind::Charge &&
                                      !unit_.m_Orders.empty() &&
-                                     unit_.m_Orders.front().m_Kind == OrderKind::Charge;
+                                     unit_.m_Orders.front().m_Kind == OrderKind::Charge &&
+                                     unit_.m_Orders.front().m_TargetId == priorCharge_;
         const bool continueRally_ = priorAction_ == ActionKind::Rally && !unit_.m_Orders.empty() &&
                                     unit_.m_Orders.front().m_Kind == OrderKind::Rally;
         if (continueMove_ || continueForm_ || continueCharge_ || continueRally_ || unit_.m_Routed) {
@@ -1593,8 +1599,6 @@ bool Battle::CommitSide(i32 side)
             unit_.m_Path.clear();
             unit_.m_PathIndex = 0;
         }
-        unit_.m_ConsecutiveBlocks = 0;
-        unit_.m_Stalled = false;
     }
     if (draftA_ != nullptr) {
         for (const BrigadeOrder& order_ : draftA_->m_BrigadeOrders) {
@@ -1610,6 +1614,26 @@ bool Battle::CommitSide(i32 side)
                 brigade_->m_Order = order_;
         }
     }
+
+    CommittedTurn recorded_;
+    recorded_.m_Turn = m_State.m_Turn;
+    for (const i32 factionId_ : ids_) {
+        const i32 factionSlot_ = FactionSlot(m_State, factionId_);
+        OrderSet frozen_;
+        frozen_.m_Side = factionId_;
+        frozen_.m_Turn = m_State.m_Turn;
+        if (factionSlot_ >= 0 && HasDraftFor(m_State, factionSlot_))
+            frozen_ = DraftFor(m_State, factionSlot_);
+        std::stable_sort(
+            frozen_.m_Orders.begin(), frozen_.m_Orders.end(),
+            [](const UnitOrder& a, const UnitOrder& b) { return a.m_UnitId < b.m_UnitId; });
+        std::stable_sort(frozen_.m_BrigadeOrders.begin(), frozen_.m_BrigadeOrders.end(),
+                         [](const BrigadeOrder& a, const BrigadeOrder& b) {
+                             return a.m_BrigadeId < b.m_BrigadeId;
+                         });
+        recorded_.m_Sides.push_back(frozen_);
+    }
+    m_State.m_CommittedTurns.push_back(recorded_);
 
     m_State.m_Phase = BattlePhase::Resolving;
     m_State.m_Tick = 0;
@@ -1822,6 +1846,95 @@ void Battle::RunUntilPlanningOrEnd()
     }
 }
 
+void HashOrder(HashWriter& writer, const UnitOrder& order)
+{
+    writer.I32(order.m_UnitId);
+    writer.I32(static_cast<i32>(order.m_Kind));
+    writer.I32(order.m_Destination.m_Q);
+    writer.I32(order.m_Destination.m_R);
+    writer.I32(static_cast<i32>(order.m_Path.size()));
+    for (const Hex hex_ : order.m_Path) {
+        writer.I32(hex_.m_Q);
+        writer.I32(hex_.m_R);
+    }
+    writer.Bool(order.m_FinalFacing.has_value());
+    writer.I32(order.m_FinalFacing.value_or(0));
+    writer.I32(order.m_Facing);
+    writer.I32(static_cast<i32>(order.m_Formation));
+    writer.I32(order.m_TargetId);
+    writer.Bool(order.m_HoldFire);
+}
+
+void HashOrderSet(HashWriter& writer, const OrderSet& orders)
+{
+    writer.I32(orders.m_Side);
+    writer.I32(orders.m_Turn);
+    writer.I32(orders.m_Revision);
+    std::vector<UnitOrder> unitOrders_ = orders.m_Orders;
+    std::stable_sort(
+        unitOrders_.begin(), unitOrders_.end(),
+        [](const UnitOrder& a, const UnitOrder& b) { return a.m_UnitId < b.m_UnitId; });
+    writer.I32(static_cast<i32>(unitOrders_.size()));
+    for (const UnitOrder& order_ : unitOrders_)
+        HashOrder(writer, order_);
+    std::vector<BrigadeOrder> brigadeOrders_ = orders.m_BrigadeOrders;
+    std::stable_sort(
+        brigadeOrders_.begin(), brigadeOrders_.end(),
+        [](const BrigadeOrder& a, const BrigadeOrder& b) { return a.m_BrigadeId < b.m_BrigadeId; });
+    writer.I32(static_cast<i32>(brigadeOrders_.size()));
+    for (const BrigadeOrder& order_ : brigadeOrders_) {
+        writer.I32(order_.m_BrigadeId);
+        writer.I32(static_cast<i32>(order_.m_Kind));
+        writer.I32(order_.m_Objective.m_Q);
+        writer.I32(order_.m_Objective.m_R);
+    }
+}
+
+void HashHexList(HashWriter& writer, const std::vector<Hex>& hexes)
+{
+    writer.I32(static_cast<i32>(hexes.size()));
+    for (const Hex hex_ : hexes) {
+        writer.I32(hex_.m_Q);
+        writer.I32(hex_.m_R);
+    }
+    writer.Text("end_hexes");
+}
+
+void HashEvents(HashWriter& writer, const std::vector<BattleEvent>& events)
+{
+    writer.I32(static_cast<i32>(events.size()));
+    for (const BattleEvent& event_ : events) {
+        writer.I32(static_cast<i32>(event_.m_Kind));
+        writer.I32(event_.m_Turn);
+        writer.I32(event_.m_Tick);
+        writer.I32(event_.m_UnitId);
+        writer.I32(event_.m_OtherId);
+        writer.I32(event_.m_Hex.m_Q);
+        writer.I32(event_.m_Hex.m_R);
+        writer.Text(event_.m_Code);
+        writer.I32(event_.m_Amount);
+    }
+    writer.Text("end_events");
+}
+
+void HashMemory(HashWriter& writer, const std::vector<RememberedContact>& memory)
+{
+    std::vector<RememberedContact> rows_ = memory;
+    std::sort(
+        rows_.begin(), rows_.end(),
+        [](const RememberedContact& a, const RememberedContact& b) { return a.m_Id < b.m_Id; });
+    writer.I32(static_cast<i32>(rows_.size()));
+    for (const RememberedContact& contact_ : rows_) {
+        writer.I32(contact_.m_Id);
+        writer.I32(contact_.m_Side);
+        writer.I32(static_cast<i32>(contact_.m_Type));
+        writer.I32(contact_.m_LastHex.m_Q);
+        writer.I32(contact_.m_LastHex.m_R);
+        writer.I32(contact_.m_AgeTurns);
+    }
+    writer.Text("end_memory");
+}
+
 ContentHash Battle::CanonicalHash() const
 {
     HashWriter writer_;
@@ -1831,75 +1944,122 @@ ContentHash Battle::CanonicalHash() const
     writer_.I32(static_cast<i32>(m_State.m_Phase));
     writer_.U64(m_State.m_Seed);
     writer_.U64(m_State.m_RngState);
+    writer_.Text(m_State.m_RulesId);
+    writer_.Text(m_State.m_ScenarioId);
     writer_.U64(m_State.m_RulesHash);
     writer_.U64(m_State.m_ScenarioHash);
-    for (const UnitState& unit_ : m_State.m_Units) {
+    writer_.I32(m_State.m_Objective.m_Hex.m_Q);
+    writer_.I32(m_State.m_Objective.m_Hex.m_R);
+    writer_.I32(m_State.m_Objective.m_HoldTurns);
+    HashOrderSet(writer_, m_State.m_DraftA);
+    HashOrderSet(writer_, m_State.m_DraftB);
+    writer_.Bool(m_State.m_HasDraftA);
+    writer_.Bool(m_State.m_HasDraftB);
+    writer_.Bool(m_State.m_CommittedA);
+    writer_.Bool(m_State.m_CommittedB);
+    writer_.I32(static_cast<i32>(m_State.m_CommittedTurns.size()));
+    for (const CommittedTurn& turn_ : m_State.m_CommittedTurns) {
+        writer_.I32(turn_.m_Turn);
+        writer_.I32(static_cast<i32>(turn_.m_Sides.size()));
+        for (const OrderSet& orders_ : turn_.m_Sides)
+            HashOrderSet(writer_, orders_);
+        writer_.Text("end_turn");
+    }
+    writer_.Text("end_committed");
+    std::vector<UnitState> units_ = m_State.m_Units;
+    std::sort(units_.begin(), units_.end(),
+              [](const UnitState& a, const UnitState& b) { return a.m_Id < b.m_Id; });
+    writer_.I32(static_cast<i32>(units_.size()));
+    for (const UnitState& unit_ : units_) {
         writer_.I32(unit_.m_Id);
         writer_.I32(unit_.m_Side);
+        writer_.I32(unit_.m_Brigade);
+        writer_.I32(static_cast<i32>(unit_.m_Type));
         writer_.I32(unit_.m_Hex.m_Q);
         writer_.I32(unit_.m_Hex.m_R);
         writer_.I32(unit_.m_Facing);
         writer_.I32(static_cast<i32>(unit_.m_Formation));
         writer_.I32(static_cast<i32>(unit_.m_Action));
         writer_.I32(unit_.m_ActionProgress);
+        writer_.I32(unit_.m_ActionDuration);
+        writer_.I32(unit_.m_FaceTarget);
+        writer_.I32(static_cast<i32>(unit_.m_FormTarget));
         writer_.I32(unit_.m_Fatigue);
         writer_.I32(unit_.m_Strength);
         writer_.I32(unit_.m_Morale);
         writer_.I32(unit_.m_Cohesion);
+        writer_.I32(unit_.m_Experience);
+        writer_.I32(unit_.m_Discipline);
         writer_.I32(unit_.m_Ammo);
         writer_.I32(unit_.m_ReloadCooldown);
+        writer_.I32(unit_.m_Leadership);
         writer_.Bool(unit_.m_Routed);
         writer_.Bool(unit_.m_Destroyed);
+        writer_.Bool(unit_.m_Surrendered);
         writer_.Bool(unit_.m_Withdrawn);
         writer_.I32(unit_.m_ConsecutiveBlocks);
         writer_.Bool(unit_.m_Stalled);
         writer_.I32(unit_.m_PathIndex);
-        for (const Hex hex_ : unit_.m_Path) {
-            writer_.I32(hex_.m_Q);
-            writer_.I32(hex_.m_R);
-        }
+        HashHexList(writer_, unit_.m_Path);
+        writer_.Bool(unit_.m_FinalFacing.has_value());
+        writer_.I32(unit_.m_FinalFacing.value_or(0));
+        writer_.I32(static_cast<i32>(unit_.m_Orders.size()));
+        for (const UnitOrder& order_ : unit_.m_Orders)
+            HashOrder(writer_, order_);
+        writer_.Text("end_orders");
+        writer_.I32(static_cast<i32>(unit_.m_Standing.size()));
+        for (const UnitOrder& order_ : unit_.m_Standing)
+            HashOrder(writer_, order_);
+        writer_.Text("end_standing");
+        writer_.I32(unit_.m_InitialStrength);
+        writer_.I32(unit_.m_OutOfFight);
+        writer_.I32(unit_.m_AmmoSpent);
+        writer_.I32(unit_.m_ChargeTarget);
+        writer_.Bool(unit_.m_IncomingFire);
+        writer_.Text("end_unit");
     }
-    writer_.I32(static_cast<i32>(m_State.m_Events.size()));
-    for (const BattleEvent& event_ : m_State.m_Events) {
-        writer_.I32(static_cast<i32>(event_.m_Kind));
-        writer_.I32(event_.m_Turn);
-        writer_.I32(event_.m_Tick);
-        writer_.I32(event_.m_UnitId);
-        writer_.I32(event_.m_OtherId);
-        writer_.I32(event_.m_Hex.m_Q);
-        writer_.I32(event_.m_Hex.m_R);
-        writer_.Text(event_.m_Code);
-        writer_.I32(event_.m_Amount);
+    writer_.Text("end_units");
+    std::vector<BrigadeState> brigades_ = m_State.m_Brigades;
+    std::sort(brigades_.begin(), brigades_.end(),
+              [](const BrigadeState& a, const BrigadeState& b) { return a.m_Id < b.m_Id; });
+    writer_.I32(static_cast<i32>(brigades_.size()));
+    for (const BrigadeState& brigade_ : brigades_) {
+        writer_.I32(brigade_.m_Id);
+        writer_.I32(brigade_.m_Side);
+        writer_.I32(brigade_.m_CommanderRating);
+        writer_.I32(brigade_.m_Objective.m_Q);
+        writer_.I32(brigade_.m_Objective.m_R);
+        writer_.Text(brigade_.m_Stance);
+        writer_.I32(brigade_.m_Order.m_BrigadeId);
+        writer_.I32(static_cast<i32>(brigade_.m_Order.m_Kind));
+        writer_.I32(brigade_.m_Order.m_Objective.m_Q);
+        writer_.I32(brigade_.m_Order.m_Objective.m_R);
+        writer_.I32(static_cast<i32>(brigade_.m_Members.size()));
+        for (const i32 member_ : brigade_.m_Members)
+            writer_.I32(member_);
+        writer_.Text("end_brigade");
     }
+    writer_.Text("end_brigades");
+    HashEvents(writer_, m_State.m_Events);
     writer_.I32(static_cast<i32>(m_State.m_Outcome.m_Result));
     writer_.I32(m_State.m_Outcome.m_WinnerSide);
     writer_.Text(m_State.m_Outcome.m_Reason);
     writer_.I32(m_State.m_ObjectiveHolder);
     writer_.I32(m_State.m_ObjectiveHoldTurns);
-    writer_.I32(static_cast<i32>(m_State.m_FactionEventsA.size()));
-    for (const BattleEvent& event_ : m_State.m_FactionEventsA) {
-        writer_.I32(static_cast<i32>(event_.m_Kind));
-        writer_.I32(event_.m_Turn);
-        writer_.I32(event_.m_Tick);
-        writer_.I32(event_.m_UnitId);
-        writer_.I32(event_.m_OtherId);
-        writer_.I32(event_.m_Hex.m_Q);
-        writer_.I32(event_.m_Hex.m_R);
-        writer_.Text(event_.m_Code);
-        writer_.I32(event_.m_Amount);
-    }
-    writer_.I32(static_cast<i32>(m_State.m_FactionEventsB.size()));
-    for (const BattleEvent& event_ : m_State.m_FactionEventsB) {
-        writer_.I32(static_cast<i32>(event_.m_Kind));
-        writer_.I32(event_.m_Turn);
-        writer_.I32(event_.m_Tick);
-        writer_.I32(event_.m_UnitId);
-        writer_.I32(event_.m_OtherId);
-        writer_.I32(event_.m_Hex.m_Q);
-        writer_.I32(event_.m_Hex.m_R);
-        writer_.Text(event_.m_Code);
-        writer_.I32(event_.m_Amount);
-    }
+    writer_.I32(m_State.m_BrokenTicksA);
+    writer_.I32(m_State.m_BrokenTicksB);
+    writer_.I32(static_cast<i32>(m_State.m_InitialStrength.size()));
+    for (const i32 value_ : m_State.m_InitialStrength)
+        writer_.I32(value_);
+    writer_.Text("end_initial_strength");
+    writer_.I32(static_cast<i32>(m_State.m_InitialAmmo.size()));
+    for (const i32 value_ : m_State.m_InitialAmmo)
+        writer_.I32(value_);
+    writer_.Text("end_initial_ammo");
+    HashMemory(writer_, m_State.m_MemoryA);
+    HashMemory(writer_, m_State.m_MemoryB);
+    HashEvents(writer_, m_State.m_FactionEventsA);
+    HashEvents(writer_, m_State.m_FactionEventsB);
     return writer_.Finish();
 }
 

@@ -81,7 +81,9 @@ add_library(NationUnbornSim STATIC
     sim/src/LoadUtil.cpp
     sim/src/Movement.cpp
     sim/src/Orders.cpp
+    sim/src/JsonWrite.cpp
     sim/src/Pathfinding.cpp
+    sim/src/Replay.cpp
     sim/src/Report.cpp
     sim/src/Rng.cpp
     sim/src/RulesProfile.cpp
@@ -98,10 +100,32 @@ target_compile_definitions(NationUnbornSim PUBLIC
     NATION_UNBORN_CONTENT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/content")
 nation_unborn_set_warnings(NationUnbornSim)
 
+add_library(NationUnbornAi STATIC
+    ai/src/AiProfile.cpp
+    ai/src/BattleRunner.cpp
+    ai/src/Controller.cpp
+    ai/src/PlanningContext.cpp
+    ai/src/TacticalAi.cpp
+)
+target_include_directories(NationUnbornAi
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ai/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sim/src)
+target_compile_features(NationUnbornAi PUBLIC cxx_std_20)
+target_link_libraries(NationUnbornAi PUBLIC NationUnbornSim)
+nation_unborn_set_warnings(NationUnbornAi)
+
+add_executable(NationUnbornHeadless
+    headless/main.cpp
+)
+target_link_libraries(NationUnbornHeadless PRIVATE NationUnbornAi NationUnbornSim)
+nation_unborn_set_warnings(NationUnbornHeadless)
+
 if(EMERALD_BUILD_TESTS)
     add_executable(NationUnbornTests
         ${NATION_UNBORN_EMERALD_ROOT}/tests/TestMain.cpp
+        tests/AiAndCommandTests.cpp
         tests/CombatAndMoraleTests.cpp
+        tests/DeterminismAndReplayTests.cpp
         tests/HexAndPathTests.cpp
         tests/IndependenceTests.cpp
         tests/MovementAndFogTests.cpp
@@ -115,8 +139,10 @@ if(EMERALD_BUILD_TESTS)
         ${NATION_UNBORN_EMERALD_ROOT}/tests
         ${NATION_UNBORN_EMERALD_ROOT}/include)
     target_compile_definitions(NationUnbornTests PRIVATE
-        NATION_UNBORN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(NationUnbornTests PRIVATE NationUnbornSim)
+        NATION_UNBORN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        NATION_UNBORN_HEADLESS_PATH="$<TARGET_FILE:NationUnbornHeadless>")
+    target_link_libraries(NationUnbornTests PRIVATE NationUnbornAi NationUnbornSim)
+    add_dependencies(NationUnbornTests NationUnbornHeadless)
     nation_unborn_set_warnings(NationUnbornTests)
     add_test(NAME NationUnbornTests COMMAND NationUnbornTests)
 endif()

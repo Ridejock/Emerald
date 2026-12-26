@@ -44,6 +44,10 @@ public:
     [[nodiscard]] ContentHash CanonicalHash() const;
     [[nodiscard]] const BattleOutcome& GetOutcome() const { return m_State.GetOutcome(); }
     [[nodiscard]] BattleReport GetReport() const;
+    [[nodiscard]] const std::vector<CommittedTurn>& GetCommittedTurns() const
+    {
+        return m_State.GetCommittedTurns();
+    }
 
     [[nodiscard]] static BattleLoadResult StartSynthetic();
 

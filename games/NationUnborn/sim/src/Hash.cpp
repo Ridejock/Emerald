@@ -58,4 +58,24 @@ std::string FormatContentHash(ContentHash hash)
     return std::string(buf_);
 }
 
+bool ParseContentHash(std::string_view text, ContentHash& hash)
+{
+    if (text.size() != 16)
+        return false;
+    ContentHash value_ = 0;
+    for (const char ch_ : text) {
+        value_ <<= 4;
+        if (ch_ >= '0' && ch_ <= '9')
+            value_ |= static_cast<ContentHash>(ch_ - '0');
+        else if (ch_ >= 'a' && ch_ <= 'f')
+            value_ |= static_cast<ContentHash>(ch_ - 'a' + 10);
+        else if (ch_ >= 'A' && ch_ <= 'F')
+            value_ |= static_cast<ContentHash>(ch_ - 'A' + 10);
+        else
+            return false;
+    }
+    hash = value_;
+    return true;
+}
+
 } // namespace NationUnborn

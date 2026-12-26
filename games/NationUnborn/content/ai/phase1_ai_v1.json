@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "ai_id": "phase1_ai_v1",
+  "presets": {
+    "basic": {
+      "coordinated": false,
+      "use_column_for_move": true,
+      "focus_fire": false,
+      "reserve_until_contact": false,
+      "prefer_cover": false,
+      "allow_charge": true,
+      "advance_weight": 40,
+      "fire_weight": 55,
+      "charge_weight": 12,
+      "rally_weight": 35,
+      "withdraw_weight": 45,
+      "cover_weight": 4,
+      "flank_weight": 0,
+      "rating_scale_bp": 10000
+    },
+    "coordinated": {
+      "coordinated": true,
+      "use_column_for_move": true,
+      "focus_fire": true,
+      "reserve_until_contact": true,
+      "prefer_cover": true,
+      "allow_charge": true,
+      "advance_weight": 50,
+      "fire_weight": 70,
+      "charge_weight": 22,
+      "rally_weight": 40,
+      "withdraw_weight": 50,
+      "cover_weight": 12,
+      "flank_weight": 18,
+      "rating_scale_bp": 10000
+    }
+  }
+}

@@ -713,7 +713,8 @@ TEST(M3_FactionFilteredLogsAndTurnBoundaryProgress)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Line, 220),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{20, 5}, 3, Formation::Line, 220)}))
         return;
-    CHECK(hidden_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView hiddenView_ = hidden_.GetView(1);
+    CHECK(hiddenView_.FindVisibleEnemy(201) == nullptr);
     CHECK(CommitBoth(hidden_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeHold(201)})));
     hidden_.RunUntilPlanningOrEnd();
@@ -873,7 +874,8 @@ TEST(M3_02_UnobservedEnemyActionDoesNotRetroactivelyAppear)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Column, 220),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{20, 5}, 3, Formation::Column, 220)}))
         return;
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView startHidden_ = battle_.GetView(1);
+    CHECK(startHidden_.FindVisibleEnemy(201) == nullptr);
     CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeMove(201, Hex{19, 5})})));
     battle_.RunUntilPlanningOrEnd();
@@ -893,12 +895,13 @@ TEST(M3_02_UnobservedEnemyActionDoesNotRetroactivelyAppear)
     CHECK(battle_.CommitSide(1));
     CHECK(battle_.CommitSide(2));
     battle_.RunUntilPlanningOrEnd();
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView laterVisible_ = battle_.GetView(1);
+    CHECK(laterVisible_.FindVisibleEnemy(201) != nullptr);
     for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
         if (event_.m_Turn == 0 && (event_.m_UnitId == 201 || event_.m_OtherId == 201))
             CHECK(false);
     }
-    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+    CHECK(laterVisible_.m_Events.size() == battle_.GetViewEvents(1).size());
 }
 
 TEST(M3_02_ObservedEnemyActionRemainsAfterLeavingSight)
@@ -909,18 +912,20 @@ TEST(M3_02_ObservedEnemyActionRemainsAfterLeavingSight)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 220),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{8, 5}, 0, Formation::Column, 220)}))
         return;
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView observedStart_ = battle_.GetView(1);
+    CHECK(observedStart_.FindVisibleEnemy(201) != nullptr);
     CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeMove(201, Hex{14, 5})})));
     battle_.RunUntilPlanningOrEnd();
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView observedLater_ = battle_.GetView(1);
+    CHECK(observedLater_.FindVisibleEnemy(201) == nullptr);
     bool keptMove_ = false;
     for (const BattleEvent& event_ : battle_.GetViewEvents(1)) {
         if (event_.m_UnitId == 201 && event_.m_Kind == EventKind::MoveAccepted)
             keptMove_ = true;
     }
     CHECK(keptMove_);
-    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+    CHECK(observedLater_.m_Events.size() == battle_.GetViewEvents(1).size());
 }
 
 TEST(M3_02_HiddenAttackerFireDoesNotLeakIdentityOrHex)
@@ -939,8 +944,10 @@ TEST(M3_02_HiddenAttackerFireDoesNotLeakIdentityOrHex)
              MakeUnit(205, 2, 22, UnitType::Artillery, Hex{10, 5}, 3, Formation::Deployed, 40)}))
         return;
     CHECK(Distance(Hex{5, 5}, Hex{10, 5}) == 5);
-    CHECK(battle_.GetView(1).FindVisibleEnemy(205) == nullptr);
-    CHECK(battle_.GetView(2).FindVisibleEnemy(101) != nullptr);
+    const FactionView patriotHiddenGun_ = battle_.GetView(1);
+    const FactionView crownSeesGunTarget_ = battle_.GetView(2);
+    CHECK(patriotHiddenGun_.FindVisibleEnemy(205) == nullptr);
+    CHECK(crownSeesGunTarget_.FindVisibleEnemy(101) != nullptr);
     CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeHold(201), MakeFire(205, 101)})));
     StepN(battle_, 1);
@@ -1008,7 +1015,8 @@ TEST(M3_04_ObservedEnemyMoveStartHidesDestination)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 220),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{8, 5}, 0, Formation::Column, 220)}))
         return;
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView observedMove_ = battle_.GetView(1);
+    CHECK(observedMove_.FindVisibleEnemy(201) != nullptr);
     CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeMove(201, Hex{10, 5})})));
     StepN(battle_, 1);
@@ -1040,7 +1048,8 @@ TEST(M3_04_ObservedEnemyMoveStartHidesDestination)
         }
     }
     CHECK(observed_);
-    CHECK(battle_.GetView(1).m_Events.size() == battle_.GetViewEvents(1).size());
+    const FactionView afterObservedMove_ = battle_.GetView(1);
+    CHECK(afterObservedMove_.m_Events.size() == battle_.GetViewEvents(1).size());
 }
 
 TEST(M3_04_ObjectiveHeldHidesUnseenEnemyUnitId)
@@ -1051,7 +1060,8 @@ TEST(M3_04_ObjectiveHeldHidesUnseenEnemyUnitId)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Line, 220),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{12, 9}, 3, Formation::Line, 220)}))
         return;
-    CHECK(battle_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView objectiveHidden_ = battle_.GetView(1);
+    CHECK(objectiveHidden_.FindVisibleEnemy(201) == nullptr);
     CHECK(CommitBoth(battle_, MakeSideOrders(1, 0, {MakeHold(101)}),
                      MakeSideOrders(2, 0, {MakeHold(201)})));
     battle_.RunUntilPlanningOrEnd();

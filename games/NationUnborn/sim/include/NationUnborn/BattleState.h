@@ -70,6 +70,14 @@ struct BattleOutcome {
     std::string m_Reason;
 };
 
+// Frozen orders recorded when both factions commit. Replay reconstructs a
+// battle from the initial setup plus this history. Mid-resolution saves stay
+// deferred.
+struct CommittedTurn {
+    i32 m_Turn = 0;
+    std::vector<OrderSet> m_Sides;
+};
+
 struct BrigadeState {
     i32 m_Id = 0;
     i32 m_Side = 0;
@@ -100,6 +108,10 @@ public:
     [[nodiscard]] const BattleOutcome& GetOutcome() const { return m_Outcome; }
     [[nodiscard]] i32 GetObjectiveHolder() const { return m_ObjectiveHolder; }
     [[nodiscard]] i32 GetObjectiveHoldTurns() const { return m_ObjectiveHoldTurns; }
+    [[nodiscard]] const std::vector<CommittedTurn>& GetCommittedTurns() const
+    {
+        return m_CommittedTurns;
+    }
     [[nodiscard]] const UnitState* FindUnit(i32 id) const;
     [[nodiscard]] const UnitState* UnitAt(Hex hex) const;
     [[nodiscard]] bool SideCommitted(i32 side) const;
@@ -140,6 +152,7 @@ private:
     i32 m_BrokenTicksB = 0;
     std::vector<i32> m_InitialStrength;
     std::vector<i32> m_InitialAmmo;
+    std::vector<CommittedTurn> m_CommittedTurns;
 };
 
 struct BattleStateFactory {

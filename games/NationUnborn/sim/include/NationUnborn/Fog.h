@@ -28,6 +28,7 @@ struct OwnUnitView {
     i32 m_Cohesion = 0;
     i32 m_Fatigue = 0;
     i32 m_Ammo = 0;
+    i32 m_ReloadCooldown = 0;
     bool m_Stalled = false;
     bool m_Routed = false;
     MoraleBand m_MoraleBand = MoraleBand::Steady;

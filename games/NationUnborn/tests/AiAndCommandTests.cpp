@@ -265,6 +265,7 @@ TEST(M4_01_DistinctDestinationsReserveAndStall)
 
     TacticalAi coordinated_(profile_.m_Coordinated);
     const AiPlan plan_ = coordinated_.Plan(MakePlanningContext(battle_, 1));
+    const FactionView patriotView_ = battle_.GetView(1);
     std::set<std::pair<i32, i32>> dests_;
     i32 moveCount_ = 0;
     bool reserveHeld_ = true;
@@ -273,7 +274,7 @@ TEST(M4_01_DistinctDestinationsReserveAndStall)
             continue;
         moveCount_ += 1;
         dests_.insert({order_.m_Destination.m_Q, order_.m_Destination.m_R});
-        const OwnUnitView* own_ = battle_.GetView(1).FindOwn(order_.m_UnitId);
+        const OwnUnitView* own_ = patriotView_.FindOwn(order_.m_UnitId);
         if (own_ != nullptr && own_->m_Brigade == 12)
             reserveHeld_ = false;
     }
@@ -363,9 +364,10 @@ TEST(M4_02_BrigadeAuthorityOverrideAndUnfinishedOrderChange)
     brigadeOnly_.m_BrigadeOrders.push_back(brigade_);
     manual_.SetManualOrders(brigadeOnly_);
     const OrderSet planned_ = manual_.Plan(battle_);
+    const FactionView brigadeView_ = battle_.GetView(1);
     bool sawNewObjective_ = false;
     for (const UnitOrder& order_ : planned_.m_Orders) {
-        const OwnUnitView* own_ = battle_.GetView(1).FindOwn(order_.m_UnitId);
+        const OwnUnitView* own_ = brigadeView_.FindOwn(order_.m_UnitId);
         if (own_ == nullptr || own_->m_Brigade != 11 || order_.m_Kind != OrderKind::Move)
             continue;
         if (order_.m_Destination.m_R <= 6)

@@ -37,11 +37,24 @@ Those files include header-only `Emerald/Math`. The test executable does **not**
 CMake option `EMERALD_BUILD_NATION_UNBORN` defaults to `ON`. It is honoured only when
 `EMERALD_BUILD_GAMES` is on. `EMERALD_BUILD_TESTS` still gates `NationUnbornTests`.
 
+`games/NationUnborn/CMakeLists.txt` also configures as a standalone project. That path
+uses the parent Emerald checkout for the test harness and header-only math includes.
+It does not fetch SDL3, Vulkan, or shadercross.
+
 ## Build and test
 
 From the Emerald repository root. Linux CI builds SPIR-V only
 (`-DEMERALD_SHADER_FORMATS=SPIRV`) because a GCC 13-built shadercross can abort while
 emitting DXIL. Windows CI covers DXIL.
+
+### Standalone zero-SDL build
+
+```sh
+cmake -S games/NationUnborn -B build/nation-unborn-standalone -G Ninja -DEMERALD_WARNINGS_AS_ERRORS=ON
+cmake --build build/nation-unborn-standalone
+ctest --test-dir build/nation-unborn-standalone --output-on-failure
+./build/nation-unborn-standalone/bin/NationUnbornTests
+```
 
 ### Option ON (default)
 
@@ -90,6 +103,16 @@ Verified on this M0.5 tree after a GCC 13.3 Debug and Release build:
 `NationUnbornSim` and `NationUnbornTests` therefore build and run without SDL or
 Emerald rendering.
 
+Standalone verification from a fresh `build/nation-unborn-standalone` directory:
+
+- Configure finished in under a second and wrote no `_deps/` tree.
+- The configure log contained no FetchContent, SDL3, Vulkan, or shadercross activity.
+- `ctest` reported `1 / 1` (`NationUnbornTests`, `2 tests, 0 failed`).
+- `ldd` of the standalone binary showed `libstdc++`, `libgcc_s`, `libc`, `libm`, and the loader.
+- `nm -C` reported no `SDL_` or `Emerald::` symbols.
+- The Ninja link line was `NationUnbornTests` objects plus `lib/libNationUnbornSim.a` only.
+- The same standalone tree also configured and passed under Release and Ninja Multi-Config.
+
 ## Baseline regression results
 
 Recorded on Linux x86-64, GCC 13.3.0, CMake 3.28.3, Ninja, with
@@ -126,6 +149,8 @@ CTest target counts:
 
 Also checked:
 
+- Standalone `cmake -S games/NationUnborn` configured, built, and passed `ctest`
+  with no SDL/graphics fetch.
 - Ninja Multi-Config configure succeeded; Debug `NationUnbornSim`, `NationUnbornTests`,
   and `GraveweightTests` built; `NationUnbornTests` passed.
 - Visual Studio generator is not available on this Linux host. Windows CI already

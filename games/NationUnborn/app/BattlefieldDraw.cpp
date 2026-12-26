@@ -269,7 +269,7 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
                 std::snprintf(label_, sizeof(label_), "%d", strength);
             else
                 std::snprintf(label_, sizeof(label_), "%d", id);
-            renderer.DrawString(font, label_, center_ + Emerald::Vec2(0.0f, -2.0f),
+            renderer.DrawString(font, label_, center_ + Emerald::Vec2(0.0f, height_ * 0.5f + 2.0f),
                                 {0.98f, 0.98f, 0.94f, 1.0f}, textScale_ * 0.7f,
                                 Emerald::TextAlign::Center);
         }

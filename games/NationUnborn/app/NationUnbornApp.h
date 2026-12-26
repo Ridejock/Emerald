@@ -53,6 +53,7 @@ private:
     void HandleBattleInput();
     void HandleSetupUi();
     void HandleBattleUi();
+    void HandleResultsUi();
     void DrawChrome(Emerald::Renderer2D& renderer);
     void DrawTopBar(Emerald::Renderer2D& renderer);
     void DrawBattleLog(Emerald::Renderer2D& renderer);
@@ -98,5 +99,6 @@ private:
     bool m_BattleStarted = false;
     NationUnborn::FactionView m_CachedView{};
     i32 m_LogScroll = 0;
+    i32 m_ReportScroll = 0;
     Emerald::Vec2i m_LastWindow{};
 };

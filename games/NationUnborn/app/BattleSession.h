@@ -55,7 +55,10 @@ public:
     [[nodiscard]] OrderValidation QueueUnitOrder(const UnitOrder& order);
     [[nodiscard]] OrderValidation QueueBrigadeOrder(const BrigadeOrder& order);
     [[nodiscard]] PathResult PreviewMove(i32 unitId, Hex dest) const;
+    [[nodiscard]] Hex PredictedHex(i32 unitId) const;
+    [[nodiscard]] Formation PredictedFormation(i32 unitId) const;
     [[nodiscard]] i32 EstimateMoveTicks(i32 unitId, const PathResult& path) const;
+    [[nodiscard]] std::string FormatOrder(const UnitOrder& order) const;
 
     // Commits the player's draft (merged with delegation) and the opposing AI,
     // then resolves the turn. Empty player drafts require `confirmUnset`.

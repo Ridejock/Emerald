@@ -383,8 +383,8 @@ Vulkan. This is not the RTX 4050 laptop target.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **54 tests, 0 failed**).
-- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **54 tests, 0 failed**.
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **56 tests, 0 failed**).
+- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **56 tests, 0 failed**.
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
@@ -399,20 +399,19 @@ Vulkan. This is not the RTX 4050 laptop target.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `54 tests, 0 failed`.
+`NationUnbornTests` reported `56 tests, 0 failed`.
 
 clang-format reported no diffs on the M5 sources. clang-tidy on the changed
-NationUnborn translation units reported 0 remaining findings after the
-integer-division layout fixes. In-tree ASan ran `NationUnbornTests` with
-**54 tests, 0 failed**, and planning, resolution, and report UI paths completed
-with no heap-use-after-free.
+NationUnborn translation units reported 0 remaining findings. In-tree ASan ran
+`NationUnbornTests` with **56 tests, 0 failed**, and planning and report UI
+paths completed with no heap-use-after-free.
 
 ### Automated vs human checks
 
 | ID | Automated result | Human playtesting |
 | --- | --- | --- |
-| T21 | Adapter committed-trace hash matches headless. A multi-turn move sequence issued through `BattleSession` matches the headless committed-trace hash. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
-| T27 | Headless 40-unit Release `92 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `18.87 ms`, p95 `23.85 ms` on llvmpipe. | Frame timing on the Director's Windows laptop. |
+| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move and two consecutive moves execute from predicted state. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
+| T27 | Headless 40-unit Release `97 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `21.38 ms`, p95 `35.52 ms` on llvmpipe. | Frame timing on the Director's Windows laptop. |
 | T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Director and Lead Designer still need to complete a battle as each faction with mouse and keyboard. |
 
 Playtesting-fixture replay reproduced the four-turn hold and the same final

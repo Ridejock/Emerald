@@ -1380,7 +1380,17 @@ PathResult Battle::PreviewPath(i32 side, i32 unitId, Hex dest) const
     const UnitState* unit_ = m_State.FindUnit(unitId);
     if (unit_ == nullptr || unit_->m_Side != side)
         return PathResult{};
-    return PlanPath(m_State, side, *unit_, dest);
+    return PreviewPathFrom(side, unitId, unit_->m_Hex, dest);
+}
+
+PathResult Battle::PreviewPathFrom(i32 side, i32 unitId, Hex start, Hex dest) const
+{
+    const UnitState* unit_ = m_State.FindUnit(unitId);
+    if (unit_ == nullptr || unit_->m_Side != side)
+        return PathResult{};
+    UnitState predicted_ = *unit_;
+    predicted_.m_Hex = start;
+    return PlanPath(m_State, side, predicted_, dest);
 }
 
 OrderValidation Battle::ValidateOrders(i32 side, const OrderSet& orders) const
@@ -1396,8 +1406,15 @@ OrderValidation Battle::ValidateOrders(i32 side, const OrderSet& orders) const
     if (orders.m_Turn != m_State.GetTurn())
         AddIssue(result_, "wrong_turn", "order set turn does not match the current turn", 0, 0);
 
+    struct PredictedPose {
+        Hex m_Hex{};
+        Formation m_Formation = Formation::Line;
+        i32 m_Facing = 0;
+    };
+
     const FactionView view_ = BuildView(m_State, side);
     std::map<i32, i32> counts_;
+    std::map<i32, PredictedPose> predicted_;
     for (const UnitOrder& order_ : orders.m_Orders) {
         const UnitState* unit_ = m_State.FindUnit(order_.m_UnitId);
         if (unit_ == nullptr) {
@@ -1415,6 +1432,13 @@ OrderValidation Battle::ValidateOrders(i32 side, const OrderSet& orders) const
             AddIssue(result_, "too_many_actions", "unit exceeds max_actions_per_unit",
                      order_.m_UnitId, 0);
 
+        PredictedPose& pose_ = predicted_[order_.m_UnitId];
+        if (counts_[order_.m_UnitId] == 1) {
+            pose_.m_Hex = unit_->m_Hex;
+            pose_.m_Formation = unit_->m_Formation;
+            pose_.m_Facing = unit_->m_Facing;
+        }
+
         switch (order_.m_Kind) {
         case OrderKind::Hold:
         case OrderKind::Rally:
@@ -1422,16 +1446,20 @@ OrderValidation Battle::ValidateOrders(i32 side, const OrderSet& orders) const
         case OrderKind::Face:
             if (!IsValidFacing(order_.m_Facing))
                 AddIssue(result_, "invalid_facing", "facing must be 0..5", order_.m_UnitId, 0);
+            else
+                pose_.m_Facing = order_.m_Facing;
             break;
         case OrderKind::Form:
             if (!FormationAllowed(unit_->m_Type, order_.m_Formation))
                 AddIssue(result_, "invalid_formation", "formation is not valid for this unit type",
                          order_.m_UnitId, 0);
+            else
+                pose_.m_Formation = order_.m_Formation;
             break;
         case OrderKind::Move: {
-            const FormationRules* form_ = m_State.GetRules().FindFormation(unit_->m_Formation);
+            const FormationRules* form_ = m_State.GetRules().FindFormation(pose_.m_Formation);
             if (form_ == nullptr || !form_->m_CanMove)
-                AddIssue(result_, "cannot_move", "current formation cannot move", order_.m_UnitId,
+                AddIssue(result_, "cannot_move", "predicted formation cannot move", order_.m_UnitId,
                          0);
             if (!m_State.GetScenario().Contains(order_.m_Destination))
                 AddIssue(result_, "invalid_hex", "move destination is outside the map",
@@ -1441,26 +1469,43 @@ OrderValidation Battle::ValidateOrders(i32 side, const OrderSet& orders) const
                 AddIssue(result_, "impassable", "move destination is impassable", order_.m_UnitId,
                          0);
             if (!order_.m_Path.empty() &&
-                !PathIsContiguous(m_State.GetScenario(), m_State.GetRules(), unit_->m_Hex,
+                !PathIsContiguous(m_State.GetScenario(), m_State.GetRules(), pose_.m_Hex,
                                   order_.m_Destination, order_.m_Path))
                 AddIssue(result_, "invalid_path", "planned path is not a legal contiguous route",
                          order_.m_UnitId, 0);
             if (order_.m_FinalFacing.has_value() && !IsValidFacing(*order_.m_FinalFacing))
                 AddIssue(result_, "invalid_facing", "final facing must be 0..5", order_.m_UnitId,
                          0);
+            if (m_State.GetScenario().Contains(order_.m_Destination))
+                pose_.m_Hex = order_.m_Destination;
+            if (order_.m_FinalFacing.has_value() && IsValidFacing(*order_.m_FinalFacing))
+                pose_.m_Facing = *order_.m_FinalFacing;
             break;
         }
-        case OrderKind::Withdraw:
+        case OrderKind::Withdraw: {
+            const FormationRules* form_ = m_State.GetRules().FindFormation(pose_.m_Formation);
+            if (form_ == nullptr || !form_->m_CanMove)
+                AddIssue(result_, "cannot_move", "predicted formation cannot move", order_.m_UnitId,
+                         0);
+            const Hex dest_ = order_.m_Destination == Hex{} && !order_.m_Path.empty()
+                                  ? order_.m_Path.back()
+                                  : order_.m_Destination;
             if (!order_.m_Path.empty() &&
-                !PathIsContiguous(m_State.GetScenario(), m_State.GetRules(), unit_->m_Hex,
-                                  order_.m_Destination == Hex{} ? order_.m_Path.back()
-                                                                : order_.m_Destination,
+                !PathIsContiguous(m_State.GetScenario(), m_State.GetRules(), pose_.m_Hex, dest_,
                                   order_.m_Path))
                 AddIssue(result_, "invalid_path", "withdraw path is not a legal contiguous route",
                          order_.m_UnitId, 0);
+            if (dest_ != Hex{})
+                pose_.m_Hex = dest_;
             break;
+        }
         case OrderKind::Fire:
             if (!order_.m_HoldFire) {
+                const WeaponRules* weapon_ =
+                    m_State.GetRules().FindWeapon(unit_->m_Type, pose_.m_Formation);
+                if (weapon_ == nullptr || !CanFireWeapon(*weapon_))
+                    AddIssue(result_, "cannot_fire", "predicted formation cannot fire",
+                             order_.m_UnitId, 0);
                 if (order_.m_TargetId == 0 || m_State.FindUnit(order_.m_TargetId) == nullptr)
                     AddIssue(result_, "unknown_target", "fire target is unknown", order_.m_UnitId,
                              0);

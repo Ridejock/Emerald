@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "NationUnborn/Hash.h"
+#include "NationUnborn/Hex.h"
 #include "NationUnborn/Movement.h"
 
 using namespace Emerald;
@@ -16,6 +17,26 @@ namespace {
 
 constexpr f32 kMinZoom = 0.28f;
 constexpr f32 kMaxZoom = 2.8f;
+
+const char* FacingName(i32 facing)
+{
+    switch (WrapFacing(facing)) {
+    case 0:
+        return "east";
+    case 1:
+        return "northeast";
+    case 2:
+        return "northwest";
+    case 3:
+        return "west";
+    case 4:
+        return "southwest";
+    case 5:
+        return "southeast";
+    default:
+        return "unknown";
+    }
+}
 
 Vec4 HudText()
 {
@@ -83,6 +104,8 @@ void NationUnbornApp::OnUpdate(f32 deltaSeconds)
         HandleSetupUi();
     else if (m_Screen == Screen::Battle)
         HandleBattleUi();
+    else if (m_Screen == Screen::Results)
+        HandleResultsUi();
 
     m_Ui.End();
 
@@ -129,6 +152,11 @@ void NationUnbornApp::OnUpdate(f32 deltaSeconds)
                 m_LogScroll = std::max(0, m_LogScroll - static_cast<i32>(wheel_));
         }
     }
+    if (m_Screen == Screen::Results) {
+        const f32 wheel_ = GetInput().GetMouse().GetWheel().y;
+        if (wheel_ != 0.0f)
+            m_ReportScroll = std::max(0, m_ReportScroll - static_cast<i32>(wheel_));
+    }
     m_LastMouse = mouse_;
 }
 
@@ -150,6 +178,8 @@ void NationUnbornApp::OnRender2D(Renderer2D& renderer)
         DrawTopBar(renderer);
         DrawBattleLog(renderer);
     }
+    if (m_Screen == Screen::Results)
+        DrawResults(renderer);
     m_Ui.Draw(renderer, m_Font);
     if (m_Screen == Screen::Battle)
         DrawSelectedMeters(renderer);
@@ -165,8 +195,6 @@ void NationUnbornApp::OnRender2D(Renderer2D& renderer)
              static_cast<f32>(commit_.Commit.Y + 52)},
             {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, TextAlign::Center);
     }
-    if (m_Screen == Screen::Results)
-        DrawResults(renderer);
     renderer.End();
 }
 
@@ -496,6 +524,10 @@ void NationUnbornApp::HandleBattleUi()
         std::ostringstream strength_;
         strength_ << "Strength: " << selected_->m_Strength;
         m_Ui.Label(strength_.str());
+        std::ostringstream form_;
+        form_ << "Formation: " << FormationName(selected_->m_Formation)
+              << "   Facing: " << FacingName(selected_->m_Facing);
+        m_Ui.Label(form_.str());
         std::ostringstream ammo_;
         ammo_ << "Ammo " << selected_->m_Ammo << "  Reload " << selected_->m_ReloadCooldown
               << "  Fatigue " << selected_->m_Fatigue;
@@ -513,12 +545,9 @@ void NationUnbornApp::HandleBattleUi()
         if (queue_.empty())
             m_Ui.Label("Queued: none");
         else {
-            std::string queued_ = "Queued:";
-            for (const UnitOrder& order_ : queue_) {
-                queued_ += " ";
-                queued_ += OrderKindName(order_.m_Kind);
-            }
-            m_Ui.Label(queued_);
+            m_Ui.Label("Queued actions:");
+            for (const UnitOrder& order_ : queue_)
+                m_Ui.Label(m_Session.FormatOrder(order_));
         }
         if (planning_) {
             m_Ui.Columns(2);
@@ -562,8 +591,6 @@ void NationUnbornApp::HandleBattleUi()
             m_Ui.Label("Orders locked until planning");
         }
     }
-    if (!m_Status.empty())
-        m_Ui.Label(m_Status);
     if (m_ConfirmUnset)
         m_Ui.Label("Press Commit again to confirm.");
     m_Ui.EndPanel();
@@ -606,7 +633,7 @@ void NationUnbornApp::DrawSelectedMeters(Renderer2D& renderer)
     const f32 x_ = static_cast<f32>(layout_.Right.X + 12);
     const f32 width_ = static_cast<f32>(layout_.Right.W - 24);
     const f32 row_ = m_Ui.GetStyle().RowHeight + m_Ui.GetStyle().Spacing;
-    const f32 moraleY_ = static_cast<f32>(layout_.Right.Y) + 12.0f + row_ * 5.0f - 1.0f;
+    const f32 moraleY_ = static_cast<f32>(layout_.Right.Y) + 12.0f + row_ * 6.0f - 1.0f;
     const f32 cohesionY_ = moraleY_ + row_ + 10.0f;
     renderer.DrawMeter({x_, moraleY_}, {width_, 8.0f},
                        static_cast<f32>(selected_->m_Morale) / 100.0f, {0.51f, 0.68f, 0.46f, 1.0f});
@@ -647,10 +674,15 @@ void NationUnbornApp::DrawBattleLog(Renderer2D& renderer)
     renderer.DrawString(m_Font, "BATTLE LOG",
                         {static_cast<f32>(layout_.Log.X + 12), static_cast<f32>(layout_.Log.Y + 8)},
                         HudText());
+    if (!m_Status.empty())
+        renderer.DrawString(
+            m_Font, m_Status,
+            {static_cast<f32>(layout_.Log.X + 140), static_cast<f32>(layout_.Log.Y + 8)}, HudText(),
+            0.9f);
     std::vector<std::string> lines_ = m_Session.Timeline();
     if (lines_.empty()) {
         std::ostringstream waiting_;
-        waiting_ << "Turn " << m_Session.GetBattle().GetTurn() << " · Awaiting orders.";
+        waiting_ << "Turn " << m_Session.GetBattle().GetTurn() << " - Awaiting orders.";
         lines_.push_back(waiting_.str());
     }
     const i32 visible_ = std::max(1, (layout_.Log.H - 36) / 18);
@@ -670,90 +702,126 @@ void NationUnbornApp::DrawSetup(Renderer2D& renderer)
     (void)renderer;
 }
 
+void NationUnbornApp::HandleResultsUi()
+{
+    const Vec2i size_ = GetWindowSizeInPixels();
+    m_Ui.BeginPanel("BATTLE COMPLETE", {.Position = {static_cast<f32>(size_.x) * 0.5f,
+                                                     static_cast<f32>(size_.y) - 96.0f},
+                                        .Width = 280.0f,
+                                        .Pivot = {0.5f, 0.0f}});
+    if (m_Ui.Button("Return to setup")) {
+        m_Screen = Screen::Setup;
+        m_BattleStarted = false;
+        m_SelectedUnit = 0;
+        m_ReportScroll = 0;
+        m_Status.clear();
+    }
+    m_Ui.EndPanel();
+}
+
 void NationUnbornApp::DrawResults(Renderer2D& renderer)
 {
     const Vec2i size_ = GetWindowSizeInPixels();
     renderer.FillRect({0.0f, 0.0f}, {static_cast<f32>(size_.x), static_cast<f32>(size_.y)},
                       {0.05f, 0.07f, 0.08f, 1.0f});
-    const f32 panelW_ = std::min(980.0f, static_cast<f32>(size_.x) - 48.0f);
-    const f32 panelH_ = std::min(static_cast<f32>(size_.y) - 48.0f, 920.0f);
-    const Vec2 origin_{(static_cast<f32>(size_.x) - panelW_) * 0.5f,
-                       (static_cast<f32>(size_.y) - panelH_) * 0.5f};
+    const f32 margin_ = size_.x >= 1600 ? 48.0f : 24.0f;
+    const f32 panelW_ = static_cast<f32>(size_.x) - margin_ * 2.0f;
+    const f32 panelH_ = static_cast<f32>(size_.y) - margin_ * 2.0f - 80.0f;
+    const Vec2 origin_{margin_, margin_};
     renderer.FillPanel(origin_, {panelW_, panelH_}, {0.12f, 0.16f, 0.18f, 1.0f},
                        {0.45f, 0.62f, 0.42f, 1.0f});
     const BattleReport report_ = m_Session.Report();
-    f32 y_ = origin_.y + 18.0f;
-    renderer.DrawString(m_Font, "After-action report", {origin_.x + 24.0f, y_}, HudText());
-    y_ += 28.0f;
-    renderer.DrawString(m_Font, "Scenario " + m_Session.ScenarioDef().m_ScenarioId,
-                        {origin_.x + 24.0f, y_}, HudText(), 0.9f);
-    y_ += 22.0f;
-    std::ostringstream rules_;
-    rules_ << "Rules " << m_Session.Rules().m_RulesId << " " << m_Session.Rules().m_RulesVersion
-           << "   Seed " << m_Session.ScenarioDef().m_Seed;
-    renderer.DrawString(m_Font, rules_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
-    y_ += 22.0f;
+    const f32 scale_ = size_.x >= 1600 ? 1.0f : 0.9f;
+    f32 y_ = origin_.y + 16.0f;
+    renderer.DrawString(m_Font, "After-action report", {origin_.x + 20.0f, y_}, HudText(), scale_);
+    y_ += 26.0f;
     std::ostringstream outcome_;
     outcome_ << BattleResultName(report_.m_Outcome.m_Result);
     if (report_.m_Outcome.m_Result == BattleResult::Win)
-        outcome_ << "  " << m_Session.FactionName(report_.m_Outcome.m_WinnerSide);
-    outcome_ << "  " << m_Session.OutcomeReasonText();
-    renderer.DrawString(m_Font, outcome_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+        outcome_ << " - " << m_Session.FactionName(report_.m_Outcome.m_WinnerSide);
+    outcome_ << " - " << m_Session.OutcomeReasonText();
+    renderer.DrawString(m_Font, outcome_.str(), {origin_.x + 20.0f, y_}, HudText(), scale_);
     y_ += 22.0f;
     std::ostringstream duration_;
-    duration_ << "Duration " << m_Session.GetBattle().GetTurn() << " turns   Objective hold "
+    duration_ << "Duration " << m_Session.GetBattle().GetTurn() << " turns    Objective hold "
               << m_Session.GetBattle().State().GetObjectiveHoldTurns() << "/"
               << m_Session.Rules().m_Objective.m_HoldTurns;
-    renderer.DrawString(m_Font, duration_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.9f);
+    renderer.DrawString(m_Font, duration_.str(), {origin_.x + 20.0f, y_}, HudText(), scale_);
     y_ += 26.0f;
-    for (const SideLedger& side_ : report_.m_Sides) {
-        std::ostringstream row_;
-        row_ << m_Session.FactionName(side_.m_Side) << "  initial " << side_.m_InitialStrength
-             << "  fit " << side_.m_FitActive << "  routed " << side_.m_FitRouted << "  withdrawn "
-             << side_.m_WithdrawnAlive << "  lost " << side_.m_OutOfFight << "  ammo spent "
-             << side_.m_AmmoSpent;
-        renderer.DrawString(m_Font, row_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.85f);
-        y_ += 20.0f;
-    }
-    i32 moraleSum_ = 0;
-    i32 cohesionSum_ = 0;
-    i32 counted_ = 0;
-    for (const UnitBattleSummary& unit_ : report_.m_Units) {
-        moraleSum_ += unit_.m_Morale;
-        cohesionSum_ += unit_.m_Cohesion;
-        counted_ += 1;
-    }
-    std::ostringstream ready_;
-    ready_ << "Aggregate readiness  morale " << (counted_ == 0 ? 0 : moraleSum_ / counted_)
-           << "  cohesion " << (counted_ == 0 ? 0 : cohesionSum_ / counted_);
-    renderer.DrawString(m_Font, ready_.str(), {origin_.x + 24.0f, y_}, HudText(), 0.85f);
-    y_ += 22.0f;
-    renderer.DrawString(m_Font, "Hash " + FormatContentHash(m_Session.Hash()),
-                        {origin_.x + 24.0f, y_}, HudText(), 0.85f);
-    y_ += 24.0f;
-    renderer.DrawString(m_Font, "Unit remainders", {origin_.x + 24.0f, y_}, HudText(), 0.9f);
-    y_ += 20.0f;
+
     const f32 colW_ = (panelW_ - 48.0f) * 0.5f;
-    i32 index_ = 0;
+    i32 col_ = 0;
+    for (const SideLedger& side_ : report_.m_Sides) {
+        i32 moraleSum_ = 0;
+        i32 cohesionSum_ = 0;
+        i32 counted_ = 0;
+        for (const UnitBattleSummary& unit_ : report_.m_Units) {
+            if (unit_.m_Side != side_.m_Side)
+                continue;
+            moraleSum_ += unit_.m_Morale;
+            cohesionSum_ += unit_.m_Cohesion;
+            counted_ += 1;
+        }
+        const f32 x_ = origin_.x + 20.0f + static_cast<f32>(col_) * colW_;
+        renderer.DrawString(m_Font, m_Session.FactionName(side_.m_Side), {x_, y_}, HudText(),
+                            scale_);
+        std::ostringstream line1_;
+        line1_ << "Initial " << side_.m_InitialStrength << "   Fit " << side_.m_FitActive
+               << "   Routed " << side_.m_FitRouted;
+        renderer.DrawString(m_Font, line1_.str(), {x_, y_ + 20.0f}, HudText(), scale_ * 0.9f);
+        std::ostringstream line2_;
+        line2_ << "Withdrawn " << side_.m_WithdrawnAlive << "   Lost " << side_.m_OutOfFight
+               << "   Ammo spent " << side_.m_AmmoSpent;
+        renderer.DrawString(m_Font, line2_.str(), {x_, y_ + 38.0f}, HudText(), scale_ * 0.9f);
+        std::ostringstream line3_;
+        line3_ << "Morale " << (counted_ == 0 ? 0 : moraleSum_ / counted_) << "   Cohesion "
+               << (counted_ == 0 ? 0 : cohesionSum_ / counted_);
+        renderer.DrawString(m_Font, line3_.str(), {x_, y_ + 56.0f}, HudText(), scale_ * 0.9f);
+        col_ += 1;
+    }
+    y_ += 82.0f;
+
+    std::vector<std::string> detail_;
+    detail_.emplace_back("Regiment details");
     for (const UnitBattleSummary& unit_ : report_.m_Units) {
-        if (y_ > origin_.y + panelH_ - 28.0f)
-            break;
         std::ostringstream row_;
-        row_ << m_Session.FactionName(unit_.m_Side) << " " << unit_.m_Id << "  str "
-             << unit_.m_RemainingStrength << "/" << unit_.m_InitialStrength << "  cas "
-             << unit_.m_Casualties << "  mor " << unit_.m_Morale << "  coh " << unit_.m_Cohesion
-             << "  ammo " << unit_.m_AmmoRemaining;
+        row_ << m_Session.FactionName(unit_.m_Side) << " " << unit_.m_Id << "  strength "
+             << unit_.m_RemainingStrength << "/" << unit_.m_InitialStrength << "  casualties "
+             << unit_.m_Casualties << "  fatigue " << unit_.m_Fatigue << "  ammo "
+             << unit_.m_AmmoRemaining << "  morale " << unit_.m_Morale << "  cohesion "
+             << unit_.m_Cohesion;
         if (unit_.m_Destroyed)
             row_ << "  destroyed";
         else if (unit_.m_Withdrawn)
             row_ << "  withdrawn";
         else if (unit_.m_Routed)
             row_ << "  routed";
-        const f32 x_ = origin_.x + 24.0f + ((index_ % 2) == 0 ? 0.0f : colW_);
-        renderer.DrawString(m_Font, row_.str(), {x_, y_}, HudText(), 0.75f);
-        if ((index_ % 2) == 1)
-            y_ += 18.0f;
-        index_ += 1;
+        else
+            row_ << "  fighting";
+        detail_.push_back(row_.str());
+    }
+    detail_.emplace_back("Battle events");
+    for (const std::string& event_ : m_Session.Timeline())
+        detail_.push_back(event_);
+    detail_.emplace_back("Diagnostics");
+    detail_.push_back("Scenario " + m_Session.ScenarioDef().m_ScenarioId);
+    std::ostringstream rules_;
+    rules_ << "Rules " << m_Session.Rules().m_RulesId << " " << m_Session.Rules().m_RulesVersion
+           << "  seed " << m_Session.ScenarioDef().m_Seed;
+    detail_.push_back(rules_.str());
+    detail_.emplace_back("Hash " + FormatContentHash(m_Session.Hash()));
+
+    const f32 lineH_ = 18.0f;
+    const i32 visible_ = std::max(1, static_cast<i32>((origin_.y + panelH_ - 12.0f - y_) / lineH_));
+    const i32 maxScroll_ = std::max(0, static_cast<i32>(detail_.size()) - visible_);
+    m_ReportScroll = std::clamp(m_ReportScroll, 0, maxScroll_);
+    for (i32 i_ = 0; i_ < visible_; ++i_) {
+        const i32 index_ = m_ReportScroll + i_;
+        if (index_ >= static_cast<i32>(detail_.size()))
+            break;
+        renderer.DrawString(m_Font, detail_[static_cast<std::size_t>(index_)],
+                            {origin_.x + 20.0f, y_}, HudText(), scale_ * 0.85f);
+        y_ += lineH_;
     }
 }
 
@@ -873,12 +941,12 @@ void NationUnbornApp::QueueFormation()
     UnitOrder order_;
     order_.m_UnitId = selected_->m_Id;
     order_.m_Kind = OrderKind::Form;
+    const Formation current_ = m_Session.PredictedFormation(selected_->m_Id);
     if (selected_->m_Type == UnitType::Artillery)
-        order_.m_Formation = selected_->m_Formation == Formation::Limbered ? Formation::Deployed
-                                                                           : Formation::Limbered;
-    else
         order_.m_Formation =
-            selected_->m_Formation == Formation::Line ? Formation::Column : Formation::Line;
+            current_ == Formation::Limbered ? Formation::Deployed : Formation::Limbered;
+    else
+        order_.m_Formation = current_ == Formation::Line ? Formation::Column : Formation::Line;
     const OrderValidation check_ = m_Session.QueueUnitOrder(order_);
     m_Status = check_.m_Ok ? "Formation ordered"
                            : (check_.m_Issues.empty() ? "Order rejected"

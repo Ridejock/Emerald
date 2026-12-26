@@ -30,6 +30,31 @@ bool IsNoisyEvent(EventKind kind)
            kind == EventKind::VisibilityUpdated || kind == EventKind::FatigueChanged;
 }
 
+std::string ActionCodeText(const std::string& code)
+{
+    if (code == "hold")
+        return "holding";
+    if (code == "face")
+        return "changing facing";
+    if (code == "form")
+        return "changing formation";
+    if (code == "move")
+        return "moving";
+    if (code == "withdraw")
+        return "withdrawing";
+    if (code == "fire")
+        return "firing";
+    if (code == "charge")
+        return "charging";
+    if (code == "rally")
+        return "rallying";
+    if (code == "rout")
+        return "routing";
+    if (code.empty())
+        return "an action";
+    return code;
+}
+
 std::string ReasonText(const std::string& reason)
 {
     if (reason == "objective_held")
@@ -47,7 +72,7 @@ std::string ReasonText(const std::string& reason)
     if (reason == "mutual_rout")
         return "Both armies routed";
     if (reason == "simultaneous_terminal")
-        return "Simultaneous terminal claims";
+        return "Both sides met a victory condition at the same time, so the battle is a draw";
     if (reason.empty())
         return "Battle ended";
     return reason;
@@ -186,7 +211,14 @@ OrderValidation BattleSession::QueueUnitOrder(const UnitOrder& order)
             OrderIssue{"too_many_actions", "unit exceeds max_actions_per_unit", order.m_UnitId, 0});
         return result_;
     }
-    m_Draft.m_Orders.push_back(order);
+    UnitOrder queued_ = order;
+    if ((queued_.m_Kind == OrderKind::Move || queued_.m_Kind == OrderKind::Withdraw) &&
+        queued_.m_Path.empty() && queued_.m_Destination != Hex{}) {
+        const PathResult path_ = PreviewMove(queued_.m_UnitId, queued_.m_Destination);
+        if (path_.m_Found)
+            queued_.m_Path = path_.m_Hexes;
+    }
+    m_Draft.m_Orders.push_back(queued_);
     RebuildDraftHeader();
     result_ = m_Battle->ValidateOrders(m_PlayerSide, m_Draft);
     if (!result_.m_Ok)
@@ -218,9 +250,37 @@ OrderValidation BattleSession::QueueBrigadeOrder(const BrigadeOrder& order)
     return result_;
 }
 
+Hex BattleSession::PredictedHex(i32 unitId) const
+{
+    const UnitState* unit_ = m_Battle->State().FindUnit(unitId);
+    Hex hex_ = unit_ == nullptr ? Hex{} : unit_->m_Hex;
+    for (const UnitOrder& order_ : m_Draft.m_Orders) {
+        if (order_.m_UnitId != unitId)
+            continue;
+        if (order_.m_Kind == OrderKind::Move || order_.m_Kind == OrderKind::Withdraw) {
+            if (order_.m_Destination != Hex{})
+                hex_ = order_.m_Destination;
+            else if (!order_.m_Path.empty())
+                hex_ = order_.m_Path.back();
+        }
+    }
+    return hex_;
+}
+
+Formation BattleSession::PredictedFormation(i32 unitId) const
+{
+    const UnitState* unit_ = m_Battle->State().FindUnit(unitId);
+    Formation formation_ = unit_ == nullptr ? Formation::Line : unit_->m_Formation;
+    for (const UnitOrder& order_ : m_Draft.m_Orders) {
+        if (order_.m_UnitId == unitId && order_.m_Kind == OrderKind::Form)
+            formation_ = order_.m_Formation;
+    }
+    return formation_;
+}
+
 PathResult BattleSession::PreviewMove(i32 unitId, Hex dest) const
 {
-    return m_Battle->PreviewPath(m_PlayerSide, unitId, dest);
+    return m_Battle->PreviewPathFrom(m_PlayerSide, unitId, PredictedHex(unitId), dest);
 }
 
 i32 BattleSession::EstimateMoveTicks(i32 unitId, const PathResult& path) const
@@ -431,7 +491,7 @@ std::string BattleSession::FactionName(i32 side) const
 std::string BattleSession::FormatEvent(const BattleEvent& event) const
 {
     std::ostringstream out_;
-    out_ << "Turn " << event.m_Turn << " · ";
+    out_ << "Turn " << event.m_Turn << " - ";
     switch (event.m_Kind) {
     case EventKind::OrdersCommitted:
         out_ << "Both sides committed orders.";
@@ -492,10 +552,10 @@ std::string BattleSession::FormatEvent(const BattleEvent& event) const
         out_ << "Battle ended: " << ReasonText(event.m_Code) << ".";
         break;
     case EventKind::ActionStarted:
-        out_ << "Unit " << event.m_UnitId << " began " << event.m_Code << ".";
+        out_ << "Unit " << event.m_UnitId << " began " << ActionCodeText(event.m_Code) << ".";
         break;
     case EventKind::ActionCompleted:
-        out_ << "Unit " << event.m_UnitId << " completed " << event.m_Code << ".";
+        out_ << "Unit " << event.m_UnitId << " completed " << ActionCodeText(event.m_Code) << ".";
         break;
     case EventKind::OrderRejected:
         out_ << "An order was rejected.";
@@ -508,6 +568,43 @@ std::string BattleSession::FormatEvent(const BattleEvent& event) const
         if (event.m_UnitId != 0)
             out_ << " (unit " << event.m_UnitId << ")";
         out_ << ".";
+        break;
+    }
+    return out_.str();
+}
+
+std::string BattleSession::FormatOrder(const UnitOrder& order) const
+{
+    std::ostringstream out_;
+    switch (order.m_Kind) {
+    case OrderKind::Move:
+        out_ << "Move to (" << order.m_Destination.m_Q << ", " << order.m_Destination.m_R << ")";
+        break;
+    case OrderKind::Fire:
+        if (order.m_HoldFire)
+            out_ << "Hold fire";
+        else
+            out_ << "Fire at unit " << order.m_TargetId;
+        break;
+    case OrderKind::Charge:
+        out_ << "Charge unit " << order.m_TargetId;
+        break;
+    case OrderKind::Form:
+        out_ << "Change formation to " << FormationName(order.m_Formation);
+        break;
+    case OrderKind::Face:
+        out_ << "Face direction " << order.m_Facing;
+        break;
+    case OrderKind::Withdraw:
+        out_ << "Withdraw";
+        if (order.m_Destination != Hex{})
+            out_ << " to (" << order.m_Destination.m_Q << ", " << order.m_Destination.m_R << ")";
+        break;
+    case OrderKind::Rally:
+        out_ << "Rally";
+        break;
+    case OrderKind::Hold:
+        out_ << "Hold";
         break;
     }
     return out_.str();

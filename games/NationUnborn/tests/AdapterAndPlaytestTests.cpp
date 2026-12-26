@@ -118,6 +118,24 @@ TEST(T21_InteractiveAdapterCommittedTraceMatchesHeadless)
     CHECK(adapterHash_ == headless_.CanonicalHash());
 }
 
+bool TimelineHas(const BattleSession& session, const std::string& text)
+{
+    for (const std::string& line_ : session.Timeline()) {
+        if (line_.find(text) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+bool EventsHave(const Battle& battle, EventKind kind)
+{
+    for (const BattleEvent& event_ : battle.State().GetEvents()) {
+        if (event_.m_Kind == kind)
+            return true;
+    }
+    return false;
+}
+
 TEST(T21_AdapterMultiTurnMoveAndCombatSequence)
 {
     BattleSession session_;
@@ -130,23 +148,39 @@ TEST(T21_AdapterMultiTurnMoveAndCombatSequence)
     if (!session_.IsLoaded())
         return;
 
-    const OrderValidation move_ = session_.QueueUnitOrder(MakeMove(102, Hex{6, 8}));
-    CHECK(move_.m_Ok);
+    const UnitState* before_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(before_ != nullptr);
+    if (before_ != nullptr)
+        CHECK(before_->m_Formation == Formation::Column);
+    CHECK(session_.QueueUnitOrder(MakeForm(102, Formation::Line)).m_Ok);
+    CHECK(session_.QueueUnitOrder(MakeMove(102, Hex{6, 8})).m_Ok);
     CHECK(session_.CommitPlanning(true, error_));
     session_.ResolveImmediately();
     CHECK(session_.GetBattle().GetPhase() == BattlePhase::Planning);
-    CHECK(!session_.Timeline().empty());
 
-    const UnitState* moved_ = session_.GetBattle().State().FindUnit(102);
-    CHECK(moved_ != nullptr);
-    if (moved_ != nullptr)
-        CHECK((moved_->m_Hex != Hex{2, 8}));
+    const UnitState* formed_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(formed_ != nullptr);
+    if (formed_ != nullptr) {
+        CHECK(formed_->m_Formation == Formation::Line);
+        CHECK((formed_->m_Hex != Hex{2, 8}));
+    }
+    CHECK(EventsHave(session_.GetBattle(), EventKind::FormationChanged));
+    CHECK(TimelineHas(session_, "changed formation"));
 
-    const OrderValidation hold_ = session_.QueueUnitOrder(MakeHold(102));
-    CHECK(hold_.m_Ok);
-    CHECK(session_.CommitPlanning(true, error_));
-    session_.ResolveImmediately();
-    CHECK(session_.Timeline().size() >= 2);
+    i32 guard_ = 0;
+    while (session_.GetBattle().GetPhase() == BattlePhase::Planning && guard_ < 8 &&
+           !EventsHave(session_.GetBattle(), EventKind::VolleyFired) &&
+           !EventsHave(session_.GetBattle(), EventKind::Casualties) &&
+           !EventsHave(session_.GetBattle(), EventKind::ChargeResolved)) {
+        CHECK(session_.CommitPlanning(true, error_));
+        session_.ResolveImmediately();
+        guard_ += 1;
+    }
+    CHECK(EventsHave(session_.GetBattle(), EventKind::VolleyFired) ||
+          EventsHave(session_.GetBattle(), EventKind::Casualties) ||
+          EventsHave(session_.GetBattle(), EventKind::ChargeResolved));
+    CHECK(TimelineHas(session_, "fired") || TimelineHas(session_, "lost") ||
+          TimelineHas(session_, "Charge"));
 
     const BattleLoadResult loaded_ = LoadSyntheticBattlefield();
     CHECK(loaded_.m_Ok);
@@ -154,6 +188,75 @@ TEST(T21_AdapterMultiTurnMoveAndCombatSequence)
     for (const CommittedTurn& turn_ : session_.GetBattle().GetCommittedTurns())
         CHECK(ApplyCommittedTurn(headless_, turn_, error_));
     CHECK(session_.Hash() == headless_.CanonicalHash());
+}
+
+TEST(M5_LimberThenMoveExecutesFromPredictedFormation)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    CHECK(session_.QueueUnitOrder(MakeForm(105, Formation::Deployed)).m_Ok);
+    CHECK(session_.CommitPlanning(true, error_));
+    session_.ResolveImmediately();
+    const UnitState* deployed_ = session_.GetBattle().State().FindUnit(105);
+    CHECK(deployed_ != nullptr);
+    if (deployed_ != nullptr)
+        CHECK(deployed_->m_Formation == Formation::Deployed);
+
+    const Hex start_ = deployed_ == nullptr ? Hex{} : deployed_->m_Hex;
+    CHECK(!session_.QueueUnitOrder(MakeMove(105, Hex{start_.m_Q + 1, start_.m_R})).m_Ok);
+    CHECK(session_.QueueUnitOrder(MakeForm(105, Formation::Limbered)).m_Ok);
+    const OrderValidation move_ =
+        session_.QueueUnitOrder(MakeMove(105, Hex{start_.m_Q + 1, start_.m_R}));
+    CHECK(move_.m_Ok);
+    CHECK(session_.UnitQueue(105).size() == 2);
+    CHECK(session_.PredictedFormation(105) == Formation::Limbered);
+    CHECK(session_.CommitPlanning(true, error_));
+    session_.ResolveImmediately();
+    const UnitState* moved_ = session_.GetBattle().State().FindUnit(105);
+    CHECK(moved_ != nullptr);
+    if (moved_ != nullptr) {
+        CHECK(moved_->m_Formation == Formation::Limbered);
+        CHECK((moved_->m_Hex != start_));
+    }
+}
+
+TEST(M5_TwoConsecutiveMovesUsePredictedStart)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    CHECK(session_.QueueUnitOrder(MakeMove(102, Hex{4, 8})).m_Ok);
+    CHECK((session_.PredictedHex(102) == Hex{4, 8}));
+    const OrderValidation second_ = session_.QueueUnitOrder(MakeMove(102, Hex{6, 8}));
+    CHECK(second_.m_Ok);
+    const std::vector<UnitOrder> queue_ = session_.UnitQueue(102);
+    CHECK(queue_.size() == 2);
+    if (queue_.size() == 2) {
+        CHECK(!queue_[1].m_Path.empty());
+        CHECK((queue_[1].m_Path.front() == Hex{4, 8}));
+        CHECK((queue_[1].m_Path.back() == Hex{6, 8}));
+    }
+    CHECK(session_.CommitPlanning(true, error_));
+    session_.ResolveImmediately();
+    const UnitState* moved_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(moved_ != nullptr);
+    if (moved_ != nullptr)
+        CHECK((moved_->m_Hex == Hex{6, 8}));
 }
 
 TEST(M5_RejectedReplacementPreservesExistingOrders)

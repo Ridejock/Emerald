@@ -29,5 +29,6 @@ private:
 
 [[nodiscard]] ContentHash HashBytes(std::string_view bytes);
 [[nodiscard]] std::string FormatContentHash(ContentHash hash);
+[[nodiscard]] bool ParseContentHash(std::string_view text, ContentHash& hash);
 
 } // namespace NationUnborn

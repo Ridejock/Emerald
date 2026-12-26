@@ -1,14 +1,14 @@
-#A Nation Unborn — M3 Combat, morale, and battle outcomes
+# A Nation Unborn — M4 AI, shared resolution, and replay
 
-Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M3**:
-simultaneous fire and charge, ammunition and reload, morale/cohesion/fatigue,
-rout and rally, objective and terminal battle outcomes, and a campaign-ready
-after-action ledger. There is no AI, replay, UI, or rendering in M3.
+Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M4**:
+deterministic brigade and unit AI, manual/delegated/headless controllers,
+canonical state hashing, and versioned replay. There is no Emerald adapter,
+UI, or rendering in M4.
 
-Pinned Emerald engine revision: `c1d95e252c155c718397d957e8391a96750fd746`
-(`main`, 2026-12-26, *NationUnborn M2: WEGO clock, orders, movement, and fog. (#74)*).
+Pinned Emerald engine revision: `73f500e8c4411f4d803576fa92e3549202e551fe`
+(`main`, 2026-12-26, *NationUnborn M3: combat, morale, and battle outcomes (#75)*).
 
-M2 PR #74 is already merged. Standalone configuration verification remains
+M3 PR #75 is already merged. Standalone configuration verification remains
 documented below.
 
 ## Locked M0 decisions
@@ -16,29 +16,30 @@ documented below.
 1. The game lives at `games/NationUnborn/` inside `Ridejock/Emerald`.
 2. M0.5 was scaffolding only. M1 added grid, content, and battle state. M2
    adds the WEGO clock, orders, movement, and fog. M3 adds combat, morale,
-   and battle outcomes.
+   and battle outcomes. M4 adds AI, shared resolution, and replay.
 3. Future rendering uses batched hex sprites with polygon outlines. Rendering
    pipelines stay unchanged.
 4. Emerald enhancements stay additive and reusable.
 5. Names use Emerald PascalCase: `games/NationUnborn/`, `NationUnbornSim`,
-   `NationUnbornTests`.
+   `NationUnbornAi`, `NationUnbornHeadless`, `NationUnbornTests`.
 6. Approved design decisions D001–D033 stay unchanged.
 
-**M1+ replay requirement:** the replay format must include scenario and
-rules-content hashes, in addition to schema version, rules version, scenario id,
-seed, and committed orders. M1 computes and exposes those hashes on loaded
-rules, scenarios, and initial battle state.
+**Replay requirement:** the replay format includes scenario and rules-content
+hashes, in addition to schema version, rules version, scenario id, seed,
+committed orders, and the final canonical hash.
 
 ## Targets
 
 | Target | Kind | Links |
 | --- | --- | --- |
 | `NationUnbornSim` | static library | C++20 only |
-| `NationUnbornTests` | headless CTest executable | `NationUnbornSim` only |
+| `NationUnbornAi` | static library | `NationUnbornSim` only |
+| `NationUnbornHeadless` | CLI executable | `NationUnbornAi` + `NationUnbornSim` |
+| `NationUnbornTests` | headless CTest executable | `NationUnbornAi` + `NationUnbornSim` |
 
 `NationUnbornTests` reuses Emerald's `tests/Test.h` and `tests/TestMain.cpp` harness.
-Those files include header-only `Emerald/Math`. The test executable does **not** link
-`SDL3` or `Emerald::Emerald`.
+Those files include header-only `Emerald/Math`. The test and headless executables
+do **not** link `SDL3` or `Emerald::Emerald`.
 
 JSON is parsed by a minimal reader in `sim/src/`. Public headers never mention a
 JSON library. Standalone configure does not fetch nlohmann/json, SDL3, Vulkan, or
@@ -68,10 +69,14 @@ uses the parent Emerald checkout for the test harness and header-only math inclu
   raw file bytes, so key order and whitespace do not change identity.
 - Combat RNG is SplitMix64. Authoritative draws enumerate volleys by
   `(sourceId, targetId)` and melee pairs by `(minId, maxId)`.
+- Canonical battle hash includes turn, tick, phase, seed, RNG, rules/scenario
+  ids and hashes, objective, drafts, committed orders, units sorted by id,
+  standing orders, brigades, events, faction event logs, and outcome.
 
 Provisional gameplay numbers live in `content/rules/phase1_default_v1.json`.
 The synthetic 24×18 battlefield lives in
 `content/scenarios/synthetic_bilateral_v1.json`.
+AI preset weights live in `content/ai/phase1_ai_v1.json`.
 
 ## M2 WEGO rules
 
@@ -95,8 +100,7 @@ The synthetic 24×18 battlefield lives in
   is marked Stalled.
 - Formation changes consume `reform_ticks`. Facing changes consume
   `rotate_ticks_per_step` per facing step. Deployed artillery cannot move. A
-  unit has one active action;
-Move/Form and Fire cannot run together.
+  unit has one active action; Move/Form and Fire cannot run together.
 - Standing Move/Withdraw/Charge/Rally orders persist across turns until complete.
 - Unfinished multi-tick actions keep their progress across tick 30 → planning →
   the next turn: movement, rotation, reform, charge windup, rally, and reload.
@@ -105,7 +109,8 @@ Move/Form and Fire cannot run together.
   orders, paths, and strength are omitted. Remembered contacts age at planning
   boundaries. Path preview blocks only own units and currently visible enemies.
 - Faction event logs omit unspotted enemy actions and never include hidden
-  enemy strength or casualty totals.
+  enemy strength or casualty totals. Visibility and redaction are captured when
+  each event occurs.
 
 ## M3 combat, morale, and outcomes
 
@@ -132,6 +137,50 @@ Move/Form and Fire cannot run together.
 - `Battle::GetReport()` copies exact remaining strength, casualties, ammo,
   fatigue, cohesion, and morale per unit. Battle end does not clamp or reset
   those values.
+
+## M4 AI, controllers, and replay
+
+- `TacticalAi` plans at each planning boundary from a `PlanningContext`: own
+  unit views, currently visible enemies, public terrain, objective, commander
+  rating, and stance. It never reads raw enemy state or the opposing faction's
+  current-turn orders.
+- Two behavioral presets, `basic` and `coordinated`, share combat, resource,
+  and intelligence rules. Coordinated play uses focus fire, reserve timing,
+  cover preference, and flank offsets. Ratings and stance scale utility
+  weights; they do not grant hidden bonuses.
+- Infantry prefers column while moving and line for combat. Artillery limbers
+  before relocation and deploys before firing. Breaking units withdraw. Low
+  readiness rallies. Stalled units pick an alternate neighboring hex. Illegal
+  candidates fall back to Hold with a reason log.
+- Manual, delegated, and immediate controllers submit orders through the same
+  `Battle` API. Manual and delegated controllers may override AI unit orders
+  at a planning boundary. Explicit legal unit orders replace every delegated
+  order for that unit. Routed units keep automatic retreat.
+- Both factions plan from the same pre-turn views, then commit. Neither AI
+  sees the other faction's draft.
+- Replay JSON records `schema_version`, `replay_version`, rules id/version/hash,
+  scenario id/hash, seed, committed order sets, and `final_hash`. Load rejects
+  malformed JSON, unknown fields, incompatible versions, hash mismatches, and
+  illegal committed orders. Mid-resolution full saves remain deferred.
+
+## Headless commands
+
+```sh
+./build/nation-unborn-standalone/bin/NationUnbornHeadless \
+  --scenario games/NationUnborn/content/scenarios/synthetic_bilateral_v1.json \
+  --rules games/NationUnborn/content/rules/phase1_default_v1.json \
+  --ai games/NationUnborn/content/ai/phase1_ai_v1.json \
+  --seed 1 --preset-a basic --preset-b coordinated \
+  --save-replay /tmp/nation_unborn_replay.json
+
+./build/nation-unborn-standalone/bin/NationUnbornHeadless \
+  --replay /tmp/nation_unborn_replay.json \
+  --scenario games/NationUnborn/content/scenarios/synthetic_bilateral_v1.json \
+  --rules games/NationUnborn/content/rules/phase1_default_v1.json
+
+./build/nation-unborn-standalone/bin/NationUnbornHeadless --stress \
+  --preset-a coordinated --preset-b coordinated
+```
 
 ## Build and test
 
@@ -174,9 +223,10 @@ cmake --build --preset release
 ctest --preset release --output-on-failure
 ```
 
-With the option OFF, `NationUnbornSim` and `NationUnbornTests` are not generated.
-Graveweight and the Emerald engine tests stay in the build. T29 records that
-Emerald 31 + `GraveweightTests` regression gate.
+With the option OFF, `NationUnbornSim`, `NationUnbornAi`, `NationUnbornHeadless`,
+and `NationUnbornTests` are not generated. Graveweight and the Emerald engine
+tests stay in the build. T29 records that Emerald 31 + `GraveweightTests`
+regression gate.
 
 ## Layout
 
@@ -184,24 +234,29 @@ Emerald 31 + `GraveweightTests` regression gate.
 games/NationUnborn/
   CMakeLists.txt
   README.md
+  content/ai/phase1_ai_v1.json
   content/rules/phase1_default_v1.json
   content/scenarios/synthetic_bilateral_v1.json
   sim/include/NationUnborn/
   sim/src/
+  ai/include/NationUnborn/
+  ai/src/
+  headless/main.cpp
   tests/
 ```
 
-## M3 verification
+## M4 verification
 
 Recorded on Linux x86-64, Clang 18.1.3, CMake 3.28.3, Ninja, with
 `-DEMERALD_WARNINGS_AS_ERRORS=ON -DEMERALD_SHADER_FORMATS=SPIRV`.
-Base SHA: `c1d95e252c155c718397d957e8391a96750fd746`.
+Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **33 tests, 0 failed**).
-- `ldd`: `libstdc++`, `libm`, `libgcc_s`, `libc`, loader.
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **42 tests, 0 failed**).
+- `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
+  `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
 
 ### In-tree CTest
@@ -210,13 +265,50 @@ Base SHA: `c1d95e252c155c718397d957e8391a96750fd746`.
 | --- | --- | --- | --- |
 | Debug | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
 | Release | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
-| Debug | OFF | 32 / 32 passed | Emerald 31 + Graveweight;
-NationUnborn absent from CTest | | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
+| Debug | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
+| Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `33 tests, 0 failed`, covering T01–T16, T18–T19,
-T26, T29, T30, M3-01 through M3-04 regression tests, the synthetic fixture,
-and smoke tests.
+`NationUnbornTests` reported `42 tests, 0 failed`, covering T01–T27 except the
+M5 UI/render portions of T21 and T27, plus T29, T30, M3-01 through M3-04
+regression tests, the synthetic fixture, and smoke tests.
 
-Submit M3 for review before starting M4. M4 adds AI, shared resolution modes,
-and replay.
+clang-format reported no diffs. clang-tidy on NationUnborn translation units
+reported 0 findings.
+
+### AI-vs-AI and stress
+
+T24, 20 deterministic seeds, Patriot `basic` vs Crown `coordinated`: all 20
+battles terminated in 2 turns by `objective_held`. Summary: Patriot 0, Crown 20,
+draws 0. T24 records wins and draws; it does not require symmetry.
+
+| Seed | Winner | Reason | Turns | Hash |
+| --- | --- | --- | --- | --- |
+| 1 | 2 | objective_held | 2 | 1520295ba8080097 |
+| 2 | 2 | objective_held | 2 | 351ddfc79c2e81d7 |
+| 3 | 2 | objective_held | 2 | 815eae744202cf88 |
+| 4 | 2 | objective_held | 2 | 0bb85219cf95e783 |
+| 5 | 2 | objective_held | 2 | dbc03e6a1df65103 |
+| 6 | 2 | objective_held | 2 | 48b8a4db03e7aae9 |
+| 7 | 2 | objective_held | 2 | 3a87bf280e7b7bc8 |
+| 8 | 2 | objective_held | 2 | 012197c02597a672 |
+| 9 | 2 | objective_held | 2 | 7c396a0ed146959e |
+| 10 | 2 | objective_held | 2 | e2c2d5cdbaae0044 |
+| 11 | 2 | objective_held | 2 | bc307bfbac8ee23e |
+| 12 | 2 | objective_held | 2 | d6e18b2612f9aefa |
+| 13 | 2 | objective_held | 2 | 2a4af36162aeeed3 |
+| 14 | 2 | objective_held | 2 | 8bb1f204d6e4ca3c |
+| 15 | 2 | objective_held | 2 | f0cbf7093bc47a56 |
+| 16 | 2 | objective_held | 2 | 787034b739730320 |
+| 17 | 2 | objective_held | 2 | f05912382b7432b7 |
+| 18 | 2 | objective_held | 2 | 5a374630ecea42a0 |
+| 19 | 2 | objective_held | 2 | 795ec393549087eb |
+| 20 | 2 | objective_held | 2 | ae77523b90caf921 |
+
+T27 headless 40-unit stress, coordinated vs coordinated, 3 turns, hash
+`6ffea81562f0161d`: Debug `220 ms`, Release `37 ms`. Both are under the 5 s
+Release target. Rendering frame metrics remain for M5.
+
+Submit M4 for source and design review before starting M5. M5 adds the Emerald
+adapter, UI, and rendering. T21 still needs the interactive adapter path, and
+T27 still needs rendering frame metrics. T28 remains an M5 playable check.

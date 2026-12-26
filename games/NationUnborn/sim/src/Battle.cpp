@@ -345,6 +345,7 @@ FactionView BuildView(const BattleState& state, i32 side)
             own_.m_Cohesion = unit_.m_Cohesion;
             own_.m_Fatigue = unit_.m_Fatigue;
             own_.m_Ammo = unit_.m_Ammo;
+            own_.m_ReloadCooldown = unit_.m_ReloadCooldown;
             own_.m_Stalled = unit_.m_Stalled;
             own_.m_Routed = unit_.m_Routed;
             own_.m_MoraleBand = ClassifyMoraleBand(state.GetRules(), unit_.m_Morale,
@@ -1611,6 +1612,26 @@ bool Battle::CommitSide(i32 side)
         }
     }
 
+    CommittedTurn recorded_;
+    recorded_.m_Turn = m_State.m_Turn;
+    for (const i32 factionId_ : ids_) {
+        const i32 factionSlot_ = FactionSlot(m_State, factionId_);
+        OrderSet frozen_;
+        frozen_.m_Side = factionId_;
+        frozen_.m_Turn = m_State.m_Turn;
+        if (factionSlot_ >= 0 && HasDraftFor(m_State, factionSlot_))
+            frozen_ = DraftFor(m_State, factionSlot_);
+        std::stable_sort(
+            frozen_.m_Orders.begin(), frozen_.m_Orders.end(),
+            [](const UnitOrder& a, const UnitOrder& b) { return a.m_UnitId < b.m_UnitId; });
+        std::stable_sort(frozen_.m_BrigadeOrders.begin(), frozen_.m_BrigadeOrders.end(),
+                         [](const BrigadeOrder& a, const BrigadeOrder& b) {
+                             return a.m_BrigadeId < b.m_BrigadeId;
+                         });
+        recorded_.m_Sides.push_back(frozen_);
+    }
+    m_State.m_CommittedTurns.push_back(recorded_);
+
     m_State.m_Phase = BattlePhase::Resolving;
     m_State.m_Tick = 0;
     std::vector<BattleEvent> started_;
@@ -1822,6 +1843,50 @@ void Battle::RunUntilPlanningOrEnd()
     }
 }
 
+void HashOrder(HashWriter& writer, const UnitOrder& order)
+{
+    writer.I32(order.m_UnitId);
+    writer.I32(static_cast<i32>(order.m_Kind));
+    writer.I32(order.m_Destination.m_Q);
+    writer.I32(order.m_Destination.m_R);
+    writer.I32(static_cast<i32>(order.m_Path.size()));
+    for (const Hex hex_ : order.m_Path) {
+        writer.I32(hex_.m_Q);
+        writer.I32(hex_.m_R);
+    }
+    writer.Bool(order.m_FinalFacing.has_value());
+    writer.I32(order.m_FinalFacing.value_or(0));
+    writer.I32(order.m_Facing);
+    writer.I32(static_cast<i32>(order.m_Formation));
+    writer.I32(order.m_TargetId);
+    writer.Bool(order.m_HoldFire);
+}
+
+void HashOrderSet(HashWriter& writer, const OrderSet& orders)
+{
+    writer.I32(orders.m_Side);
+    writer.I32(orders.m_Turn);
+    writer.I32(orders.m_Revision);
+    std::vector<UnitOrder> unitOrders_ = orders.m_Orders;
+    std::stable_sort(
+        unitOrders_.begin(), unitOrders_.end(),
+        [](const UnitOrder& a, const UnitOrder& b) { return a.m_UnitId < b.m_UnitId; });
+    writer.I32(static_cast<i32>(unitOrders_.size()));
+    for (const UnitOrder& order_ : unitOrders_)
+        HashOrder(writer, order_);
+    std::vector<BrigadeOrder> brigadeOrders_ = orders.m_BrigadeOrders;
+    std::stable_sort(
+        brigadeOrders_.begin(), brigadeOrders_.end(),
+        [](const BrigadeOrder& a, const BrigadeOrder& b) { return a.m_BrigadeId < b.m_BrigadeId; });
+    writer.I32(static_cast<i32>(brigadeOrders_.size()));
+    for (const BrigadeOrder& order_ : brigadeOrders_) {
+        writer.I32(order_.m_BrigadeId);
+        writer.I32(static_cast<i32>(order_.m_Kind));
+        writer.I32(order_.m_Objective.m_Q);
+        writer.I32(order_.m_Objective.m_R);
+    }
+}
+
 ContentHash Battle::CanonicalHash() const
 {
     HashWriter writer_;
@@ -1831,9 +1896,30 @@ ContentHash Battle::CanonicalHash() const
     writer_.I32(static_cast<i32>(m_State.m_Phase));
     writer_.U64(m_State.m_Seed);
     writer_.U64(m_State.m_RngState);
+    writer_.Text(m_State.m_RulesId);
+    writer_.Text(m_State.m_ScenarioId);
     writer_.U64(m_State.m_RulesHash);
     writer_.U64(m_State.m_ScenarioHash);
-    for (const UnitState& unit_ : m_State.m_Units) {
+    writer_.I32(m_State.m_Objective.m_Hex.m_Q);
+    writer_.I32(m_State.m_Objective.m_Hex.m_R);
+    writer_.I32(m_State.m_Objective.m_HoldTurns);
+    HashOrderSet(writer_, m_State.m_DraftA);
+    HashOrderSet(writer_, m_State.m_DraftB);
+    writer_.Bool(m_State.m_HasDraftA);
+    writer_.Bool(m_State.m_HasDraftB);
+    writer_.Bool(m_State.m_CommittedA);
+    writer_.Bool(m_State.m_CommittedB);
+    writer_.I32(static_cast<i32>(m_State.m_CommittedTurns.size()));
+    for (const CommittedTurn& turn_ : m_State.m_CommittedTurns) {
+        writer_.I32(turn_.m_Turn);
+        writer_.I32(static_cast<i32>(turn_.m_Sides.size()));
+        for (const OrderSet& orders_ : turn_.m_Sides)
+            HashOrderSet(writer_, orders_);
+    }
+    std::vector<UnitState> units_ = m_State.m_Units;
+    std::sort(units_.begin(), units_.end(),
+              [](const UnitState& a, const UnitState& b) { return a.m_Id < b.m_Id; });
+    for (const UnitState& unit_ : units_) {
         writer_.I32(unit_.m_Id);
         writer_.I32(unit_.m_Side);
         writer_.I32(unit_.m_Hex.m_Q);
@@ -1858,6 +1944,23 @@ ContentHash Battle::CanonicalHash() const
             writer_.I32(hex_.m_Q);
             writer_.I32(hex_.m_R);
         }
+        writer_.I32(static_cast<i32>(unit_.m_Orders.size()));
+        for (const UnitOrder& order_ : unit_.m_Orders)
+            HashOrder(writer_, order_);
+        writer_.I32(static_cast<i32>(unit_.m_Standing.size()));
+        for (const UnitOrder& order_ : unit_.m_Standing)
+            HashOrder(writer_, order_);
+    }
+    std::vector<BrigadeState> brigades_ = m_State.m_Brigades;
+    std::sort(brigades_.begin(), brigades_.end(),
+              [](const BrigadeState& a, const BrigadeState& b) { return a.m_Id < b.m_Id; });
+    for (const BrigadeState& brigade_ : brigades_) {
+        writer_.I32(brigade_.m_Id);
+        writer_.I32(brigade_.m_Side);
+        writer_.I32(brigade_.m_CommanderRating);
+        writer_.I32(static_cast<i32>(brigade_.m_Order.m_Kind));
+        writer_.I32(brigade_.m_Order.m_Objective.m_Q);
+        writer_.I32(brigade_.m_Order.m_Objective.m_R);
     }
     writer_.I32(static_cast<i32>(m_State.m_Events.size()));
     for (const BattleEvent& event_ : m_State.m_Events) {

@@ -56,8 +56,16 @@ TEST(T30_HeadlessHasNoSdlDependency)
     CHECK(cmake_.find("target_link_libraries(NationUnbornSim") == std::string::npos);
     CHECK(cmake_.find("FetchContent_Declare") == std::string::npos);
     CHECK(cmake_.find("nlohmann") == std::string::npos);
-    CHECK(cmake_.find("target_link_libraries(NationUnbornTests PRIVATE NationUnbornSim)") !=
+    CHECK(cmake_.find(
+              "target_link_libraries(NationUnbornTests PRIVATE NationUnbornAi NationUnbornSim)") !=
           std::string::npos);
+    CHECK(cmake_.find("NationUnbornHeadless") != std::string::npos);
+    CHECK(cmake_.find("NationUnbornAi") != std::string::npos);
+    CHECK(
+        cmake_.find(
+            "target_link_libraries(NationUnbornHeadless PRIVATE NationUnbornAi NationUnbornSim)") !=
+        std::string::npos);
+    CHECK(cmake_.find("SDL3::SDL3") == std::string::npos);
 #else
     CHECK(false);
 #endif

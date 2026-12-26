@@ -73,6 +73,7 @@ endfunction()
 add_library(NationUnbornSim STATIC
     sim/src/Battle.cpp
     sim/src/BattleState.cpp
+    sim/src/Combat.cpp
     sim/src/Fog.cpp
     sim/src/Hash.cpp
     sim/src/Hex.cpp
@@ -81,6 +82,8 @@ add_library(NationUnbornSim STATIC
     sim/src/Movement.cpp
     sim/src/Orders.cpp
     sim/src/Pathfinding.cpp
+    sim/src/Report.cpp
+    sim/src/Rng.cpp
     sim/src/RulesProfile.cpp
     sim/src/Scenario.cpp
     sim/src/Sim.cpp
@@ -98,6 +101,7 @@ nation_unborn_set_warnings(NationUnbornSim)
 if(EMERALD_BUILD_TESTS)
     add_executable(NationUnbornTests
         ${NATION_UNBORN_EMERALD_ROOT}/tests/TestMain.cpp
+        tests/CombatAndMoraleTests.cpp
         tests/HexAndPathTests.cpp
         tests/IndependenceTests.cpp
         tests/MovementAndFogTests.cpp

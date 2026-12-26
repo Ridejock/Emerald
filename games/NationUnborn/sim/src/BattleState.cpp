@@ -1,6 +1,7 @@
 #include "NationUnborn/BattleState.h"
 
 #include <algorithm>
+#include <map>
 
 #ifndef NATION_UNBORN_CONTENT_DIR
 #define NATION_UNBORN_CONTENT_DIR "content"
@@ -20,7 +21,7 @@ const UnitState* BattleState::FindUnit(i32 id) const
 const UnitState* BattleState::UnitAt(Hex hex) const
 {
     for (const UnitState& unit_ : m_Units) {
-        if (unit_.m_Withdrawn || unit_.m_Destroyed)
+        if (unit_.m_Withdrawn || unit_.m_Destroyed || unit_.m_Surrendered)
             continue;
         if (unit_.m_Hex == hex)
             return &unit_;
@@ -78,11 +79,22 @@ BattleState BattleStateFactory::Build(const RulesProfile& rules, const Scenario&
         unit_.m_Discipline = def_.m_Discipline;
         unit_.m_Ammo = def_.m_Ammo;
         unit_.m_Leadership = def_.m_Leadership;
+        unit_.m_InitialStrength = def_.m_Strength;
         UnitOrder hold_;
         hold_.m_UnitId = unit_.m_Id;
         hold_.m_Kind = OrderKind::Hold;
         unit_.m_Standing.push_back(hold_);
         state_.m_Units.push_back(unit_);
+    }
+    std::map<i32, i32> strengthBySide_;
+    std::map<i32, i32> ammoBySide_;
+    for (const UnitState& unit_ : state_.m_Units) {
+        strengthBySide_[unit_.m_Side] += unit_.m_InitialStrength;
+        ammoBySide_[unit_.m_Side] += unit_.m_Ammo;
+    }
+    for (const FactionDef& faction_ : scenario.m_Factions) {
+        state_.m_InitialStrength.push_back(strengthBySide_[faction_.m_Id]);
+        state_.m_InitialAmmo.push_back(ammoBySide_[faction_.m_Id]);
     }
 
     std::vector<BrigadeDef> brigades_ = scenario.m_Brigades;

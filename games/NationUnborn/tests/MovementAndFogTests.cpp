@@ -422,7 +422,7 @@ TEST(T09_FormationFacingConsumeTicksAndBlockIncompatibleActions)
     if (busy_ != nullptr) {
         CHECK(busy_->m_Action == ActionKind::Move || busy_->m_Action == ActionKind::Rotate);
         CHECK(busy_->m_Action != ActionKind::Fire);
-        CHECK(busy_->m_Strength == 220);
+        CHECK(busy_->m_Ammo == 20);
     }
     const UnitState* target_ = fireMove_.State().FindUnit(201);
     CHECK(target_ != nullptr);

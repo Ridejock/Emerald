@@ -19,6 +19,7 @@ struct BattleEvent {
     i32 m_OtherId = 0;
     Hex m_Hex{};
     std::string m_Code;
+    i32 m_Amount = 0;
 };
 
 } // namespace NationUnborn

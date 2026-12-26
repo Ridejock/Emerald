@@ -412,7 +412,8 @@ TEST(T09_FormationFacingConsumeTicksAndBlockIncompatibleActions)
                       MakeUnit(201, 2, 21, UnitType::Infantry, Hex{8, 5}, 3, Formation::Line, 0)}))
         return;
     CHECK(Distance(Hex{5, 5}, Hex{8, 5}) == 3);
-    CHECK(fireMove_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView fireMoveView_ = fireMove_.GetView(1);
+    CHECK(fireMoveView_.FindVisibleEnemy(201) != nullptr);
     CHECK(CommitBoth(fireMove_, MakeSideOrders(1, {MakeMove(101, Hex{6, 5}), MakeFire(101, 201)}),
                      MakeSideOrders(2, {MakeHold(201)})));
     const std::vector<BattleEvent> fireTick_ = fireMove_.StepTick();
@@ -446,7 +447,8 @@ TEST(T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths)
     CHECK(!patriot_.KnowsEnemy(201));
     for (const VisibleEnemyView& enemy_ : patriot_.m_VisibleEnemies)
         CHECK(enemy_.m_Side != 1);
-    CHECK(battle_.GetView(2).FindVisibleEnemy(101) == nullptr);
+    const FactionView crown_ = battle_.GetView(2);
+    CHECK(crown_.FindVisibleEnemy(101) == nullptr);
 
     const PathResult preview_ = battle_.PreviewPath(1, 101, Hex{4, 6});
     CHECK(preview_.m_Found);
@@ -457,14 +459,16 @@ TEST(T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths)
                       MakeUnit(201, 2, 21, UnitType::Infantry, Hex{7, 5}, 3, Formation::Line, 0)}))
         return;
     CHECK(Distance(Hex{5, 5}, Hex{7, 5}) == 2);
-    CHECK(hidden_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView hiddenView_ = hidden_.GetView(1);
+    CHECK(hiddenView_.FindVisibleEnemy(201) != nullptr);
 
     Battle far_(BattleState{});
     if (!StartCustom(far_,
                      {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{2, 5}, 0, Formation::Column, 0),
                       MakeUnit(201, 2, 21, UnitType::Infantry, Hex{12, 5}, 3, Formation::Line, 0)}))
         return;
-    CHECK(far_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView farView_ = far_.GetView(1);
+    CHECK(farView_.FindVisibleEnemy(201) == nullptr);
     const PathResult clearPreview_ = far_.PreviewPath(1, 101, Hex{6, 5});
     CHECK(clearPreview_.m_Found);
 
@@ -485,7 +489,8 @@ TEST(T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths)
                       MakeUnit(201, 2, 21, UnitType::Infantry, Hex{9, 5}, 3, Formation::Line, 0)}))
         return;
     CHECK(Distance(Hex{2, 5}, Hex{9, 5}) > leak_.State().GetRules().m_ObservationRadius);
-    CHECK(leak_.GetView(1).FindVisibleEnemy(201) == nullptr);
+    const FactionView leakView_ = leak_.GetView(1);
+    CHECK(leakView_.FindVisibleEnemy(201) == nullptr);
     const PathResult leakPath_ = leak_.PreviewPath(1, 101, Hex{10, 5});
     const PathResult clearLong_ = far_.PreviewPath(1, 101, Hex{10, 5});
     CHECK(leakPath_.m_Found && clearLong_.m_Found);
@@ -503,7 +508,8 @@ TEST(T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths)
             {MakeUnit(101, 1, 11, UnitType::Infantry, Hex{5, 5}, 0, Formation::Line, 0),
              MakeUnit(201, 2, 21, UnitType::Infantry, Hex{11, 5}, 0, Formation::Column, 0)}))
         return;
-    CHECK(memory_.GetView(1).FindVisibleEnemy(201) != nullptr);
+    const FactionView memoryStart_ = memory_.GetView(1);
+    CHECK(memoryStart_.FindVisibleEnemy(201) != nullptr);
     CHECK(CommitBoth(memory_, MakeSideOrders(1, {MakeHold(101)}),
                      MakeSideOrders(2, {MakeMove(201, Hex{14, 5})})));
     memory_.RunUntilPlanningOrEnd();
@@ -517,5 +523,6 @@ TEST(T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths)
                Distance(Hex{5, 5}, report_->m_LastHex) <= 6));
     }
     CHECK(aged_.FindVisibleEnemy(201) == nullptr);
-    CHECK(memory_.GetView(1).FindOwn(101) != nullptr);
+    const FactionView memoryOwn_ = memory_.GetView(1);
+    CHECK(memoryOwn_.FindOwn(101) != nullptr);
 }

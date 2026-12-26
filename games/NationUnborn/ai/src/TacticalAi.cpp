@@ -359,6 +359,17 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
         const bool lowReady_ = unit_.m_Morale < context.m_Rules.m_Recovery.m_RallyReturnMin ||
                                unit_.m_Cohesion < context.m_Rules.m_Recovery.m_RallyReturnMin;
 
+        if (brigadeKind_ == BrigadeOrderKind::Withdraw) {
+            UnitOrder withdraw_ = MakeKind(unit_.m_Id, OrderKind::Withdraw);
+            withdraw_.m_Destination = NearestRetreatHex(context, unit_.m_Hex);
+            const PathResult path_ = PlanVisiblePath(context, unit_, withdraw_.m_Destination);
+            if (path_.m_Found)
+                withdraw_.m_Path = path_.m_Hexes;
+            PushOrder(plan_.m_Orders, withdraw_, context.m_Rules.m_MaxActionsPerUnit);
+            Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Withdraw,
+                "brigade withdrawal suppresses autonomous offense");
+            continue;
+        }
         if (breaking_ && ScaleWeight(m_Preset, m_Preset.m_WithdrawWeight, rating_) > 0) {
             UnitOrder withdraw_ = MakeKind(unit_.m_Id, OrderKind::Withdraw);
             withdraw_.m_Destination = NearestRetreatHex(context, unit_.m_Hex);
@@ -407,8 +418,8 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
                 continue;
             }
         } else if (target_ != nullptr || adjacent_ != nullptr) {
-            if (m_Preset.m_AllowCharge && adjacent_ != nullptr &&
-                unit_.m_Formation == Formation::Line &&
+            if (m_Preset.m_AllowCharge && brigadeKind_ != BrigadeOrderKind::HoldReserve &&
+                adjacent_ != nullptr && unit_.m_Formation == Formation::Line &&
                 unit_.m_Morale >= context.m_Rules.m_Combat.m_ChargeMoraleMin &&
                 unit_.m_Cohesion >= context.m_Rules.m_Combat.m_ChargeCohesionMin &&
                 ScaleWeight(m_Preset, m_Preset.m_ChargeWeight, rating_) >=
@@ -446,8 +457,6 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
         }
 
         Hex dest_ = objective_;
-        if (brigadeKind_ == BrigadeOrderKind::Withdraw)
-            dest_ = NearestRetreatHex(context, unit_.m_Hex);
         dest_ = ClaimDestination(context, m_Preset, unit_, dest_, brigadeKind_, slot_, claimed_);
         if (brigadeKind_ == BrigadeOrderKind::HoldReserve) {
             PushOrder(plan_.m_Orders, MakeKind(unit_.m_Id, OrderKind::Hold),

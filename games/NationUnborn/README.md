@@ -159,7 +159,9 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
   orders are generated. Explicit legal regiment orders still override AI unit
   orders. Changing an unfinished move, form, or charge starts the new order
   instead of continuing the obsolete destination or target. Routed units keep
-  automatic retreat.
+  automatic retreat. Explicit brigade withdrawal suppresses autonomous fire
+  and charges and issues `Withdraw` orders. Reserve units may fire in
+  self-defense and do not initiate charges.
 - Both factions plan from the same pre-turn views, then commit. Neither AI
   sees the other faction's draft.
 - Replay JSON records `schema_version`, `replay_version`, rules id/version/hash,
@@ -265,10 +267,13 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **45 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **46 tests, 0 failed**).
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
+- ASan/UBSan standalone Debug (`g++`, `-fsanitize=address,undefined`):
+  **46 tests, 0 failed**, with no heap-use-after-free or other sanitizer
+  reports.
 
 ### In-tree CTest
 
@@ -280,12 +285,24 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `45 tests, 0 failed`, covering T01–T27 except the
+`NationUnbornTests` reported `46 tests, 0 failed`, covering T01–T27 except the
 M5 UI/render portions of T21 and T27, plus T29, T30, M3-01 through M3-04,
-M4-01 through M4-03 regression tests, the synthetic fixture, and smoke tests.
+M4-01 through M4-03 and M4-06 regression tests, the synthetic fixture, and
+smoke tests.
 
 clang-format reported no diffs. clang-tidy on NationUnborn translation units
 reported 0 findings.
+
+### M4-05 view lifetime audit
+
+`Battle::GetView()` returns `FactionView` by value. `FindOwn()`,
+`FindVisibleEnemy()`, and `FindRemembered()` return pointers into that view.
+The M4-01 and M4-02 tests already store the view before calling `FindOwn()`.
+The remaining tests were audited for the same pattern. Comparisons that used a
+temporary view only inside one full expression were lifetime-safe, and those
+sites now also store the view in a local. No remaining test keeps a view
+pointer after the temporary would have been destroyed. ASan confirmed the
+audited tests.
 
 ### AI-vs-AI and stress
 
@@ -340,6 +357,22 @@ counters, and initial strength/ammo ledgers. Those fields and collection
 delimiters are now included. Intentionally excluded: UI, wall-clock, render
 state, presentation randomness, and full rules/scenario tables already identified
 by content hashes.
+
+### Deferred M5 notes
+
+These provisional design decisions are recorded for later work. They are not
+implemented in M4, and they do not change the global default objective hold of
+`2` turns.
+
+- Use the four-turn objective hold only for the M5 playtesting fixture. That
+  value is provisional and is not a permanently approved balance setting.
+- Carry remaining movement congestion forward as an AI tuning item.
+- Investigate why Basic defeated Coordinated in all 40 mixed-preset battles
+  under the four-turn hold.
+- Isolate reserve deployment, cover preference, formation changes, and
+  focus-fire policies individually during subsequent AI tuning.
+- Do not introduce artificial difficulty bonuses, intelligence advantages, or
+  forced win-rate targets.
 
 Submit M4 for source and design review before starting M5. M5 adds the Emerald
 adapter, UI, and rendering. T21 still needs the interactive adapter path, and

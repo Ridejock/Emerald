@@ -3,6 +3,7 @@
 #include "NationUnborn/AiProfile.h"
 #include "NationUnborn/Battle.h"
 #include "NationUnborn/BattleRunner.h"
+#include "NationUnborn/BattleState.h"
 #include "NationUnborn/Controller.h"
 #include "NationUnborn/PlanningContext.h"
 #include "NationUnborn/TacticalAi.h"
@@ -39,6 +40,84 @@ UnitOrder MakeFire(i32 unitId, i32 targetId)
     order_.m_Kind = OrderKind::Fire;
     order_.m_TargetId = targetId;
     return order_;
+}
+
+UnitOrder MakeCharge(i32 unitId, i32 targetId)
+{
+    UnitOrder order_;
+    order_.m_UnitId = unitId;
+    order_.m_Kind = OrderKind::Charge;
+    order_.m_TargetId = targetId;
+    return order_;
+}
+
+UnitDef MakeUnit(i32 id, i32 side, i32 brigade, Hex hex, i32 facing)
+{
+    UnitDef unit_;
+    unit_.m_Id = id;
+    unit_.m_Side = side;
+    unit_.m_Brigade = brigade;
+    unit_.m_Type = UnitType::Infantry;
+    unit_.m_Hex = hex;
+    unit_.m_Facing = facing;
+    unit_.m_Formation = Formation::Line;
+    unit_.m_Strength = 220;
+    unit_.m_Morale = 75;
+    unit_.m_Cohesion = 80;
+    unit_.m_Discipline = 70;
+    unit_.m_Experience = 40;
+    unit_.m_Ammo = 20;
+    unit_.m_Leadership = 60;
+    return unit_;
+}
+
+bool StartCustom(Battle& battle, const std::vector<UnitDef>& units)
+{
+    const RulesLoadResult rules_ = LoadRulesFromFile(DefaultRulesPath());
+    CHECK(rules_.m_Ok);
+    if (!rules_.m_Ok)
+        return false;
+    const ScenarioLoadResult loaded_ = LoadScenarioFromFile(DefaultScenarioPath(), rules_.m_Rules);
+    CHECK(loaded_.m_Ok);
+    if (!loaded_.m_Ok)
+        return false;
+    Scenario scenario_ = loaded_.m_Scenario;
+    scenario_.m_Units = units;
+    scenario_.m_ContentHash = ComputeScenarioHash(scenario_);
+    const BattleLoadResult state_ = CreateInitialBattleState(rules_.m_Rules, scenario_);
+    CHECK(state_.m_Ok);
+    if (!state_.m_Ok)
+        return false;
+    battle = Battle(state_.m_State);
+    return true;
+}
+
+BrigadeOrder MakeBrigade(i32 brigadeId, BrigadeOrderKind kind, Hex objective)
+{
+    BrigadeOrder order_;
+    order_.m_BrigadeId = brigadeId;
+    order_.m_Kind = kind;
+    order_.m_Objective = objective;
+    return order_;
+}
+
+bool HasKind(const OrderSet& orders, i32 unitId, OrderKind kind)
+{
+    for (const UnitOrder& order_ : orders.m_Orders) {
+        if (order_.m_UnitId == unitId && order_.m_Kind == kind)
+            return true;
+    }
+    return false;
+}
+
+i32 CountUnitOrders(const OrderSet& orders, i32 unitId)
+{
+    i32 count_ = 0;
+    for (const UnitOrder& order_ : orders.m_Orders) {
+        if (order_.m_UnitId == unitId)
+            count_ += 1;
+    }
+    return count_;
 }
 
 OrderSet MakeSideOrders(i32 side, i32 turn, const std::vector<UnitOrder>& orders)
@@ -202,8 +281,10 @@ TEST(T18_AiUsesOnlyAllowedFactionView)
     const OrderSet crownOrders_ = crown_.Plan(battle_);
     CHECK(patriotOrders_.m_Side == 1);
     CHECK(crownOrders_.m_Side == 2);
-    CHECK(!OrdersMentionHidden(patriotOrders_, battle_.GetView(1)));
-    CHECK(!OrdersMentionHidden(crownOrders_, battle_.GetView(2)));
+    const FactionView patriotView_ = battle_.GetView(1);
+    const FactionView crownView_ = battle_.GetView(2);
+    CHECK(!OrdersMentionHidden(patriotOrders_, patriotView_));
+    CHECK(!OrdersMentionHidden(crownOrders_, crownView_));
 }
 
 TEST(T25_DelegationRejectsHiddenTargetsAndDoesNotDuplicateOverrides)
@@ -223,7 +304,8 @@ TEST(T25_DelegationRejectsHiddenTargetsAndDoesNotDuplicateOverrides)
     TacticalAi ai_(profile_.m_Basic);
     const OrderSet delegated_ = ImmediateController(1, ai_).Plan(battle_);
     CHECK(battle_.ValidateOrders(1, delegated_).m_Ok);
-    CHECK(!OrdersMentionHidden(delegated_, battle_.GetView(1)));
+    const FactionView delegatedView_ = battle_.GetView(1);
+    CHECK(!OrdersMentionHidden(delegated_, delegatedView_));
 
     const OrderSet merged_ =
         MergeManualOverrides(delegated_, MakeSideOrders(1, 0, {MakeHold(101), MakeHold(102)}));
@@ -416,5 +498,131 @@ TEST(M4_02_BrigadeAuthorityOverrideAndUnfinishedOrderChange)
         }
         if (!afterCommit_->m_Path.empty())
             CHECK((afterCommit_->m_Path.back() != Hex{12, 6}));
+    }
+}
+
+TEST(M4_06_BrigadeWithdrawReserveAndOverridePriority)
+{
+    AiProfile profile_;
+    if (!LoadPresets(profile_))
+        return;
+    TacticalAi coordinated_(profile_.m_Coordinated);
+
+    Battle adjacent_(BattleState{});
+    if (!StartCustom(adjacent_,
+                     {MakeUnit(101, 1, 11, Hex{5, 5}, 0), MakeUnit(201, 2, 21, Hex{6, 5}, 3)}))
+        return;
+    const FactionView adjacentView_ = adjacent_.GetView(1);
+    CHECK(adjacentView_.FindVisibleEnemy(201) != nullptr);
+    const AiPlan chargePlan_ = coordinated_.Plan(MakePlanningContext(adjacent_, 1));
+    CHECK(HasKind(chargePlan_.m_Orders, 101, OrderKind::Charge));
+
+    ManualController withdraw_(1, coordinated_);
+    OrderSet withdrawOrders_;
+    withdrawOrders_.m_Side = 1;
+    withdrawOrders_.m_Turn = 0;
+    withdrawOrders_.m_Revision = 1;
+    withdrawOrders_.m_BrigadeOrders.push_back(
+        MakeBrigade(11, BrigadeOrderKind::Withdraw, Hex{0, 5}));
+    withdraw_.SetManualOrders(withdrawOrders_);
+    const OrderSet withdrawn_ = withdraw_.Plan(adjacent_);
+    CHECK(HasKind(withdrawn_, 101, OrderKind::Withdraw));
+    CHECK(!HasKind(withdrawn_, 101, OrderKind::Move));
+    CHECK(!HasKind(withdrawn_, 101, OrderKind::Charge));
+    CHECK(!HasKind(withdrawn_, 101, OrderKind::Fire));
+    CHECK(adjacent_.ValidateOrders(1, withdrawn_).m_Ok);
+
+    OrderSet overrideWithdraw_ = withdrawOrders_;
+    overrideWithdraw_.m_Orders.push_back(MakeHold(101));
+    withdraw_.SetManualOrders(overrideWithdraw_);
+    const OrderSet overridden_ = withdraw_.Plan(adjacent_);
+    CHECK(HasKind(overridden_, 101, OrderKind::Hold));
+    CHECK(!HasKind(overridden_, 101, OrderKind::Withdraw));
+    CHECK(CountUnitOrders(overridden_, 101) == 1);
+    CHECK(adjacent_.ValidateOrders(1, overridden_).m_Ok);
+
+    ManualController reserve_(1, coordinated_);
+    OrderSet reserveOrders_;
+    reserveOrders_.m_Side = 1;
+    reserveOrders_.m_Turn = 0;
+    reserveOrders_.m_Revision = 1;
+    reserveOrders_.m_BrigadeOrders.push_back(
+        MakeBrigade(11, BrigadeOrderKind::HoldReserve, Hex{5, 5}));
+    reserve_.SetManualOrders(reserveOrders_);
+    const OrderSet reserved_ = reserve_.Plan(adjacent_);
+    CHECK(!HasKind(reserved_, 101, OrderKind::Charge));
+    CHECK(HasKind(reserved_, 101, OrderKind::Fire) || HasKind(reserved_, 101, OrderKind::Face) ||
+          HasKind(reserved_, 101, OrderKind::Form));
+    CHECK(adjacent_.ValidateOrders(1, reserved_).m_Ok);
+
+    OrderSet overrideReserve_ = reserveOrders_;
+    overrideReserve_.m_Orders.push_back(MakeCharge(101, 201));
+    reserve_.SetManualOrders(overrideReserve_);
+    const OrderSet charged_ = reserve_.Plan(adjacent_);
+    CHECK(HasKind(charged_, 101, OrderKind::Charge));
+    CHECK(!HasKind(charged_, 101, OrderKind::Fire));
+    CHECK(adjacent_.ValidateOrders(1, charged_).m_Ok);
+
+    Battle ranged_(BattleState{});
+    if (!StartCustom(ranged_,
+                     {MakeUnit(101, 1, 11, Hex{5, 5}, 0), MakeUnit(201, 2, 21, Hex{8, 5}, 3)}))
+        return;
+    const FactionView rangedView_ = ranged_.GetView(1);
+    CHECK(rangedView_.FindVisibleEnemy(201) != nullptr);
+    reserve_.SetManualOrders(reserveOrders_);
+    const OrderSet rangedReserve_ = reserve_.Plan(ranged_);
+    CHECK(!HasKind(rangedReserve_, 101, OrderKind::Charge));
+    CHECK(HasKind(rangedReserve_, 101, OrderKind::Fire));
+    CHECK(ranged_.ValidateOrders(1, rangedReserve_).m_Ok);
+
+    Battle routed_(BattleState{});
+    UnitDef broken_ = MakeUnit(101, 1, 11, Hex{4, 5}, 0);
+    broken_.m_Morale = 10;
+    broken_.m_Cohesion = 10;
+    broken_.m_Hex = Hex{10, 5};
+    if (!StartCustom(routed_, {broken_, MakeUnit(102, 1, 11, Hex{12, 5}, 0),
+                               MakeUnit(201, 2, 21, Hex{20, 5}, 3)}))
+        return;
+    CHECK(routed_.SetDraftOrders(MakeSideOrders(1, 0, {MakeHold(101), MakeHold(102)})).m_Ok);
+    CHECK(routed_.SetDraftOrders(MakeSideOrders(2, 0, {MakeHold(201)})).m_Ok);
+    CHECK(routed_.CommitSide(1));
+    CHECK(routed_.CommitSide(2));
+    const std::vector<BattleEvent> routedTick_ = routed_.StepTick();
+    CHECK(!routedTick_.empty());
+    const UnitState* routedUnit_ = routed_.State().FindUnit(101);
+    CHECK(routedUnit_ != nullptr);
+    if (routedUnit_ == nullptr)
+        return;
+    CHECK(routedUnit_->m_Routed);
+    routed_.RunUntilPlanningOrEnd();
+    const FactionView routedView_ = routed_.GetView(1);
+    const OwnUnitView* ownRouted_ = routedView_.FindOwn(101);
+    CHECK(ownRouted_ != nullptr);
+    if (ownRouted_ != nullptr)
+        CHECK(ownRouted_->m_Routed);
+
+    ManualController routedManual_(1, coordinated_);
+    OrderSet routedOrders_;
+    routedOrders_.m_Side = 1;
+    routedOrders_.m_Turn = routed_.GetTurn();
+    routedOrders_.m_Revision = 1;
+    routedOrders_.m_BrigadeOrders.push_back(MakeBrigade(11, BrigadeOrderKind::Withdraw, Hex{0, 5}));
+    routedOrders_.m_Orders.push_back(MakeMove(101, Hex{6, 5}));
+    routedManual_.SetManualOrders(routedOrders_);
+    const OrderSet routedPlan_ = routedManual_.Plan(routed_);
+    CHECK(!HasKind(routedPlan_, 101, OrderKind::Charge));
+    CHECK(!HasKind(routedPlan_, 101, OrderKind::Fire));
+    const Hex beforeRetreat_ = routed_.State().FindUnit(101)->m_Hex;
+    CHECK(routed_.SetDraftOrders(routedPlan_).m_Ok);
+    CHECK(routed_.SetDraftOrders(MakeSideOrders(2, routed_.GetTurn(), {MakeHold(201)})).m_Ok);
+    CHECK(routed_.CommitSide(1));
+    CHECK(routed_.CommitSide(2));
+    const std::vector<BattleEvent> retreatTick_ = routed_.StepTick();
+    CHECK(!retreatTick_.empty());
+    const UnitState* afterRetreat_ = routed_.State().FindUnit(101);
+    CHECK(afterRetreat_ != nullptr);
+    if (afterRetreat_ != nullptr) {
+        CHECK(afterRetreat_->m_Routed);
+        CHECK(afterRetreat_->m_Hex.m_Q <= beforeRetreat_.m_Q);
     }
 }

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "rules_id": "phase1_default_v1",
+  "rules_version": "1.0.0",
+  "hex_spacing_m": 50,
+  "observation_radius": 6,
+  "ticks_per_turn": 30,
+  "tick_seconds": 10,
+  "planning_minutes": 5,
+  "max_actions_per_unit": 3,
+  "stall_after_blocks": 3,
+  "terrain": {
+    "road": { "move_cost": 1, "cover_bp": 10000, "elevation": 0, "passable": true, "blocks_los": false },
+    "open": { "move_cost": 1, "cover_bp": 10000, "elevation": 0, "passable": true, "blocks_los": false },
+    "woods": { "move_cost": 2, "cover_bp": 6500, "elevation": 0, "passable": true, "blocks_los": true },
+    "hill": { "move_cost": 2, "cover_bp": 10000, "elevation": 1, "passable": true, "blocks_los": false },
+    "water": { "move_cost": 0, "cover_bp": 0, "elevation": 0, "passable": false, "blocks_los": false }
+  },
+  "formations": {
+    "line": { "unit_type": "infantry", "ticks_per_hex": 4, "rotate_ticks_per_step": 1, "reform_ticks": 6, "can_move": true },
+    "column": { "unit_type": "infantry", "ticks_per_hex": 2, "rotate_ticks_per_step": 1, "reform_ticks": 6, "can_move": true },
+    "limbered": { "unit_type": "artillery", "ticks_per_hex": 5, "rotate_ticks_per_step": 2, "reform_ticks": 8, "can_move": true },
+    "deployed": { "unit_type": "artillery", "ticks_per_hex": 0, "rotate_ticks_per_step": 2, "reform_ticks": 8, "can_move": false }
+  },
+  "weapons": [
+    { "id": "infantry_line", "unit_type": "infantry", "formation": "line", "range": 3, "reload_ticks": 3, "ammo_cost": 1, "coefficient_bp": 300, "requires_front_arc": true },
+    { "id": "infantry_column", "unit_type": "infantry", "formation": "column", "range": 2, "reload_ticks": 3, "ammo_cost": 1, "coefficient_bp": 120, "requires_front_arc": true },
+    { "id": "artillery_deployed", "unit_type": "artillery", "formation": "deployed", "range": 6, "reload_ticks": 5, "ammo_cost": 1, "coefficient_bp": 1500, "requires_front_arc": true },
+    { "id": "artillery_limbered", "unit_type": "artillery", "formation": "limbered", "range": 0, "reload_ticks": 0, "ammo_cost": 0, "coefficient_bp": 0, "requires_front_arc": true }
+  ],
+  "starting": {
+    "infantry_strength_min": 200,
+    "infantry_strength_max": 250,
+    "artillery_crew": 40,
+    "ammo": 20,
+    "morale": 75,
+    "cohesion": 80,
+    "discipline": 70,
+    "experience": 40,
+    "fatigue": 0,
+    "leadership": 60
+  },
+  "morale_bands": {
+    "steady_min": 70,
+    "shaken_min": 50,
+    "disordered_min": 30,
+    "breaking_min": 15,
+    "rout_cohesion_below": 15
+  },
+  "combat": {
+    "range_factor_half_bp": 5000,
+    "rear_flank_factor_bp": 12500,
+    "random_factor_min": 85,
+    "random_factor_max": 115,
+    "cohesion_loss_base": 2,
+    "morale_loss_cap": 15,
+    "charge_windup_ticks": 2,
+    "charge_morale_min": 40,
+    "charge_cohesion_min": 40,
+    "charge_winner_loss_bp": 200,
+    "charge_loser_loss_bp": 500,
+    "charge_loser_morale": 20,
+    "charge_loser_cohesion": 15,
+    "charge_winner_cohesion": 5,
+    "charge_variation_bp": 1000
+  },
+  "recovery": {
+    "fatigue_per_move": 2,
+    "fatigue_per_volley": 1,
+    "fatigue_per_charge": 5,
+    "fatigue_recover_per_tick": 1,
+    "rally_ticks": 3,
+    "rally_morale": 5,
+    "rally_cohesion": 4,
+    "rally_return_min": 30,
+    "fatigue_move_step": 50,
+    "fatigue_move_penalty_bp": 5000
+  },
+  "objective": {
+    "hold_turns": 2,
+    "time_cap_turns": 12
+  }
+}

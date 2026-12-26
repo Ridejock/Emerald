@@ -1,0 +1,459 @@
+{
+  "schema_version": 1,
+  "scenario_id": "synthetic_bilateral_v1",
+  "rules_id": "phase1_default_v1",
+  "seed": 1,
+  "map": {
+    "width": 24,
+    "height": 18,
+    "hex_spacing_m": 50,
+    "orientation": "pointy_top",
+    "default_terrain": "open",
+    "terrain": [
+      {
+        "q": 0,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 1,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 2,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 3,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 4,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 5,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 6,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 7,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 8,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 9,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 10,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 11,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 12,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 13,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 14,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 15,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 16,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 17,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 18,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 19,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 20,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 21,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 22,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 23,
+        "r": 9,
+        "terrain": "road"
+      },
+      {
+        "q": 7,
+        "r": 2,
+        "terrain": "water"
+      },
+      {
+        "q": 8,
+        "r": 2,
+        "terrain": "water"
+      },
+      {
+        "q": 9,
+        "r": 2,
+        "terrain": "water"
+      },
+      {
+        "q": 7,
+        "r": 3,
+        "terrain": "water"
+      },
+      {
+        "q": 8,
+        "r": 3,
+        "terrain": "water"
+      },
+      {
+        "q": 9,
+        "r": 3,
+        "terrain": "water"
+      },
+      {
+        "q": 8,
+        "r": 4,
+        "terrain": "water"
+      },
+      {
+        "q": 16,
+        "r": 14,
+        "terrain": "water"
+      },
+      {
+        "q": 17,
+        "r": 14,
+        "terrain": "water"
+      },
+      {
+        "q": 16,
+        "r": 15,
+        "terrain": "water"
+      },
+      {
+        "q": 17,
+        "r": 15,
+        "terrain": "water"
+      },
+      {
+        "q": 10,
+        "r": 3,
+        "terrain": "woods"
+      },
+      {
+        "q": 11,
+        "r": 3,
+        "terrain": "woods"
+      },
+      {
+        "q": 12,
+        "r": 3,
+        "terrain": "woods"
+      },
+      {
+        "q": 10,
+        "r": 4,
+        "terrain": "woods"
+      },
+      {
+        "q": 11,
+        "r": 4,
+        "terrain": "woods"
+      },
+      {
+        "q": 13,
+        "r": 13,
+        "terrain": "woods"
+      },
+      {
+        "q": 14,
+        "r": 13,
+        "terrain": "woods"
+      },
+      {
+        "q": 15,
+        "r": 13,
+        "terrain": "woods"
+      },
+      {
+        "q": 14,
+        "r": 14,
+        "terrain": "woods"
+      },
+      {
+        "q": 15,
+        "r": 14,
+        "terrain": "woods"
+      },
+      {
+        "q": 11,
+        "r": 7,
+        "terrain": "hill"
+      },
+      {
+        "q": 12,
+        "r": 7,
+        "terrain": "hill"
+      },
+      {
+        "q": 13,
+        "r": 7,
+        "terrain": "hill"
+      },
+      {
+        "q": 12,
+        "r": 8,
+        "terrain": "hill"
+      }
+    ]
+  },
+  "factions": [
+    {
+      "id": 1,
+      "name": "Patriot",
+      "deployment_edge": "west",
+      "retreat_edge": "west"
+    },
+    {
+      "id": 2,
+      "name": "Crown",
+      "deployment_edge": "east",
+      "retreat_edge": "east"
+    }
+  ],
+  "brigades": [
+    {
+      "id": 11,
+      "side": 1,
+      "name": "Patriot 1st",
+      "commander_rating": 60,
+      "objective": {
+        "q": 12,
+        "r": 9
+      },
+      "stance": "advance"
+    },
+    {
+      "id": 12,
+      "side": 1,
+      "name": "Patriot 2nd",
+      "commander_rating": 55,
+      "objective": {
+        "q": 12,
+        "r": 9
+      },
+      "stance": "advance"
+    },
+    {
+      "id": 21,
+      "side": 2,
+      "name": "Crown 1st",
+      "commander_rating": 60,
+      "objective": {
+        "q": 12,
+        "r": 9
+      },
+      "stance": "defend"
+    },
+    {
+      "id": 22,
+      "side": 2,
+      "name": "Crown 2nd",
+      "commander_rating": 55,
+      "objective": {
+        "q": 12,
+        "r": 9
+      },
+      "stance": "defend"
+    }
+  ],
+  "units": [
+    {
+      "id": 101,
+      "side": 1,
+      "brigade": 11,
+      "type": "infantry",
+      "hex": {
+        "q": 2,
+        "r": 6
+      },
+      "facing": 0,
+      "formation": "line",
+      "strength": 220
+    },
+    {
+      "id": 102,
+      "side": 1,
+      "brigade": 11,
+      "type": "infantry",
+      "hex": {
+        "q": 2,
+        "r": 8
+      },
+      "facing": 0,
+      "formation": "column",
+      "strength": 230
+    },
+    {
+      "id": 103,
+      "side": 1,
+      "brigade": 12,
+      "type": "infantry",
+      "hex": {
+        "q": 2,
+        "r": 11
+      },
+      "facing": 0,
+      "formation": "line",
+      "strength": 210
+    },
+    {
+      "id": 104,
+      "side": 1,
+      "brigade": 12,
+      "type": "infantry",
+      "hex": {
+        "q": 2,
+        "r": 13
+      },
+      "facing": 0,
+      "formation": "column",
+      "strength": 240
+    },
+    {
+      "id": 105,
+      "side": 1,
+      "brigade": 12,
+      "type": "artillery",
+      "hex": {
+        "q": 1,
+        "r": 9
+      },
+      "facing": 0,
+      "formation": "limbered",
+      "strength": 40
+    },
+    {
+      "id": 201,
+      "side": 2,
+      "brigade": 21,
+      "type": "infantry",
+      "hex": {
+        "q": 21,
+        "r": 6
+      },
+      "facing": 3,
+      "formation": "line",
+      "strength": 220
+    },
+    {
+      "id": 202,
+      "side": 2,
+      "brigade": 21,
+      "type": "infantry",
+      "hex": {
+        "q": 21,
+        "r": 8
+      },
+      "facing": 3,
+      "formation": "column",
+      "strength": 230
+    },
+    {
+      "id": 203,
+      "side": 2,
+      "brigade": 22,
+      "type": "infantry",
+      "hex": {
+        "q": 21,
+        "r": 11
+      },
+      "facing": 3,
+      "formation": "line",
+      "strength": 210
+    },
+    {
+      "id": 204,
+      "side": 2,
+      "brigade": 22,
+      "type": "infantry",
+      "hex": {
+        "q": 21,
+        "r": 13
+      },
+      "facing": 3,
+      "formation": "column",
+      "strength": 240
+    },
+    {
+      "id": 205,
+      "side": 2,
+      "brigade": 22,
+      "type": "artillery",
+      "hex": {
+        "q": 22,
+        "r": 9
+      },
+      "facing": 3,
+      "formation": "limbered",
+      "strength": 40
+    }
+  ],
+  "objective": {
+    "hex": {
+      "q": 12,
+      "r": 9
+    },
+    "hold_turns": 2
+  }
+}

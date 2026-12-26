@@ -1,14 +1,15 @@
 #pragma once
 
-// M0.5 scaffolding for the zero-SDL simulation library. Gameplay types land in M1.
-// This header stays free of SDL, Emerald rendering, and third-party libraries.
+// Zero-SDL simulation library for A Nation Unborn. Gameplay types live in the
+// other NationUnborn headers. This header stays free of SDL, Emerald rendering,
+// and third-party libraries.
 
 namespace NationUnborn {
 
-// Stable name of this library, used by the M0.5 smoke test.
+// Stable name of this library, used by the smoke test.
 [[nodiscard]] const char* SimLibraryName();
 
-// Scaffold revision. M0.5 is 0; M1 bumps this when real simulation types land.
+// Scaffold revision. M0.5 was 0; M1 is 1 now that grid, content, and state exist.
 [[nodiscard]] int SimScaffoldRevision();
 
 } // namespace NationUnborn

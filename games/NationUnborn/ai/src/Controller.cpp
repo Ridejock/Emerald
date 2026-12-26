@@ -99,13 +99,37 @@ OrderSet SanitizePlan(const Battle& battle, i32 side, OrderSet orders, std::vect
     return orders;
 }
 
-OrderSet PlanWithAi(const Battle& battle, i32 side, const TacticalAi& ai,
-                    std::vector<AiDecision>& log)
+void ApplyBrigadeOverrides(PlanningContext& context, const OrderSet& manual)
 {
-    const PlanningContext context_ = MakePlanningContext(battle, side);
+    for (const BrigadeOrder& order_ : manual.m_BrigadeOrders) {
+        for (OwnBrigadeView& brigade_ : context.m_OwnBrigades) {
+            if (brigade_.m_Id != order_.m_BrigadeId)
+                continue;
+            brigade_.m_Objective = order_.m_Objective;
+            brigade_.m_OrderKind = order_.m_Kind;
+            brigade_.m_HasExplicitOrder = true;
+            if (order_.m_Kind == BrigadeOrderKind::Withdraw)
+                brigade_.m_Stance = "withdraw";
+            else if (order_.m_Kind == BrigadeOrderKind::Defend)
+                brigade_.m_Stance = "defend";
+            else if (order_.m_Kind == BrigadeOrderKind::Advance)
+                brigade_.m_Stance = "advance";
+        }
+    }
+}
+
+OrderSet PlanWithAi(const Battle& battle, i32 side, const TacticalAi& ai,
+                    std::vector<AiDecision>& log, const OrderSet* manual)
+{
+    PlanningContext context_ = MakePlanningContext(battle, side);
+    if (manual != nullptr)
+        ApplyBrigadeOverrides(context_, *manual);
     const AiPlan plan_ = ai.Plan(context_);
     log = plan_.m_Log;
-    return SanitizePlan(battle, side, plan_.m_Orders, log);
+    OrderSet orders_ = plan_.m_Orders;
+    if (manual != nullptr)
+        orders_ = MergeManualOverrides(orders_, *manual);
+    return SanitizePlan(battle, side, orders_, log);
 }
 
 } // namespace
@@ -128,10 +152,7 @@ void ManualController::ClearManualOrders()
 
 OrderSet ManualController::Plan(const Battle& battle)
 {
-    OrderSet delegated_ = PlanWithAi(battle, m_Side, m_Ai, m_Log);
-    if (!m_HasManual)
-        return delegated_;
-    return SanitizePlan(battle, m_Side, MergeManualOverrides(delegated_, m_Manual), m_Log);
+    return PlanWithAi(battle, m_Side, m_Ai, m_Log, m_HasManual ? &m_Manual : nullptr);
 }
 
 DelegatedController::DelegatedController(i32 side, TacticalAi ai)
@@ -153,10 +174,7 @@ void DelegatedController::ClearOverrideOrders()
 
 OrderSet DelegatedController::Plan(const Battle& battle)
 {
-    OrderSet delegated_ = PlanWithAi(battle, m_Side, m_Ai, m_Log);
-    if (!m_HasOverride)
-        return delegated_;
-    return SanitizePlan(battle, m_Side, MergeManualOverrides(delegated_, m_Override), m_Log);
+    return PlanWithAi(battle, m_Side, m_Ai, m_Log, m_HasOverride ? &m_Override : nullptr);
 }
 
 ImmediateController::ImmediateController(i32 side, TacticalAi ai)
@@ -166,7 +184,7 @@ ImmediateController::ImmediateController(i32 side, TacticalAi ai)
 
 OrderSet ImmediateController::Plan(const Battle& battle)
 {
-    return PlanWithAi(battle, m_Side, m_Ai, m_Log);
+    return PlanWithAi(battle, m_Side, m_Ai, m_Log, nullptr);
 }
 
 } // namespace NationUnborn

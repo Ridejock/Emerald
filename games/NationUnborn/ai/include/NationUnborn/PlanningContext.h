@@ -9,6 +9,7 @@
 
 #include "NationUnborn/Fog.h"
 #include "NationUnborn/Hex.h"
+#include "NationUnborn/Orders.h"
 #include "NationUnborn/RulesProfile.h"
 #include "NationUnborn/Scenario.h"
 #include "NationUnborn/Types.h"
@@ -24,6 +25,8 @@ struct OwnBrigadeView {
     i32 m_CommanderRating = 0;
     Hex m_Objective{};
     std::string m_Stance;
+    BrigadeOrderKind m_OrderKind = BrigadeOrderKind::Defend;
+    bool m_HasExplicitOrder = false;
 };
 
 struct PlanningContext {

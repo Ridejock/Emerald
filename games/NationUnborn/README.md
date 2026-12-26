@@ -150,18 +150,26 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
   weights; they do not grant hidden bonuses.
 - Infantry prefers column while moving and line for combat. Artillery limbers
   before relocation and deploys before firing. Breaking units withdraw. Low
-  readiness rallies. Stalled units pick an alternate neighboring hex. Illegal
-  candidates fall back to Hold with a reason log.
+  readiness rallies. Units claim distinct destinations and supporting hexes.
+  Hold-reserve brigades keep their current hexes. Stalled units keep stall
+  state across planning boundaries and reroute. Illegal candidates fall back
+  to Hold with a reason log.
 - Manual, delegated, and immediate controllers submit orders through the same
-  `Battle` API. Manual and delegated controllers may override AI unit orders
-  at a planning boundary. Explicit legal unit orders replace every delegated
-  order for that unit. Routed units keep automatic retreat.
+  `Battle` API. Manual brigade objectives are applied before subordinate unit
+  orders are generated. Explicit legal regiment orders still override AI unit
+  orders. Changing an unfinished move, form, or charge starts the new order
+  instead of continuing the obsolete destination or target. Routed units keep
+  automatic retreat.
 - Both factions plan from the same pre-turn views, then commit. Neither AI
   sees the other faction's draft.
 - Replay JSON records `schema_version`, `replay_version`, rules id/version/hash,
   scenario id/hash, seed, committed order sets, and `final_hash`. Load rejects
-  malformed JSON, unknown fields, incompatible versions, hash mismatches, and
-  illegal committed orders. Mid-resolution full saves remain deferred.
+  malformed JSON, unknown fields, incompatible versions, hash mismatches,
+  illegal committed orders, and incomplete or duplicate faction turns.
+  Mid-resolution full saves remain deferred.
+- Default objective hold remains `2` turns in rules and the synthetic scenario.
+  `--hold-turns 4` is a provisional investigation override and is not the
+  branch default.
 
 ## Headless commands
 
@@ -180,6 +188,9 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
 
 ./build/nation-unborn-standalone/bin/NationUnbornHeadless --stress \
   --preset-a coordinated --preset-b coordinated
+
+./build/nation-unborn-standalone/bin/NationUnbornHeadless --matrix --hold-turns 2
+./build/nation-unborn-standalone/bin/NationUnbornHeadless --matrix --hold-turns 4
 ```
 
 ## Build and test
@@ -254,7 +265,7 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **42 tests, 0 failed**).
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **45 tests, 0 failed**).
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
@@ -269,45 +280,66 @@ Base SHA: `73f500e8c4411f4d803576fa92e3549202e551fe`.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `42 tests, 0 failed`, covering T01–T27 except the
-M5 UI/render portions of T21 and T27, plus T29, T30, M3-01 through M3-04
-regression tests, the synthetic fixture, and smoke tests.
+`NationUnbornTests` reported `45 tests, 0 failed`, covering T01–T27 except the
+M5 UI/render portions of T21 and T27, plus T29, T30, M3-01 through M3-04,
+M4-01 through M4-03 regression tests, the synthetic fixture, and smoke tests.
 
 clang-format reported no diffs. clang-tidy on NationUnborn translation units
 reported 0 findings.
 
 ### AI-vs-AI and stress
 
-T24, 20 deterministic seeds, Patriot `basic` vs Crown `coordinated`: all 20
-battles terminated in 2 turns by `objective_held`. Summary: Patriot 0, Crown 20,
-draws 0. T24 records wins and draws; it does not require symmetry.
+The 80-battle matrix is all four Patriot/Crown preset pairs, seeds 1–20.
+Default hold remains 2 turns. The four-turn hold is provisional.
 
-| Seed | Winner | Reason | Turns | Hash |
-| --- | --- | --- | --- | --- |
-| 1 | 2 | objective_held | 2 | 1520295ba8080097 |
-| 2 | 2 | objective_held | 2 | 351ddfc79c2e81d7 |
-| 3 | 2 | objective_held | 2 | 815eae744202cf88 |
-| 4 | 2 | objective_held | 2 | 0bb85219cf95e783 |
-| 5 | 2 | objective_held | 2 | dbc03e6a1df65103 |
-| 6 | 2 | objective_held | 2 | 48b8a4db03e7aae9 |
-| 7 | 2 | objective_held | 2 | 3a87bf280e7b7bc8 |
-| 8 | 2 | objective_held | 2 | 012197c02597a672 |
-| 9 | 2 | objective_held | 2 | 7c396a0ed146959e |
-| 10 | 2 | objective_held | 2 | e2c2d5cdbaae0044 |
-| 11 | 2 | objective_held | 2 | bc307bfbac8ee23e |
-| 12 | 2 | objective_held | 2 | d6e18b2612f9aefa |
-| 13 | 2 | objective_held | 2 | 2a4af36162aeeed3 |
-| 14 | 2 | objective_held | 2 | 8bb1f204d6e4ca3c |
-| 15 | 2 | objective_held | 2 | f0cbf7093bc47a56 |
-| 16 | 2 | objective_held | 2 | 787034b739730320 |
-| 17 | 2 | objective_held | 2 | f05912382b7432b7 |
-| 18 | 2 | objective_held | 2 | 5a374630ecea42a0 |
-| 19 | 2 | objective_held | 2 | 795ec393549087eb |
-| 20 | 2 | objective_held | 2 | ae77523b90caf921 |
+#### Baseline `c30aa266`, default hold 2
 
-T27 headless 40-unit stress, coordinated vs coordinated, 3 turns, hash
-`6ffea81562f0161d`: Debug `220 ms`, Release `37 ms`. Both are under the 5 s
-Release target. Rendering frame metrics remain for M5.
+| Pair | Wins | Reasons | Avg turns |
+| --- | --- | --- | --- |
+| basic/basic | Crown 20 | time_cap_strength 20 | 12.00 |
+| basic/coordinated | Crown 20 | objective_held 20 | 2.00 |
+| coordinated/basic | Crown 20 | objective_held 20 | 2.00 |
+| coordinated/coordinated | Crown 20 | objective_held 20 | 2.00 |
+
+#### Current branch, default hold 2
+
+| Pair | Wins | Reason | Turns | Volleys | Charges | Ammo A/B | Cas A/B | Routs | Moves | Stalls | Blocked | Morale A/B | Coh A/B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| basic/basic | Crown 20 | objective_held | 2 | 1492 | 0 | 852/640 | 2213/3012 | 40 | 1780 | 60 | 463 | 60.4/59.0 | 60.0/62.0 |
+| basic/coordinated | Crown 20 | objective_held | 2 | 901 | 0 | 621/280 | 614/2238 | 20 | 1840 | 40 | 400 | 70.8/59.0 | 71.0/62.0 |
+| coordinated/basic | Crown 20 | objective_held | 2 | 1000 | 0 | 280/720 | 2438/905 | 20 | 1860 | 60 | 380 | 60.0/68.8 | 64.0/70.2 |
+| coordinated/coordinated | Crown 20 | objective_held | 2 | 760 | 0 | 400/360 | 860/1135 | 0 | 1840 | 60 | 440 | 68.0/66.5 | 69.0/67.0 |
+
+#### Current branch, provisional hold 4
+
+| Pair | Wins | Reason | Turns | Volleys | Charges | Ammo A/B | Cas A/B | Routs | Moves | Stalls | Blocked | Morale A/B | Coh A/B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| basic/basic | Crown 20 | objective_held | 8 | 3492 | 0 | 1792/1700 | 5932/5757 | 60 | 2260 | 120 | 5875 | 49.9/50.5 | 47.8/46.3 |
+| basic/coordinated | Patriot 20 | time_cap_strength | 12 | 3163 | 49 | 1803/1360 | 3626/5913 | 111 | 3349 | 109 | 2892 | 48.8/28.6 | 38.2/19.8 |
+| coordinated/basic | Crown 20 | objective_held | 4 | 2921 | 0 | 1181/1740 | 6909/3589 | 60 | 1860 | 100 | 3297 | 44.0/59.0 | 46.0/63.0 |
+| coordinated/coordinated | Crown 20 | objective_held | 4 | 2657 | 20 | 1187/1470 | 5357/3243 | 70 | 2233 | 80 | 940 | 43.9/52.1 | 37.9/45.3 |
+
+Premature objective victories happen because both sides race the central hex
+`(12,9)` and a two-turn hold ends the battle as soon as one non-routed unit
+occupies it at two consecutive turn boundaries. Distinct destinations reduce
+stacking on one hex, but supporting hexes still reach the objective quickly.
+Congestion remains visible as blocked moves and stalls, especially under the
+four-turn hold where units contest the same approaches for longer.
+
+T27 longer 40-unit engagement, hold disabled for the stress fixture, 12 turns,
+hash `fe0bb8d57e377788`: Debug `697 ms`, Release `146 ms`. Both are under the
+5 s Release target. Rendering frame metrics remain for M5.
+
+### Hash audit
+
+Previously missing from the canonical hash: unit brigade/type, action duration,
+face/form targets, experience, discipline, leadership, surrendered, path size
+delimiters, final facing, initial strength, out-of-fight, ammo spent, charge
+target, incoming fire, brigade members/objective/stance, fog memory, broken-tick
+counters, and initial strength/ammo ledgers. Those fields and collection
+delimiters are now included. Intentionally excluded: UI, wall-clock, render
+state, presentation randomness, and full rules/scenario tables already identified
+by content hashes.
 
 Submit M4 for source and design review before starting M5. M5 adds the Emerald
 adapter, UI, and rendering. T21 still needs the interactive adapter path, and

@@ -6,6 +6,7 @@
 #include "NationUnborn/Battle.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace NationUnborn {
 
@@ -379,6 +380,11 @@ ReplayRunResult ReplayBattle(const RulesProfile& rules, const Scenario& scenario
         return result_;
     }
     Battle battle_(loaded_.m_State);
+    std::vector<i32> factionIds_;
+    factionIds_.reserve(seeded_.m_Factions.size());
+    for (const FactionDef& faction_ : seeded_.m_Factions)
+        factionIds_.push_back(faction_.m_Id);
+    std::sort(factionIds_.begin(), factionIds_.end());
     for (const CommittedTurn& turn_ : replay.m_CommittedTurns) {
         if (battle_.GetPhase() != BattlePhase::Planning) {
             result_.m_Report.Add("replay", "unexpected_phase",
@@ -388,6 +394,32 @@ ReplayRunResult ReplayBattle(const RulesProfile& rules, const Scenario& scenario
         if (battle_.GetTurn() != turn_.m_Turn) {
             result_.m_Report.Add("replay", "turn_mismatch",
                                  "replay turn does not match battle turn");
+            return result_;
+        }
+        if (turn_.m_Sides.size() != factionIds_.size()) {
+            result_.m_Report.Add("replay", "incomplete_turn",
+                                 "committed turn must include every faction");
+            return result_;
+        }
+        std::vector<i32> seenSides_;
+        for (const OrderSet& orders_ : turn_.m_Sides) {
+            if (orders_.m_Side == 0 || orders_.m_Turn != turn_.m_Turn) {
+                result_.m_Report.Add("replay", "malformed_turn",
+                                     "committed orders are missing side or turn");
+                return result_;
+            }
+            if (std::find(seenSides_.begin(), seenSides_.end(), orders_.m_Side) !=
+                seenSides_.end()) {
+                result_.m_Report.Add("replay", "duplicate_side",
+                                     "committed turn repeats a faction");
+                return result_;
+            }
+            seenSides_.push_back(orders_.m_Side);
+        }
+        std::sort(seenSides_.begin(), seenSides_.end());
+        if (seenSides_ != factionIds_) {
+            result_.m_Report.Add("replay", "incomplete_turn",
+                                 "committed turn faction ids do not match the scenario");
             return result_;
         }
         for (const OrderSet& orders_ : turn_.m_Sides) {

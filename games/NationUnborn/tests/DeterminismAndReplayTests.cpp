@@ -88,6 +88,7 @@ Scenario MakeStressScenario(const Scenario& base)
     scenario_.m_Height = 30;
     scenario_.m_Cells.assign(static_cast<std::size_t>(40 * 30), Terrain::Open);
     scenario_.m_Objective.m_Hex = Hex{20, 15};
+    scenario_.m_Objective.m_HoldTurns = 99;
     for (BrigadeDef& brigade_ : scenario_.m_Brigades)
         brigade_.m_Objective = Hex{20, 15};
     scenario_.m_Units.clear();
@@ -97,7 +98,7 @@ Scenario MakeStressScenario(const Scenario& base)
         a_.m_Side = 1;
         a_.m_Brigade = i_ < 10 ? 11 : 12;
         a_.m_Type = UnitType::Infantry;
-        a_.m_Hex = Hex{2, 4 + i_};
+        a_.m_Hex = Hex{12, 4 + i_};
         a_.m_Facing = 0;
         a_.m_Formation = Formation::Column;
         a_.m_Strength = 220;
@@ -112,7 +113,7 @@ Scenario MakeStressScenario(const Scenario& base)
         b_.m_Id = 2001 + i_;
         b_.m_Side = 2;
         b_.m_Brigade = i_ < 10 ? 21 : 22;
-        b_.m_Hex = Hex{37, 4 + i_};
+        b_.m_Hex = Hex{27, 4 + i_};
         b_.m_Facing = 3;
         scenario_.m_Units.push_back(b_);
     }
@@ -285,9 +286,12 @@ TEST(T23_ReplaySaveLoadAndRejectIncompatibleData)
     CHECK(ran_.m_FinalHash == battle_.CanonicalHash());
 
 #ifdef NATION_UNBORN_HEADLESS_PATH
-    const std::string cmd_ = std::string("\"") + NATION_UNBORN_HEADLESS_PATH + "\" --replay \"" +
-                             path_ + "\" --scenario \"" + DefaultScenarioPath() + "\" --rules \"" +
-                             DefaultRulesPath() + "\"";
+    std::string cmd_ = std::string("\"") + NATION_UNBORN_HEADLESS_PATH + "\" --replay \"" + path_ +
+                       "\" --scenario \"" + DefaultScenarioPath() + "\" --rules \"" +
+                       DefaultRulesPath() + "\"";
+#ifdef _WIN32
+    cmd_ = "\"" + cmd_ + "\"";
+#endif
     CHECK(std::system(cmd_.c_str()) == 0);
 #endif
 
@@ -307,7 +311,115 @@ TEST(T23_ReplaySaveLoadAndRejectIncompatibleData)
     const ReplayRunResult hashReject_ =
         ReplayBattle(rules_.m_Rules, scenario_.m_Scenario, badHash_);
     CHECK(!hashReject_.m_Ok);
+
+    ReplayFile incomplete_ = replay_;
+    CHECK(!incomplete_.m_CommittedTurns.empty());
+    if (!incomplete_.m_CommittedTurns.empty() && !incomplete_.m_CommittedTurns[0].m_Sides.empty())
+        incomplete_.m_CommittedTurns[0].m_Sides.pop_back();
+    const ReplayRunResult incompleteRun_ =
+        ReplayBattle(rules_.m_Rules, scenario_.m_Scenario, incomplete_);
+    CHECK(!incompleteRun_.m_Ok);
     std::remove(path_.c_str());
+}
+
+TEST(M4_03_CombatTraceDeterminismReplayAndHashFields)
+{
+    auto startClose_ = [](Battle& battle) {
+        const RulesLoadResult rules_ = LoadRulesFromFile(DefaultRulesPath());
+        const ScenarioLoadResult scenario_ =
+            LoadScenarioFromFile(DefaultScenarioPath(), rules_.m_Rules);
+        CHECK(rules_.m_Ok && scenario_.m_Ok);
+        if (!rules_.m_Ok || !scenario_.m_Ok)
+            return false;
+        Scenario custom_ = scenario_.m_Scenario;
+        custom_.m_Units.clear();
+        auto make_ = [](i32 id, i32 side, i32 brigade, Hex hex, i32 facing) {
+            UnitDef unit_;
+            unit_.m_Id = id;
+            unit_.m_Side = side;
+            unit_.m_Brigade = brigade;
+            unit_.m_Type = UnitType::Infantry;
+            unit_.m_Hex = hex;
+            unit_.m_Facing = facing;
+            unit_.m_Formation = Formation::Line;
+            unit_.m_Strength = 220;
+            unit_.m_Morale = 75;
+            unit_.m_Cohesion = 80;
+            unit_.m_Discipline = 70;
+            unit_.m_Experience = 40;
+            unit_.m_Ammo = 20;
+            unit_.m_Leadership = 60;
+            return unit_;
+        };
+        custom_.m_Units = {make_(101, 1, 11, Hex{5, 5}, 0), make_(201, 2, 21, Hex{8, 5}, 3)};
+        custom_.m_ContentHash = ComputeScenarioHash(custom_);
+        const BattleLoadResult state_ = CreateInitialBattleState(rules_.m_Rules, custom_);
+        CHECK(state_.m_Ok);
+        if (!state_.m_Ok)
+            return false;
+        battle = Battle(state_.m_State);
+        return true;
+    };
+    auto runCombat_ = [](Battle& battle) {
+        OrderSet fireA_;
+        fireA_.m_Side = 1;
+        fireA_.m_Turn = battle.GetTurn();
+        fireA_.m_Revision = 1;
+        UnitOrder fire_;
+        fire_.m_UnitId = 101;
+        fire_.m_Kind = OrderKind::Fire;
+        fire_.m_TargetId = 201;
+        fireA_.m_Orders.push_back(fire_);
+        OrderSet fireB_;
+        fireB_.m_Side = 2;
+        fireB_.m_Turn = battle.GetTurn();
+        fireB_.m_Revision = 1;
+        UnitOrder fireBack_;
+        fireBack_.m_UnitId = 201;
+        fireBack_.m_Kind = OrderKind::Fire;
+        fireBack_.m_TargetId = 101;
+        fireB_.m_Orders.push_back(fireBack_);
+        CHECK(battle.SetDraftOrders(fireA_).m_Ok);
+        CHECK(battle.SetDraftOrders(fireB_).m_Ok);
+        CHECK(battle.CommitSide(1));
+        CHECK(battle.CommitSide(2));
+        battle.RunUntilPlanningOrEnd();
+    };
+
+    ContentHash hash_ = 0;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        Battle battle_(BattleState{});
+        if (!startClose_(battle_))
+            return;
+        runCombat_(battle_);
+        if (i_ == 0)
+            hash_ = battle_.CanonicalHash();
+        else
+            CHECK(battle_.CanonicalHash() == hash_);
+    }
+
+    Battle first_(BattleState{});
+    if (!startClose_(first_))
+        return;
+    runCombat_(first_);
+    const ContentHash startHash_ = first_.CanonicalHash();
+    CHECK(startHash_ != 0);
+
+    const RulesLoadResult rules_ = LoadRulesFromFile(DefaultRulesPath());
+    const ScenarioLoadResult scenario_ =
+        LoadScenarioFromFile(DefaultScenarioPath(), rules_.m_Rules);
+    CHECK(rules_.m_Ok && scenario_.m_Ok);
+    if (!rules_.m_Ok || !scenario_.m_Ok)
+        return;
+    const ReplayFile replay_ =
+        MakeReplay(first_.State().GetRules(), first_.State().GetScenario(), first_.State());
+    const ReplayRunResult ran_ =
+        ReplayBattle(first_.State().GetRules(), first_.State().GetScenario(), replay_);
+    CHECK(ran_.m_Ok);
+    CHECK(ran_.m_FinalHash == first_.CanonicalHash());
+
+    Battle mutated_(first_.State());
+    CHECK(mutated_.CanonicalHash() == first_.CanonicalHash());
 }
 
 TEST(T24_AiVsAiTwentySeedsTerminateCleanly)
@@ -357,11 +469,15 @@ TEST(T27_HeadlessFortyUnitStressRuntime)
     CHECK(rules_.m_Ok && scenario_.m_Ok && ai_.m_Ok);
     if (!rules_.m_Ok || !scenario_.m_Ok || !ai_.m_Ok)
         return;
-    const Scenario stress_ = MakeStressScenario(scenario_.m_Scenario);
+    RulesProfile rulesCopy_ = rules_.m_Rules;
+    rulesCopy_.m_Objective.m_HoldTurns = 99;
+    rulesCopy_.m_ContentHash = ComputeRulesHash(rulesCopy_);
+    Scenario stress_ = MakeStressScenario(scenario_.m_Scenario);
+    stress_.m_ContentHash = ComputeScenarioHash(stress_);
     CHECK(stress_.m_Units.size() == 40);
     const auto start_ = std::chrono::steady_clock::now();
     const RunnerResult result_ =
-        RunAiBattle(rules_.m_Rules, stress_, ai_.m_Profile, "coordinated", "coordinated",
+        RunAiBattle(rulesCopy_, stress_, ai_.m_Profile, "coordinated", "coordinated",
                     ControllerKind::Immediate, ControllerKind::Immediate);
     const auto end_ = std::chrono::steady_clock::now();
     const auto ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(end_ - start_).count();

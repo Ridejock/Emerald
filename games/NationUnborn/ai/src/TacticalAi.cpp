@@ -142,77 +142,118 @@ i32 FocusTargetId(const PlanningContext& context)
     return bestId_;
 }
 
-Hex AssignedDestination(const PlanningContext& context, const AiPreset& preset,
-                        const OwnUnitView& unit, Hex objective, i32 slot)
+bool Claimed(const std::vector<Hex>& claimed, Hex hex)
 {
-    Hex dest_ = objective;
-    if (preset.m_Coordinated) {
-        dest_.m_R = objective.m_R + (slot % 3) - 1;
-        if (preset.m_FlankWeight > 0 && slot % 2 == 1)
-            dest_.m_Q += unit.m_Side == 1 ? 1 : -1;
-        if (!context.Contains(dest_) || !context.m_Rules.IsPassable(context.TerrainAt(dest_)))
-            dest_ = objective;
+    for (const Hex cell_ : claimed) {
+        if (cell_ == hex)
+            return true;
     }
-    if (OccupiedByOwnOrVisible(context, dest_, unit.m_Id) && dest_ != unit.m_Hex) {
-        Hex best_ = dest_;
-        i32 bestDist_ = 1 << 20;
-        for (i32 dir_ = 0; dir_ < kFacingCount; ++dir_) {
-            const Hex next_ = Neighbor(dest_, dir_);
-            if (!context.Contains(next_) || !context.m_Rules.IsPassable(context.TerrainAt(next_)))
-                continue;
-            if (OccupiedByOwnOrVisible(context, next_, unit.m_Id))
-                continue;
-            const i32 dist_ = Distance(unit.m_Hex, next_);
-            if (dist_ < bestDist_ ||
-                (dist_ == bestDist_ &&
-                 (next_.m_Q < best_.m_Q || (next_.m_Q == best_.m_Q && next_.m_R < best_.m_R)))) {
-                best_ = next_;
-                bestDist_ = dist_;
+    return false;
+}
+
+bool BetterHex(Hex candidate, Hex best, Hex from, Hex objective)
+{
+    const i32 candObj_ = Distance(candidate, objective);
+    const i32 bestObj_ = Distance(best, objective);
+    if (candObj_ != bestObj_)
+        return candObj_ < bestObj_;
+    const i32 candFrom_ = Distance(candidate, from);
+    const i32 bestFrom_ = Distance(best, from);
+    if (candFrom_ != bestFrom_)
+        return candFrom_ < bestFrom_;
+    if (candidate.m_Q != best.m_Q)
+        return candidate.m_Q < best.m_Q;
+    return candidate.m_R < best.m_R;
+}
+
+Hex ClaimDestination(const PlanningContext& context, const AiPreset& preset,
+                     const OwnUnitView& unit, Hex objective, BrigadeOrderKind brigadeKind, i32 slot,
+                     std::vector<Hex>& claimed)
+{
+    Hex desired_ = objective;
+    if (brigadeKind == BrigadeOrderKind::HoldReserve)
+        desired_ = unit.m_Hex;
+    else if (unit.m_Type == UnitType::Artillery) {
+        desired_ = objective;
+        desired_.m_Q += unit.m_Side == 1 ? -2 : 2;
+    } else if (preset.m_Coordinated) {
+        desired_.m_R = objective.m_R + (slot % 3) - 1;
+        if (preset.m_FlankWeight > 0 && slot % 2 == 1)
+            desired_.m_Q += unit.m_Side == 1 ? 1 : -1;
+    } else {
+        desired_.m_R = objective.m_R + slot - 1;
+    }
+    if (!context.Contains(desired_) || !context.m_Rules.IsPassable(context.TerrainAt(desired_)))
+        desired_ = objective;
+
+    Hex best_ = unit.m_Hex;
+    bool found_ = false;
+    const i32 maxRadius_ = brigadeKind == BrigadeOrderKind::HoldReserve ? 0 : 4;
+    for (i32 radius_ = 0; radius_ <= maxRadius_; ++radius_) {
+        for (i32 r_ = 0; r_ < context.m_Height; ++r_) {
+            for (i32 q_ = 0; q_ < context.m_Width; ++q_) {
+                const Hex hex_{q_, r_};
+                if (Distance(desired_, hex_) != radius_)
+                    continue;
+                if (!context.m_Rules.IsPassable(context.TerrainAt(hex_)))
+                    continue;
+                if (Claimed(claimed, hex_))
+                    continue;
+                if (OccupiedByOwnOrVisible(context, hex_, unit.m_Id) && hex_ != unit.m_Hex)
+                    continue;
+                if (!found_ || BetterHex(hex_, best_, unit.m_Hex, desired_)) {
+                    best_ = hex_;
+                    found_ = true;
+                }
             }
         }
-        dest_ = best_;
+        if (found_)
+            break;
     }
-    if (unit.m_Stalled) {
-        Hex best_ = unit.m_Hex;
-        i32 bestDist_ = Distance(unit.m_Hex, dest_);
+    if (!found_)
+        best_ = unit.m_Hex;
+
+    if (unit.m_Stalled && brigadeKind != BrigadeOrderKind::HoldReserve) {
+        Hex stall_ = unit.m_Hex;
+        bool stallFound_ = false;
         for (i32 dir_ = 0; dir_ < kFacingCount; ++dir_) {
             const Hex next_ = Neighbor(unit.m_Hex, dir_);
             if (!context.Contains(next_) || !context.m_Rules.IsPassable(context.TerrainAt(next_)))
                 continue;
-            if (OccupiedByOwnOrVisible(context, next_, unit.m_Id))
+            if (Claimed(claimed, next_) || OccupiedByOwnOrVisible(context, next_, unit.m_Id))
                 continue;
-            const i32 dist_ = Distance(next_, dest_);
-            if (dist_ < bestDist_ ||
-                (dist_ == bestDist_ &&
-                 (next_.m_Q < best_.m_Q || (next_.m_Q == best_.m_Q && next_.m_R < best_.m_R)))) {
-                best_ = next_;
-                bestDist_ = dist_;
+            if (!stallFound_ || BetterHex(next_, stall_, unit.m_Hex, best_)) {
+                stall_ = next_;
+                stallFound_ = true;
             }
         }
-        dest_ = best_;
+        if (stallFound_)
+            best_ = stall_;
     }
-    if (preset.m_PreferCover) {
-        const TerrainRules* here_ = context.m_Rules.FindTerrain(context.TerrainAt(unit.m_Hex));
-        const i32 hereCover_ = here_ == nullptr ? 10000 : here_->m_CoverBp;
-        Hex cover_ = dest_;
+
+    if (preset.m_PreferCover && brigadeKind != BrigadeOrderKind::HoldReserve) {
+        Hex cover_ = best_;
         i32 bestCover_ = 10000;
+        const TerrainRules* here_ = context.m_Rules.FindTerrain(context.TerrainAt(best_));
+        if (here_ != nullptr)
+            bestCover_ = here_->m_CoverBp;
         for (i32 dir_ = 0; dir_ < kFacingCount; ++dir_) {
-            const Hex next_ = Neighbor(dest_, dir_);
+            const Hex next_ = Neighbor(best_, dir_);
             if (!context.Contains(next_) || !context.m_Rules.IsPassable(context.TerrainAt(next_)))
                 continue;
-            const TerrainRules* terrain_ = context.m_Rules.FindTerrain(context.TerrainAt(next_));
-            if (terrain_ == nullptr)
+            if (Claimed(claimed, next_) || OccupiedByOwnOrVisible(context, next_, unit.m_Id))
                 continue;
-            if (terrain_->m_CoverBp < bestCover_ &&
-                !OccupiedByOwnOrVisible(context, next_, unit.m_Id)) {
+            const TerrainRules* terrain_ = context.m_Rules.FindTerrain(context.TerrainAt(next_));
+            if (terrain_ != nullptr && terrain_->m_CoverBp < bestCover_) {
                 bestCover_ = terrain_->m_CoverBp;
                 cover_ = next_;
             }
         }
-        if (bestCover_ < hereCover_ && ScaleWeight(preset, preset.m_CoverWeight, 50) > 0)
-            dest_ = cover_;
+        best_ = cover_;
     }
-    return dest_;
+
+    claimed.push_back(best_);
+    return best_;
 }
 
 void PushOrder(OrderSet& orders, const UnitOrder& order, i32 maxActions)
@@ -266,14 +307,19 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
         order_.m_Objective = brigade_.m_Objective.m_Q == 0 && brigade_.m_Objective.m_R == 0
                                  ? context.m_Objective.m_Hex
                                  : brigade_.m_Objective;
-        if (brigade_.m_Stance == "defend")
-            order_.m_Kind = BrigadeOrderKind::Defend;
-        else
-            order_.m_Kind = BrigadeOrderKind::Advance;
-        if (m_Preset.m_ReserveUntilContact && brigadeIndex_ > 0 && !contact_)
-            order_.m_Kind = BrigadeOrderKind::HoldReserve;
-        if (brigade_.m_Stance == "withdraw")
-            order_.m_Kind = BrigadeOrderKind::Withdraw;
+        if (brigade_.m_HasExplicitOrder) {
+            order_.m_Kind = brigade_.m_OrderKind;
+            order_.m_Objective = brigade_.m_Objective;
+        } else {
+            if (brigade_.m_Stance == "defend")
+                order_.m_Kind = BrigadeOrderKind::Defend;
+            else
+                order_.m_Kind = BrigadeOrderKind::Advance;
+            if (m_Preset.m_ReserveUntilContact && brigadeIndex_ > 0 && !contact_)
+                order_.m_Kind = BrigadeOrderKind::HoldReserve;
+            if (brigade_.m_Stance == "withdraw")
+                order_.m_Kind = BrigadeOrderKind::Withdraw;
+        }
         plan_.m_Orders.m_BrigadeOrders.push_back(order_);
         Log(plan_.m_Log, 0, brigade_.m_Id, OrderKind::Hold,
             std::string("brigade ") + BrigadeOrderKindName(order_.m_Kind));
@@ -286,6 +332,7 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
               [](const OwnUnitView& a, const OwnUnitView& b) { return a.m_Id < b.m_Id; });
 
     std::map<i32, i32> brigadeSlot_;
+    std::vector<Hex> claimed_;
     for (const OwnUnitView& unit_ : units_) {
         if (unit_.m_Routed) {
             Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Hold,
@@ -300,8 +347,10 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
         if (brigade_ != nullptr) {
             objective_ = brigade_->m_Objective;
             for (const BrigadeOrder& order_ : plan_.m_Orders.m_BrigadeOrders) {
-                if (order_.m_BrigadeId == brigade_->m_Id)
+                if (order_.m_BrigadeId == brigade_->m_Id) {
                     brigadeKind_ = order_.m_Kind;
+                    objective_ = order_.m_Objective;
+                }
             }
         }
         const i32 slot_ = brigadeSlot_[unit_.m_Brigade]++;
@@ -397,13 +446,16 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
         }
 
         Hex dest_ = objective_;
-        if (brigadeKind_ == BrigadeOrderKind::HoldReserve)
-            dest_ = unit_.m_Hex;
-        else if (brigadeKind_ == BrigadeOrderKind::Defend)
-            dest_ = objective_;
-        else if (brigadeKind_ == BrigadeOrderKind::Withdraw)
+        if (brigadeKind_ == BrigadeOrderKind::Withdraw)
             dest_ = NearestRetreatHex(context, unit_.m_Hex);
-        dest_ = AssignedDestination(context, m_Preset, unit_, dest_, slot_);
+        dest_ = ClaimDestination(context, m_Preset, unit_, dest_, brigadeKind_, slot_, claimed_);
+        if (brigadeKind_ == BrigadeOrderKind::HoldReserve) {
+            PushOrder(plan_.m_Orders, MakeKind(unit_.m_Id, OrderKind::Hold),
+                      context.m_Rules.m_MaxActionsPerUnit);
+            Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Hold,
+                unit_.m_Stalled ? "reserve holds after stall" : "reserve holds position");
+            continue;
+        }
 
         if (unit_.m_Type == UnitType::Artillery && unit_.m_Formation != Formation::Limbered) {
             UnitOrder form_ = MakeKind(unit_.m_Id, OrderKind::Form);
@@ -427,7 +479,8 @@ AiPlan TacticalAi::Plan(const PlanningContext& context) const
                 move_.m_Path = path_.m_Hexes;
                 PushOrder(plan_.m_Orders, move_, context.m_Rules.m_MaxActionsPerUnit);
                 Log(plan_.m_Log, unit_.m_Id, unit_.m_Brigade, OrderKind::Move,
-                    "advance toward assigned hex");
+                    unit_.m_Stalled ? "reroute after stall toward assigned hex"
+                                    : "advance toward assigned hex");
                 continue;
             }
         }

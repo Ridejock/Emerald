@@ -9,6 +9,7 @@
 
 #include <set>
 #include <string>
+#include <utility>
 
 using namespace NationUnborn;
 
@@ -248,4 +249,170 @@ TEST(T25_DelegationRejectsHiddenTargetsAndDoesNotDuplicateOverrides)
             CHECK(order_.m_Kind == OrderKind::Move);
     }
     CHECK(moves_ == 1);
+}
+
+TEST(M4_01_DistinctDestinationsReserveAndStall)
+{
+    Battle battle_(BattleState{});
+    if (!StartSynthetic(battle_))
+        return;
+    AiProfile profile_;
+    const AiLoadResult loaded_ = LoadAiFromFile(DefaultAiPath());
+    CHECK(loaded_.m_Ok);
+    if (!loaded_.m_Ok)
+        return;
+    profile_ = loaded_.m_Profile;
+
+    TacticalAi coordinated_(profile_.m_Coordinated);
+    const AiPlan plan_ = coordinated_.Plan(MakePlanningContext(battle_, 1));
+    std::set<std::pair<i32, i32>> dests_;
+    i32 moveCount_ = 0;
+    bool reserveHeld_ = true;
+    for (const UnitOrder& order_ : plan_.m_Orders.m_Orders) {
+        if (order_.m_Kind != OrderKind::Move)
+            continue;
+        moveCount_ += 1;
+        dests_.insert({order_.m_Destination.m_Q, order_.m_Destination.m_R});
+        const OwnUnitView* own_ = battle_.GetView(1).FindOwn(order_.m_UnitId);
+        if (own_ != nullptr && own_->m_Brigade == 12)
+            reserveHeld_ = false;
+    }
+    CHECK(moveCount_ >= 2);
+    CHECK(static_cast<i32>(dests_.size()) == moveCount_);
+    bool sawReserve_ = false;
+    for (const BrigadeOrder& order_ : plan_.m_Orders.m_BrigadeOrders) {
+        if (order_.m_BrigadeId == 12) {
+            CHECK(order_.m_Kind == BrigadeOrderKind::HoldReserve);
+            sawReserve_ = true;
+        }
+    }
+    CHECK(sawReserve_);
+    CHECK(reserveHeld_);
+
+    Battle stall_(BattleState{});
+    const RulesLoadResult rules_ = LoadRulesFromFile(DefaultRulesPath());
+    const ScenarioLoadResult scenario_ =
+        LoadScenarioFromFile(DefaultScenarioPath(), rules_.m_Rules);
+    CHECK(rules_.m_Ok && scenario_.m_Ok);
+    if (!rules_.m_Ok || !scenario_.m_Ok)
+        return;
+    Scenario custom_ = scenario_.m_Scenario;
+    custom_.m_Units.clear();
+    auto make_ = [](i32 id, i32 side, i32 brigade, Hex hex, i32 facing) {
+        UnitDef unit_;
+        unit_.m_Id = id;
+        unit_.m_Side = side;
+        unit_.m_Brigade = brigade;
+        unit_.m_Type = UnitType::Infantry;
+        unit_.m_Hex = hex;
+        unit_.m_Facing = facing;
+        unit_.m_Formation = Formation::Column;
+        unit_.m_Strength = 220;
+        unit_.m_Morale = 75;
+        unit_.m_Cohesion = 80;
+        unit_.m_Discipline = 70;
+        unit_.m_Experience = 40;
+        unit_.m_Ammo = 20;
+        unit_.m_Leadership = 60;
+        return unit_;
+    };
+    custom_.m_Units = {make_(101, 1, 11, Hex{5, 5}, 0), make_(102, 1, 11, Hex{6, 5}, 0),
+                       make_(201, 2, 21, Hex{20, 5}, 3)};
+    custom_.m_ContentHash = ComputeScenarioHash(custom_);
+    const BattleLoadResult state_ = CreateInitialBattleState(rules_.m_Rules, custom_);
+    CHECK(state_.m_Ok);
+    if (!state_.m_Ok)
+        return;
+    stall_ = Battle(state_.m_State);
+    CHECK(stall_.SetDraftOrders(MakeSideOrders(1, 0, {MakeMove(101, Hex{6, 5}), MakeHold(102)}))
+              .m_Ok);
+    CHECK(stall_.SetDraftOrders(MakeSideOrders(2, 0, {MakeHold(201)})).m_Ok);
+    CHECK(stall_.CommitSide(1));
+    CHECK(stall_.CommitSide(2));
+    stall_.RunUntilPlanningOrEnd();
+    const UnitState* stalled_ = stall_.State().FindUnit(101);
+    CHECK(stalled_ != nullptr);
+    if (stalled_ != nullptr)
+        CHECK(stalled_->m_Stalled);
+    const FactionView view_ = stall_.GetView(1);
+    CHECK(view_.FindOwn(101) != nullptr);
+    if (view_.FindOwn(101) != nullptr)
+        CHECK(view_.FindOwn(101)->m_Stalled);
+}
+
+TEST(M4_02_BrigadeAuthorityOverrideAndUnfinishedOrderChange)
+{
+    Battle battle_(BattleState{});
+    if (!StartSynthetic(battle_))
+        return;
+    AiProfile profile_;
+    const AiLoadResult loaded_ = LoadAiFromFile(DefaultAiPath());
+    CHECK(loaded_.m_Ok);
+    if (!loaded_.m_Ok)
+        return;
+
+    ManualController manual_(1, TacticalAi(loaded_.m_Profile.m_Basic));
+    OrderSet brigadeOnly_;
+    brigadeOnly_.m_Side = 1;
+    brigadeOnly_.m_Turn = 0;
+    brigadeOnly_.m_Revision = 1;
+    BrigadeOrder brigade_;
+    brigade_.m_BrigadeId = 11;
+    brigade_.m_Kind = BrigadeOrderKind::Advance;
+    brigade_.m_Objective = Hex{8, 4};
+    brigadeOnly_.m_BrigadeOrders.push_back(brigade_);
+    manual_.SetManualOrders(brigadeOnly_);
+    const OrderSet planned_ = manual_.Plan(battle_);
+    bool sawNewObjective_ = false;
+    for (const UnitOrder& order_ : planned_.m_Orders) {
+        const OwnUnitView* own_ = battle_.GetView(1).FindOwn(order_.m_UnitId);
+        if (own_ == nullptr || own_->m_Brigade != 11 || order_.m_Kind != OrderKind::Move)
+            continue;
+        if (order_.m_Destination.m_R <= 6)
+            sawNewObjective_ = true;
+    }
+    CHECK(sawNewObjective_);
+
+    OrderSet mixed_ = brigadeOnly_;
+    mixed_.m_Orders.push_back(MakeMove(101, Hex{3, 6}));
+    manual_.SetManualOrders(mixed_);
+    const OrderSet overridden_ = manual_.Plan(battle_);
+    i32 move101_ = 0;
+    for (const UnitOrder& order_ : overridden_.m_Orders) {
+        if (order_.m_UnitId == 101) {
+            CHECK(order_.m_Kind == OrderKind::Move);
+            CHECK((order_.m_Destination == Hex{3, 6}));
+            move101_ += 1;
+        }
+    }
+    CHECK(move101_ == 1);
+
+    Battle moving_(BattleState{});
+    if (!StartSynthetic(moving_))
+        return;
+    CHECK(moving_.SetDraftOrders(MakeSideOrders(1, 0, {MakeMove(101, Hex{12, 6})})).m_Ok);
+    CHECK(moving_.SetDraftOrders(MakeSideOrders(2, 0, {MakeHold(201)})).m_Ok);
+    CHECK(moving_.CommitSide(1));
+    CHECK(moving_.CommitSide(2));
+    moving_.RunUntilPlanningOrEnd();
+    const UnitState* before_ = moving_.State().FindUnit(101);
+    CHECK(before_ != nullptr);
+    if (before_ == nullptr)
+        return;
+    CHECK((before_->m_Hex != Hex{12, 6}));
+    CHECK(moving_.SetDraftOrders(MakeSideOrders(1, 1, {MakeMove(101, Hex{4, 10})})).m_Ok);
+    CHECK(moving_.SetDraftOrders(MakeSideOrders(2, 1, {MakeHold(201)})).m_Ok);
+    CHECK(moving_.CommitSide(1));
+    CHECK(moving_.CommitSide(2));
+    const UnitState* afterCommit_ = moving_.State().FindUnit(101);
+    CHECK(afterCommit_ != nullptr);
+    if (afterCommit_ != nullptr) {
+        CHECK(!afterCommit_->m_Orders.empty());
+        if (!afterCommit_->m_Orders.empty()) {
+            CHECK(afterCommit_->m_Orders.front().m_Kind == OrderKind::Move);
+            CHECK((afterCommit_->m_Orders.front().m_Destination == Hex{4, 10}));
+        }
+        if (!afterCommit_->m_Path.empty())
+            CHECK((afterCommit_->m_Path.back() != Hex{12, 6}));
+    }
 }

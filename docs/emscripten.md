@@ -8,7 +8,7 @@ against the SDL version Emerald pins, and what blocks a web build.
 ## What was checked
 
 Emerald renders only through SDL GPU (`SDL_CreateGPUDevice` and the rest of `Emerald::Renderer`).
-The dependency is SDL **3.4.16** (`release-3.4.16`, URL + SHA256 in `cmake/Dependencies.cmake`).
+The dependency is SDL **3.4.22** (`release-3.4.22`, URL + SHA256 in `cmake/Dependencies.cmake`).
 
 That tag's GPU sources are three backends and nothing else:
 
@@ -24,7 +24,7 @@ That tag's GPU sources are three backends and nothing else:
 - `SDL_GPU_SHADERFORMAT_MSL` and `SDL_GPU_SHADERFORMAT_METALLIB` (Metal)
 
 There is no WebGPU backend and no `SDL_GPU_SHADERFORMAT_WGSL` (or any other web format) in this
-release. A WebGPU SDL GPU backend has been proposed upstream and is not in 3.4.16:
+release. A WebGPU SDL GPU backend has been proposed upstream and is not in 3.4.22:
 
 - [SDL pull request #12046](https://github.com/libsdl-org/SDL/pull/12046) (earlier WebGPU backend, not merged)
 - [SDL pull request #16020](https://github.com/libsdl-org/SDL/pull/16020) (experimental WebGPU backend, not merged)

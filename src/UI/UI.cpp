@@ -1057,6 +1057,17 @@ void Ui::PromptBar()
 
 // --- Drawing ---
 
+bool Ui::IsPointerOver(const Vec2& pos) const
+{
+    for (const UiItem& item : m_Items) {
+        if (!item.Shown)
+            continue;
+        if (item.Rect.Contains(pos))
+            return true;
+    }
+    return false;
+}
+
 void Ui::Draw(Renderer2D& r, const Font& font) const
 {
     const UiStyle& s = *m_Style;

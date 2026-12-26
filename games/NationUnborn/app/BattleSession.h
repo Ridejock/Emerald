@@ -1,0 +1,98 @@
+#pragma once
+
+// Zero-SDL playable battle session. The Emerald adapter and T21 tests submit
+// orders through this path so interactive, delegated, and headless runners share
+// one simulation. Rendering never mutates battle state.
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "NationUnborn/AiProfile.h"
+#include "NationUnborn/Battle.h"
+#include "NationUnborn/Controller.h"
+#include "NationUnborn/Orders.h"
+#include "NationUnborn/Replay.h"
+#include "NationUnborn/Report.h"
+#include "NationUnborn/Types.h"
+
+namespace NationUnborn {
+
+enum class SessionFixture : u8 { Synthetic, Playtest };
+
+struct SessionLoadOptions {
+    std::string m_ContentRoot;
+    SessionFixture m_Fixture = SessionFixture::Playtest;
+    i32 m_PlayerSide = 1;
+    bool m_PlayerDelegated = false;
+    std::string m_PlayerPreset = "basic";
+    std::string m_OpponentPreset = "coordinated";
+    u64 m_Seed = 0;
+    bool m_HasSeed = false;
+};
+
+class BattleSession {
+public:
+    [[nodiscard]] bool Load(const SessionLoadOptions& options, std::string& error);
+    [[nodiscard]] bool IsLoaded() const { return m_Battle != nullptr; }
+
+    [[nodiscard]] Battle& GetBattle() { return *m_Battle; }
+    [[nodiscard]] const Battle& GetBattle() const { return *m_Battle; }
+    [[nodiscard]] i32 PlayerSide() const { return m_PlayerSide; }
+    [[nodiscard]] i32 OpponentSide() const { return m_OpponentSide; }
+    [[nodiscard]] bool PlayerDelegated() const { return m_PlayerDelegated; }
+    void SetPlayerDelegated(bool delegated) { m_PlayerDelegated = delegated; }
+
+    [[nodiscard]] FactionView PlayerView() const;
+    [[nodiscard]] const OrderSet& Draft() const { return m_Draft; }
+    [[nodiscard]] bool HasPlayerOrders() const;
+    void ClearDraft();
+    void CancelUnitOrders(i32 unitId);
+    [[nodiscard]] OrderValidation QueueUnitOrder(const UnitOrder& order);
+    [[nodiscard]] OrderValidation QueueBrigadeOrder(const BrigadeOrder& order);
+    [[nodiscard]] PathResult PreviewMove(i32 unitId, Hex dest) const;
+    [[nodiscard]] i32 EstimateMoveTicks(i32 unitId, const PathResult& path) const;
+
+    // Commits the player's draft (merged with delegation) and the opposing AI,
+    // then resolves the turn. Empty player drafts require `confirmUnset`.
+    [[nodiscard]] bool CommitPlanning(bool confirmUnset, std::string& error);
+    [[nodiscard]] bool StepResolutionTick(std::string& error);
+    void ResolveImmediately();
+
+    [[nodiscard]] bool ApplyCommittedTrace(const std::vector<CommittedTurn>& turns,
+                                           std::string& error);
+    [[nodiscard]] bool RunDelegatedToEnd(std::string& error);
+
+    [[nodiscard]] ContentHash Hash() const;
+    [[nodiscard]] BattleReport Report() const;
+    [[nodiscard]] ReplayFile MakeReplayFile() const;
+    [[nodiscard]] bool SaveReplay(const std::string& path, std::string& error) const;
+    [[nodiscard]] bool LoadReplay(const std::string& path, std::string& error);
+
+    [[nodiscard]] const RulesProfile& Rules() const { return m_Rules; }
+    [[nodiscard]] const Scenario& ScenarioDef() const { return m_Scenario; }
+    [[nodiscard]] const std::string& LastError() const { return m_LastError; }
+    [[nodiscard]] const std::vector<std::string>& Timeline() const { return m_Timeline; }
+
+private:
+    void RebuildDraftHeader();
+    void PushTimeline(const BattleEvent& event);
+    [[nodiscard]] OrderSet BuildPlayerOrders();
+    [[nodiscard]] const AiPreset* FindPreset(const std::string& name) const;
+
+    SessionLoadOptions m_Options{};
+    RulesProfile m_Rules{};
+    Scenario m_Scenario{};
+    AiProfile m_Ai{};
+    std::unique_ptr<Battle> m_Battle;
+    i32 m_PlayerSide = 1;
+    i32 m_OpponentSide = 2;
+    bool m_PlayerDelegated = false;
+    OrderSet m_Draft{};
+    std::string m_LastError;
+    std::vector<std::string> m_Timeline;
+    std::size_t m_SeenEvents = 0;
+};
+
+} // namespace NationUnborn

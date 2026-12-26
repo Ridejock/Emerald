@@ -3,9 +3,9 @@
 #include <optional>
 
 #include "Emerald/Core/Defines.h"
-#include "Emerald/Renderer/Gpu.h"
 #include "Emerald/Math/Mat4.h"
 #include "Emerald/Math/Vec2.h"
+#include "Emerald/Renderer/Gpu.h"
 
 namespace Emerald {
 
@@ -66,6 +66,8 @@ public:
     [[nodiscard]] Vec2 GetPosition() const { return m_Position; }
     void SetZoom(f32 zoom); // > 1 magnifies; clamped to [0.01, 100]
     [[nodiscard]] f32 GetZoom() const { return m_Zoom; }
+    // Sets zoom so the world point currently under `pixel` stays under that pixel.
+    void ZoomAtScreenPoint(f32 newZoom, const Vec2& pixel);
     void SetRotation(f32 radians) { m_Rotation = radians; }
     [[nodiscard]] f32 GetRotation() const { return m_Rotation; }
     void SetViewSize(const Vec2& size); // world units visible at zoom 1

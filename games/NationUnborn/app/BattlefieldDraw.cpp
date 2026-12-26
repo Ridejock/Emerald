@@ -1,0 +1,235 @@
+#include "BattlefieldDraw.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "NationUnborn/Types.h"
+
+namespace NationUnborn {
+
+namespace {
+
+constexpr f32 kSqrt3 = 1.7320508075688772f;
+
+Emerald::Vec2 ToEmerald(WorldPos world)
+{
+    return {world.m_X, world.m_Y};
+}
+
+Emerald::Vec4 TerrainColor(Terrain terrain, bool visible)
+{
+    Emerald::Vec4 color_{0.45f, 0.52f, 0.38f, 1.0f};
+    switch (terrain) {
+    case Terrain::Road:
+        color_ = {0.62f, 0.54f, 0.38f, 1.0f};
+        break;
+    case Terrain::Open:
+        color_ = {0.50f, 0.60f, 0.36f, 1.0f};
+        break;
+    case Terrain::Woods:
+        color_ = {0.22f, 0.40f, 0.24f, 1.0f};
+        break;
+    case Terrain::Hill:
+        color_ = {0.58f, 0.50f, 0.32f, 1.0f};
+        break;
+    case Terrain::Water:
+        color_ = {0.22f, 0.38f, 0.58f, 1.0f};
+        break;
+    }
+    if (!visible) {
+        color_.x *= 0.35f;
+        color_.y *= 0.35f;
+        color_.z *= 0.40f;
+    }
+    return color_;
+}
+
+Emerald::Vec4 SideColor(i32 side)
+{
+    if (side == 1)
+        return {0.25f, 0.45f, 0.85f, 1.0f};
+    return {0.82f, 0.22f, 0.22f, 1.0f};
+}
+
+f32 FacingRadians(i32 facing)
+{
+    // Direction 0 is east. Pointy-top neighbor 0 is +X.
+    const WorldPos a_ = HexToWorld(Hex{0, 0}, 1.0f);
+    const WorldPos b_ = HexToWorld(Neighbor(Hex{0, 0}, WrapFacing(facing)), 1.0f);
+    return std::atan2(b_.m_Y - a_.m_Y, b_.m_X - a_.m_X);
+}
+
+void DrawSoldier(Emerald::Renderer2D& renderer, Emerald::Vec2 pos, Emerald::Vec4 color, f32 size)
+{
+    renderer.FillRect(pos - Emerald::Vec2(size * 0.5f, size * 0.5f), {size, size}, color);
+}
+
+void DrawFormationGlyph(Emerald::Renderer2D& renderer, Emerald::Vec2 center, i32 facing,
+                        Formation formation, i32 strength, Emerald::Vec4 color, bool routed)
+{
+    const f32 angle_ = FacingRadians(facing);
+    const f32 c_ = std::cos(angle_);
+    const f32 s_ = std::sin(angle_);
+    const auto place_ = [&](f32 lx, f32 ly) {
+        return Emerald::Vec2{center.x + lx * c_ - ly * s_, center.y + lx * s_ + ly * c_};
+    };
+    Emerald::Vec4 tint_ = color;
+    if (routed)
+        tint_ = {0.55f, 0.55f, 0.55f, 1.0f};
+    const i32 dots_ = std::max(3, std::min(12, strength / 20));
+    if (formation == Formation::Column || formation == Formation::Limbered) {
+        for (i32 i_ = 0; i_ < dots_; ++i_) {
+            const f32 ly_ = (static_cast<f32>(i_) - static_cast<f32>(dots_ - 1) * 0.5f) * 3.2f;
+            DrawSoldier(renderer, place_(0.0f, ly_), tint_, 3.0f);
+        }
+    } else if (formation == Formation::Deployed) {
+        renderer.FillRect(center - Emerald::Vec2(10.0f, 4.0f), {20.0f, 8.0f}, tint_);
+        renderer.DrawLine(place_(-12.0f, 0.0f), place_(14.0f, 0.0f), {0.1f, 0.1f, 0.1f, 1.0f});
+    } else {
+        for (i32 i_ = 0; i_ < dots_; ++i_) {
+            const f32 lx_ = (static_cast<f32>(i_) - static_cast<f32>(dots_ - 1) * 0.5f) * 3.2f;
+            DrawSoldier(renderer, place_(lx_, 0.0f), tint_, 3.0f);
+        }
+    }
+    const Emerald::Vec2 tip_ = place_(16.0f, 0.0f);
+    renderer.DrawLine(center, tip_, {1.0f, 1.0f, 1.0f, 0.9f});
+}
+
+} // namespace
+
+Emerald::Image MakeHexFillImage(i32 sizePx)
+{
+    Emerald::Image image_;
+    image_.Width = sizePx;
+    image_.Height = sizePx;
+    image_.Pixels.assign(static_cast<usize>(sizePx) * static_cast<usize>(sizePx) * 4u, 0);
+    const f32 cx_ = static_cast<f32>(sizePx) * 0.5f;
+    const f32 cy_ = static_cast<f32>(sizePx) * 0.5f;
+    const f32 radius_ = static_cast<f32>(sizePx) * 0.48f;
+    for (i32 y_ = 0; y_ < sizePx; ++y_) {
+        for (i32 x_ = 0; x_ < sizePx; ++x_) {
+            const f32 dx_ = (static_cast<f32>(x_) + 0.5f - cx_) / radius_;
+            const f32 dy_ = (static_cast<f32>(y_) + 0.5f - cy_) / radius_;
+            // Pointy-top hex in unit space: |x| <= sqrt(3)/2 and |x|/sqrt(3) + |y| <= 1.
+            const bool inside_ = std::fabs(dx_) <= (kSqrt3 * 0.5f) &&
+                                 (std::fabs(dx_) / kSqrt3 + std::fabs(dy_) <= 1.0f);
+            if (!inside_)
+                continue;
+            const usize i_ =
+                (static_cast<usize>(y_) * static_cast<usize>(sizePx) + static_cast<usize>(x_)) * 4u;
+            image_.Pixels[i_] = 255;
+            image_.Pixels[i_ + 1] = 255;
+            image_.Pixels[i_ + 2] = 255;
+            image_.Pixels[i_ + 3] = 255;
+        }
+    }
+    return image_;
+}
+
+std::vector<Emerald::Vec2> HexCorners(Hex hex, f32 spacing)
+{
+    const WorldPos center_ = HexToWorld(hex, spacing);
+    const f32 size_ = spacing / kSqrt3;
+    std::vector<Emerald::Vec2> corners_;
+    corners_.reserve(6);
+    for (i32 i_ = 0; i_ < 6; ++i_) {
+        const f32 angle_ = (3.14159265f / 180.0f) * (60.0f * static_cast<f32>(i_) - 30.0f);
+        corners_.emplace_back(center_.m_X + size_ * std::cos(angle_),
+                              center_.m_Y + size_ * std::sin(angle_));
+    }
+    return corners_;
+}
+
+void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSprite,
+                     const Battle& battle, const FactionView& view,
+                     const BattlefieldViewOptions& options)
+{
+    const Scenario& scenario_ = battle.State().GetScenario();
+    const f32 spacing_ = kHexWorldSpacing;
+    const f32 hexSize_ = spacing_ / kSqrt3 * 2.0f;
+    const ObjectiveDef& objective_ = battle.State().GetObjective();
+    const bool revealAll_ = battle.GetPhase() == BattlePhase::Finished;
+
+    for (i32 r_ = 0; r_ < scenario_.m_Height; ++r_) {
+        for (i32 q_ = 0; q_ < scenario_.m_Width; ++q_) {
+            const Hex hex_{q_, r_};
+            const bool visible_ = revealAll_ || view.SeesHex(hex_);
+            const Emerald::Vec2 center_ = ToEmerald(HexToWorld(hex_, spacing_));
+            renderer.DrawSprite(hexSprite, center_,
+                                {.Size = {hexSize_, hexSize_},
+                                 .Tint = TerrainColor(scenario_.TerrainAt(hex_), visible_)});
+            if (options.m_ShowGrid) {
+                const std::vector<Emerald::Vec2> corners_ = HexCorners(hex_, spacing_);
+                renderer.DrawPolygon(corners_, {0.08f, 0.10f, 0.08f, 0.85f});
+            }
+            if (hex_ == objective_.m_Hex) {
+                renderer.DrawCircle(center_, spacing_ * 0.28f, {0.95f, 0.82f, 0.20f, 1.0f}, 16);
+            }
+        }
+    }
+
+    for (const Hex hex_ : options.m_PathPreview) {
+        const Emerald::Vec2 center_ = ToEmerald(HexToWorld(hex_, spacing_));
+        renderer.DrawCircle(center_, 5.0f, {0.95f, 0.95f, 0.35f, 1.0f}, 10);
+    }
+    if (options.m_HasPathDest) {
+        renderer.DrawCircle(ToEmerald(HexToWorld(options.m_PathDest, spacing_)), spacing_ * 0.22f,
+                            {0.95f, 0.90f, 0.20f, 1.0f}, 14);
+    }
+    if (options.m_HasHover && scenario_.Contains(options.m_HoverHex)) {
+        renderer.DrawPolygon(HexCorners(options.m_HoverHex, spacing_), {1.0f, 1.0f, 1.0f, 0.9f});
+    }
+
+    for (const RememberedContact& contact_ : view.m_Remembered) {
+        if (view.FindVisibleEnemy(contact_.m_Id) != nullptr)
+            continue;
+        const Emerald::Vec2 center_ = ToEmerald(HexToWorld(contact_.m_LastHex, spacing_));
+        renderer.DrawCircle(center_, 8.0f, {0.7f, 0.7f, 0.7f, 0.7f}, 12);
+    }
+
+    auto drawUnit_ = [&](i32 id, i32 side, Hex hex, i32 facing, Formation formation, i32 strength,
+                         bool routed, bool own) {
+        const Emerald::Vec2 center_ = ToEmerald(HexToWorld(hex, spacing_));
+        DrawFormationGlyph(renderer, center_, facing, formation, strength, SideColor(side), routed);
+        if (options.m_ShowFacing) {
+            const WorldPos tipWorld_ = HexToWorld(Neighbor(hex, facing), spacing_);
+            const Emerald::Vec2 tip_ = ToEmerald(tipWorld_);
+            renderer.DrawLine(center_, center_ + (tip_ - center_) * 0.45f, SideColor(side));
+        }
+        if (options.m_ShowCounters) {
+            const Emerald::Vec4 fill_ = own ? Emerald::Vec4{0.08f, 0.10f, 0.16f, 0.85f}
+                                            : Emerald::Vec4{0.16f, 0.08f, 0.08f, 0.85f};
+            renderer.FillPanel(center_ + Emerald::Vec2(-16.0f, 12.0f), {32.0f, 12.0f}, fill_,
+                               SideColor(side));
+        }
+        if (id == options.m_SelectedUnit)
+            renderer.DrawCircle(center_, spacing_ * 0.38f, {1.0f, 1.0f, 0.4f, 1.0f}, 18);
+        if (routed)
+            renderer.DrawCircle(center_, spacing_ * 0.42f, {0.9f, 0.3f, 0.3f, 0.9f}, 14);
+    };
+
+    for (const OwnUnitView& unit_ : view.m_OwnUnits) {
+        const UnitState* live_ = battle.State().FindUnit(unit_.m_Id);
+        if (live_ != nullptr && (live_->m_Withdrawn || live_->m_Destroyed))
+            continue;
+        drawUnit_(unit_.m_Id, unit_.m_Side, unit_.m_Hex, unit_.m_Facing, unit_.m_Formation,
+                  unit_.m_Strength, unit_.m_Routed, true);
+    }
+    if (revealAll_) {
+        for (const UnitState& unit_ : battle.State().GetUnits()) {
+            if (unit_.m_Withdrawn || unit_.m_Destroyed || unit_.m_Surrendered)
+                continue;
+            if (unit_.m_Side == view.m_Side)
+                continue;
+            drawUnit_(unit_.m_Id, unit_.m_Side, unit_.m_Hex, unit_.m_Facing, unit_.m_Formation,
+                      unit_.m_Strength, unit_.m_Routed, false);
+        }
+    } else {
+        for (const VisibleEnemyView& enemy_ : view.m_VisibleEnemies) {
+            drawUnit_(enemy_.m_Id, enemy_.m_Side, enemy_.m_Hex, enemy_.m_Facing, enemy_.m_Formation,
+                      80, false, false);
+        }
+    }
+}
+
+} // namespace NationUnborn

@@ -176,6 +176,7 @@ int main(int argc, char** argv)
             std::cerr << "failed to load scenario\n";
             return 1;
         }
+        ApplyScenarioObjectiveHold(rules_.m_Rules, scenario_.m_Scenario);
         const ReplayRunResult ran_ =
             ReplayBattle(rules_.m_Rules, scenario_.m_Scenario, replay_.m_Replay);
         if (!ran_.m_Ok) {
@@ -199,6 +200,7 @@ int main(int argc, char** argv)
         scenario_.m_Scenario.m_Objective.m_HoldTurns = options_.m_HoldTurns;
         scenario_.m_Scenario.m_ContentHash = ComputeScenarioHash(scenario_.m_Scenario);
     }
+    ApplyScenarioObjectiveHold(rules_.m_Rules, scenario_.m_Scenario);
     if (options_.m_Stress) {
         scenario_.m_Scenario = MakeStressScenario(scenario_.m_Scenario);
         rules_.m_Rules.m_Objective.m_HoldTurns = 99;

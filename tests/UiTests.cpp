@@ -748,6 +748,19 @@ TEST(UiPopupFadesWithTheStyleTimes)
         CHECK(panel->Alpha == 1.0f);
 }
 
+TEST(UiIsPointerOverPanelsAndWidgets)
+{
+    Ui ui;
+    Frame(ui, [&] {
+        ui.BeginPanel("HUD", {.Position = {20.0f, 20.0f}, .Width = 160.0f});
+        ui.Button("Hold");
+        ui.EndPanel();
+    });
+    CHECK(ui.IsPointerOver({40.0f, 40.0f}));
+    CHECK(!ui.IsPointerOver({400.0f, 300.0f}));
+    CHECK(!ui.IsPointerOver({0.0f, 0.0f}));
+}
+
 TEST(UiStyleLoadsFromJsonAndRejectsABadFile)
 {
     UiStyle style;

@@ -156,6 +156,60 @@ const char* EventKindName(EventKind kind)
         return "planning_started";
     case EventKind::OrderRejected:
         return "order_rejected";
+    case EventKind::VolleyFired:
+        return "volley_fired";
+    case EventKind::Casualties:
+        return "casualties";
+    case EventKind::ChargeResolved:
+        return "charge_resolved";
+    case EventKind::MoraleChanged:
+        return "morale_changed";
+    case EventKind::Routed:
+        return "routed";
+    case EventKind::Rallied:
+        return "rallied";
+    case EventKind::Withdrawn:
+        return "withdrawn";
+    case EventKind::Destroyed:
+        return "destroyed";
+    case EventKind::FatigueChanged:
+        return "fatigue_changed";
+    case EventKind::RallyProgress:
+        return "rally_progress";
+    case EventKind::ObjectiveHeld:
+        return "objective_held";
+    case EventKind::BattleEnded:
+        return "battle_ended";
+    }
+    return "";
+}
+
+const char* MoraleBandName(MoraleBand band)
+{
+    switch (band) {
+    case MoraleBand::Steady:
+        return "steady";
+    case MoraleBand::Shaken:
+        return "shaken";
+    case MoraleBand::Disordered:
+        return "disordered";
+    case MoraleBand::Breaking:
+        return "breaking";
+    case MoraleBand::Routed:
+        return "routed";
+    }
+    return "";
+}
+
+const char* BattleResultName(BattleResult result)
+{
+    switch (result) {
+    case BattleResult::None:
+        return "none";
+    case BattleResult::Win:
+        return "win";
+    case BattleResult::Draw:
+        return "draw";
     }
     return "";
 }

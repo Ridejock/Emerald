@@ -25,6 +25,15 @@ const FormationRules* RulesProfile::FindFormation(Formation formation) const
     return nullptr;
 }
 
+const WeaponRules* RulesProfile::FindWeapon(UnitType type, Formation formation) const
+{
+    for (const WeaponRules& row_ : m_Weapons) {
+        if (row_.m_UnitType == type && row_.m_Formation == formation)
+            return &row_;
+    }
+    return nullptr;
+}
+
 i32 RulesProfile::MoveCost(Terrain terrain) const
 {
     const TerrainRules* row_ = FindTerrain(terrain);

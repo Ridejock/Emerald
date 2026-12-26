@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "NationUnborn/Events.h"
 #include "NationUnborn/Hex.h"
 #include "NationUnborn/Orders.h"
 #include "NationUnborn/Types.h"
@@ -28,6 +29,8 @@ struct OwnUnitView {
     i32 m_Fatigue = 0;
     i32 m_Ammo = 0;
     bool m_Stalled = false;
+    bool m_Routed = false;
+    MoraleBand m_MoraleBand = MoraleBand::Steady;
     std::vector<UnitOrder> m_Orders;
 };
 
@@ -57,6 +60,7 @@ struct FactionView {
     std::vector<VisibleEnemyView> m_VisibleEnemies;
     std::vector<RememberedContact> m_Remembered;
     std::vector<Hex> m_VisibleHexes;
+    std::vector<BattleEvent> m_Events;
 
     [[nodiscard]] const OwnUnitView* FindOwn(i32 id) const;
     [[nodiscard]] const VisibleEnemyView* FindVisibleEnemy(i32 id) const;

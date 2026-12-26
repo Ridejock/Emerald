@@ -122,6 +122,7 @@ struct RulesProfile {
 
     [[nodiscard]] const TerrainRules* FindTerrain(Terrain terrain) const;
     [[nodiscard]] const FormationRules* FindFormation(Formation formation) const;
+    [[nodiscard]] const WeaponRules* FindWeapon(UnitType type, Formation formation) const;
     [[nodiscard]] i32 MoveCost(Terrain terrain) const;
     [[nodiscard]] bool IsPassable(Terrain terrain) const;
     [[nodiscard]] i32 MinPassableMoveCost() const;

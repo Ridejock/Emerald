@@ -1,49 +1,17 @@
 #include "NationUnborn/Battle.h"
 
+#include "BattleStateAccess.h"
+#include "NationUnborn/Combat.h"
 #include "NationUnborn/Hex.h"
 #include "NationUnborn/Movement.h"
+#include "NationUnborn/Report.h"
+#include "NationUnborn/Rng.h"
 
 #include <algorithm>
 #include <map>
 #include <utility>
 
 namespace NationUnborn {
-
-struct BattleStateAccess {
-    static std::vector<UnitState>& Units(BattleState& state) { return state.m_Units; }
-    static const std::vector<UnitState>& Units(const BattleState& state) { return state.m_Units; }
-    static std::vector<BrigadeState>& Brigades(BattleState& state) { return state.m_Brigades; }
-    static std::vector<BattleEvent>& Events(BattleState& state) { return state.m_Events; }
-    static i32& Turn(BattleState& state) { return state.m_Turn; }
-    static i32& Tick(BattleState& state) { return state.m_Tick; }
-    static BattlePhase& Phase(BattleState& state) { return state.m_Phase; }
-    static OrderSet& DraftA(BattleState& state) { return state.m_DraftA; }
-    static OrderSet& DraftB(BattleState& state) { return state.m_DraftB; }
-    static const OrderSet& DraftA(const BattleState& state) { return state.m_DraftA; }
-    static const OrderSet& DraftB(const BattleState& state) { return state.m_DraftB; }
-    static bool& HasDraftA(BattleState& state) { return state.m_HasDraftA; }
-    static bool& HasDraftB(BattleState& state) { return state.m_HasDraftB; }
-    static bool HasDraftA(const BattleState& state) { return state.m_HasDraftA; }
-    static bool HasDraftB(const BattleState& state) { return state.m_HasDraftB; }
-    static bool& CommittedA(BattleState& state) { return state.m_CommittedA; }
-    static bool& CommittedB(BattleState& state) { return state.m_CommittedB; }
-    static bool CommittedA(const BattleState& state) { return state.m_CommittedA; }
-    static bool CommittedB(const BattleState& state) { return state.m_CommittedB; }
-    static std::vector<RememberedContact>& MemoryA(BattleState& state) { return state.m_MemoryA; }
-    static std::vector<RememberedContact>& MemoryB(BattleState& state) { return state.m_MemoryB; }
-    static const std::vector<RememberedContact>& MemoryA(const BattleState& state)
-    {
-        return state.m_MemoryA;
-    }
-    static const std::vector<RememberedContact>& MemoryB(const BattleState& state)
-    {
-        return state.m_MemoryB;
-    }
-    static u64 Seed(const BattleState& state) { return state.m_Seed; }
-    static u64 RngState(const BattleState& state) { return state.m_RngState; }
-    static ContentHash RulesHash(const BattleState& state) { return state.m_RulesHash; }
-    static ContentHash ScenarioHash(const BattleState& state) { return state.m_ScenarioHash; }
-};
 
 namespace {
 
@@ -127,7 +95,7 @@ std::map<HexKey, i32> TickStartOccupancy(const BattleState& state)
 }
 
 void Emit(BattleState& state, std::vector<BattleEvent>& tickEvents, EventKind kind, i32 unitId,
-          i32 otherId, Hex hex, const std::string& code)
+          i32 otherId, Hex hex, const std::string& code, i32 amount = 0)
 {
     BattleEvent event_;
     event_.m_Kind = kind;
@@ -137,6 +105,7 @@ void Emit(BattleState& state, std::vector<BattleEvent>& tickEvents, EventKind ki
     event_.m_OtherId = otherId;
     event_.m_Hex = hex;
     event_.m_Code = code;
+    event_.m_Amount = amount;
     BattleStateAccess::Events(state).push_back(event_);
     tickEvents.push_back(event_);
 }
@@ -293,6 +262,9 @@ FactionView BuildView(const BattleState& state, i32 side)
             own_.m_Fatigue = unit_.m_Fatigue;
             own_.m_Ammo = unit_.m_Ammo;
             own_.m_Stalled = unit_.m_Stalled;
+            own_.m_Routed = unit_.m_Routed;
+            own_.m_MoraleBand = ClassifyMoraleBand(state.GetRules(), unit_.m_Morale,
+                                                   unit_.m_Cohesion, unit_.m_Routed);
             own_.m_Orders = unit_.m_Orders;
             if (own_.m_Orders.empty())
                 own_.m_Orders = unit_.m_Standing;
@@ -512,11 +484,19 @@ void AssignQueue(UnitState& unit, const OrderSet* draft)
     }
 }
 
+bool ActionContinuesAcrossTurns(ActionKind action)
+{
+    return action == ActionKind::Move || action == ActionKind::Rotate ||
+           action == ActionKind::Form || action == ActionKind::Charge ||
+           action == ActionKind::Rally;
+}
+
 void PersistStanding(UnitState& unit)
 {
     unit.m_Standing.clear();
     for (const UnitOrder& order_ : unit.m_Orders) {
-        if (order_.m_Kind == OrderKind::Move || order_.m_Kind == OrderKind::Withdraw)
+        if (order_.m_Kind == OrderKind::Move || order_.m_Kind == OrderKind::Withdraw ||
+            order_.m_Kind == OrderKind::Charge || order_.m_Kind == OrderKind::Rally)
             unit.m_Standing.push_back(order_);
     }
     if (unit.m_Standing.empty()) {
@@ -526,16 +506,39 @@ void PersistStanding(UnitState& unit)
         unit.m_Standing.push_back(hold_);
     }
     unit.m_Orders.clear();
-    ClearAction(unit);
-    unit.m_Path.clear();
-    unit.m_PathIndex = 0;
+    if (!ActionContinuesAcrossTurns(unit.m_Action)) {
+        ClearAction(unit);
+        if (unit.m_Path.empty() || unit.m_PathIndex + 1 >= static_cast<i32>(unit.m_Path.size())) {
+            unit.m_Path.clear();
+            unit.m_PathIndex = 0;
+            unit.m_FinalFacing.reset();
+        }
+    }
     unit.m_ConsecutiveBlocks = 0;
     unit.m_Stalled = false;
-    unit.m_FinalFacing.reset();
+    unit.m_IncomingFire = false;
 }
 
 bool StartOrder(UnitState& unit, BattleState& state, std::vector<BattleEvent>& tickEvents)
 {
+    if (unit.m_Routed) {
+        const Hex dest_ = NearestRetreatHex(state, unit);
+        if (OnRetreatEdge(state.GetScenario(), unit.m_Side, unit.m_Hex)) {
+            StartHold(unit);
+            return true;
+        }
+        const PathResult planned_ = PlanTerrainPath(state, unit, dest_);
+        if (!planned_.m_Found || planned_.m_Hexes.size() < 2) {
+            StartHold(unit);
+            return true;
+        }
+        unit.m_Path = planned_.m_Hexes;
+        unit.m_PathIndex = 0;
+        unit.m_FinalFacing.reset();
+        Emit(state, tickEvents, EventKind::ActionStarted, unit.m_Id, 0, dest_, "rout");
+        StartHexMove(unit, state);
+        return true;
+    }
     if (unit.m_Orders.empty()) {
         StartHold(unit);
         Emit(state, tickEvents, EventKind::ActionStarted, unit.m_Id, 0, unit.m_Hex, "hold");
@@ -621,14 +624,15 @@ bool StartOrder(UnitState& unit, BattleState& state, std::vector<BattleEvent>& t
     case OrderKind::Charge:
         unit.m_Action = ActionKind::Charge;
         unit.m_ActionProgress = 0;
-        unit.m_ActionDuration = 0;
+        unit.m_ActionDuration = state.GetRules().m_Combat.m_ChargeWindupTicks;
+        unit.m_ChargeTarget = order_.m_TargetId;
         Emit(state, tickEvents, EventKind::ActionStarted, unit.m_Id, order_.m_TargetId, unit.m_Hex,
              "charge");
         return true;
     case OrderKind::Rally:
         unit.m_Action = ActionKind::Rally;
         unit.m_ActionProgress = 0;
-        unit.m_ActionDuration = 0;
+        unit.m_ActionDuration = state.GetRules().m_Recovery.m_RallyTicks;
         Emit(state, tickEvents, EventKind::ActionStarted, unit.m_Id, 0, unit.m_Hex, "rally");
         return true;
     }
@@ -643,7 +647,650 @@ void CompleteFrontOrder(UnitState& unit)
     unit.m_Path.clear();
     unit.m_PathIndex = 0;
     unit.m_FinalFacing.reset();
+    unit.m_ChargeTarget = 0;
     ClearAction(unit);
+}
+
+bool AdjacentEnemy(const BattleState& state, const UnitState& unit)
+{
+    for (const UnitState& other_ : state.GetUnits()) {
+        if (!IsCombatActive(other_) || other_.m_Side == unit.m_Side)
+            continue;
+        if (Distance(unit.m_Hex, other_.m_Hex) == 1)
+            return true;
+    }
+    return false;
+}
+
+bool UnderPressure(const BattleState& state, const UnitState& unit)
+{
+    return unit.m_IncomingFire || AdjacentEnemy(state, unit);
+}
+
+bool TargetVisibleToShooter(const BattleState& state, const UnitState& shooter,
+                            const UnitState& target)
+{
+    if (!IsCombatActive(target) || target.m_Side == shooter.m_Side)
+        return false;
+    return HasVisibility(state.GetScenario(), state.GetRules(), shooter.m_Hex, target.m_Hex);
+}
+
+bool FireLegal(const BattleState& state, const UnitState& shooter, const UnitState& target)
+{
+    if (!IsFightingUnit(shooter) || !IsCombatActive(target))
+        return false;
+    if (shooter.m_Action == ActionKind::Move || shooter.m_Action == ActionKind::Rotate ||
+        shooter.m_Action == ActionKind::Form || shooter.m_Action == ActionKind::Charge)
+        return false;
+    const WeaponRules* weapon_ = FindWeapon(state.GetRules(), shooter.m_Type, shooter.m_Formation);
+    if (weapon_ == nullptr || !CanFireWeapon(*weapon_))
+        return false;
+    if (shooter.m_Ammo < weapon_->m_AmmoCost || shooter.m_ReloadCooldown > 0)
+        return false;
+    const i32 dist_ = Distance(shooter.m_Hex, target.m_Hex);
+    if (dist_ < 1 || dist_ > weapon_->m_Range)
+        return false;
+    if (!HasLineOfSight(state.GetScenario(), state.GetRules(), shooter.m_Hex, target.m_Hex))
+        return false;
+    if (weapon_->m_RequiresFrontArc) {
+        const std::optional<Arc> arc_ = ArcFromTo(shooter.m_Hex, shooter.m_Facing, target.m_Hex);
+        if (!arc_.has_value() || *arc_ != Arc::Front)
+            return false;
+    }
+    return TargetVisibleToShooter(state, shooter, target);
+}
+
+const UnitState* ChooseReactionTarget(const BattleState& state, const UnitState& shooter)
+{
+    const UnitState* best_ = nullptr;
+    i32 bestDist_ = 1 << 20;
+    for (const UnitState& target_ : state.GetUnits()) {
+        if (!FireLegal(state, shooter, target_))
+            continue;
+        const i32 dist_ = Distance(shooter.m_Hex, target_.m_Hex);
+        if (best_ == nullptr || dist_ < bestDist_ ||
+            (dist_ == bestDist_ && target_.m_Id < best_->m_Id)) {
+            best_ = &target_;
+            bestDist_ = dist_;
+        }
+    }
+    return best_;
+}
+
+bool ChargeEligible(const BattleState& state, const UnitState& charger, const UnitState& target)
+{
+    if (!IsFightingUnit(charger) || !IsCombatActive(target) || target.m_Side == charger.m_Side)
+        return false;
+    if (charger.m_Type != UnitType::Infantry || charger.m_Formation != Formation::Line)
+        return false;
+    if (charger.m_Morale < state.GetRules().m_Combat.m_ChargeMoraleMin ||
+        charger.m_Cohesion < state.GetRules().m_Combat.m_ChargeCohesionMin)
+        return false;
+    if (charger.m_Action == ActionKind::Move || charger.m_Action == ActionKind::Rotate ||
+        charger.m_Action == ActionKind::Form)
+        return false;
+    if (Distance(charger.m_Hex, target.m_Hex) != 1)
+        return false;
+    const std::optional<Arc> arc_ = ArcFromTo(charger.m_Hex, charger.m_Facing, target.m_Hex);
+    return arc_.has_value() && *arc_ == Arc::Front;
+}
+
+void ClampUnit(UnitState& unit)
+{
+    if (unit.m_Strength < 0)
+        unit.m_Strength = 0;
+    if (unit.m_Ammo < 0)
+        unit.m_Ammo = 0;
+    unit.m_Morale = ClampRating(unit.m_Morale);
+    unit.m_Cohesion = ClampRating(unit.m_Cohesion);
+    unit.m_Fatigue = ClampRating(unit.m_Fatigue);
+}
+
+void MarkDestroyedIfNeeded(BattleState& state, UnitState& unit,
+                           std::vector<BattleEvent>& tickEvents)
+{
+    if (unit.m_Strength > 0 || unit.m_Destroyed || unit.m_Withdrawn)
+        return;
+    unit.m_Destroyed = true;
+    unit.m_Routed = false;
+    ClearAction(unit);
+    Emit(state, tickEvents, EventKind::Destroyed, unit.m_Id, 0, unit.m_Hex, "destroyed");
+}
+
+void WithdrawUnit(BattleState& state, UnitState& unit, std::vector<BattleEvent>& tickEvents)
+{
+    if (unit.m_Withdrawn)
+        return;
+    unit.m_Withdrawn = true;
+    unit.m_Routed = false;
+    ClearAction(unit);
+    Emit(state, tickEvents, EventKind::Withdrawn, unit.m_Id, 0, unit.m_Hex, "withdrawn",
+         unit.m_Strength);
+}
+
+struct VolleyIntent {
+    i32 m_SourceId = 0;
+    i32 m_TargetId = 0;
+};
+
+struct PendingHit {
+    i32 m_TargetId = 0;
+    i32 m_SourceId = 0;
+    i32 m_Losses = 0;
+    i32 m_StartStrength = 0;
+};
+
+struct CombatSnapshot {
+    i32 m_Id = 0;
+    i32 m_Strength = 0;
+    i32 m_Morale = 0;
+    i32 m_Cohesion = 0;
+    i32 m_Discipline = 0;
+    i32 m_Fatigue = 0;
+};
+
+const CombatSnapshot* FindSnap(const std::vector<CombatSnapshot>& snaps, i32 id)
+{
+    for (const CombatSnapshot& snap_ : snaps) {
+        if (snap_.m_Id == id)
+            return &snap_;
+    }
+    return nullptr;
+}
+
+void ResolveCombat(BattleState& state, std::vector<BattleEvent>& tickEvents)
+{
+    for (UnitState& unit_ : BattleStateAccess::Units(state))
+        unit_.m_IncomingFire = false;
+
+    std::vector<CombatSnapshot> snaps_;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        CombatSnapshot snap_;
+        snap_.m_Id = unit_.m_Id;
+        snap_.m_Strength = unit_.m_Strength;
+        snap_.m_Morale = unit_.m_Morale;
+        snap_.m_Cohesion = unit_.m_Cohesion;
+        snap_.m_Discipline = unit_.m_Discipline;
+        snap_.m_Fatigue = unit_.m_Fatigue;
+        snaps_.push_back(snap_);
+    }
+
+    std::vector<VolleyIntent> volleys_;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        if (!IsFightingUnit(unit_))
+            continue;
+        const UnitOrder* order_ = unit_.m_Orders.empty() ? nullptr : &unit_.m_Orders.front();
+        const UnitState* target_ = nullptr;
+        if (order_ != nullptr && order_->m_Kind == OrderKind::Fire && !order_->m_HoldFire) {
+            target_ = state.FindUnit(order_->m_TargetId);
+        } else if (unit_.m_Action == ActionKind::Hold || unit_.m_Action == ActionKind::Fire ||
+                   unit_.m_Action == ActionKind::Rally ||
+                   (order_ != nullptr && order_->m_Kind == OrderKind::Hold)) {
+            target_ = ChooseReactionTarget(state, unit_);
+        }
+        if (target_ == nullptr || !FireLegal(state, unit_, *target_))
+            continue;
+        volleys_.push_back(VolleyIntent{unit_.m_Id, target_->m_Id});
+    }
+    std::sort(volleys_.begin(), volleys_.end(), [](const VolleyIntent& a, const VolleyIntent& b) {
+        if (a.m_SourceId != b.m_SourceId)
+            return a.m_SourceId < b.m_SourceId;
+        return a.m_TargetId < b.m_TargetId;
+    });
+
+    std::vector<PendingHit> hits_;
+    for (const VolleyIntent& volley_ : volleys_) {
+        const UnitState* shooter_ = state.FindUnit(volley_.m_SourceId);
+        const UnitState* target_ = state.FindUnit(volley_.m_TargetId);
+        const CombatSnapshot* shooterSnap_ = FindSnap(snaps_, volley_.m_SourceId);
+        const CombatSnapshot* targetSnap_ = FindSnap(snaps_, volley_.m_TargetId);
+        if (shooter_ == nullptr || target_ == nullptr || shooterSnap_ == nullptr ||
+            targetSnap_ == nullptr)
+            continue;
+        const WeaponRules* weapon_ =
+            FindWeapon(state.GetRules(), shooter_->m_Type, shooter_->m_Formation);
+        if (weapon_ == nullptr)
+            continue;
+        const i32 random_ = DrawInclusive(BattleStateAccess::RngState(state),
+                                          state.GetRules().m_Combat.m_RandomFactorMin,
+                                          state.GetRules().m_Combat.m_RandomFactorMax);
+        VolleyQuery query_;
+        query_.m_Strength = shooterSnap_->m_Strength;
+        query_.m_Discipline = shooterSnap_->m_Discipline;
+        query_.m_Cohesion = shooterSnap_->m_Cohesion;
+        query_.m_Fatigue = shooterSnap_->m_Fatigue;
+        query_.m_CoefficientBp = weapon_->m_CoefficientBp;
+        query_.m_Distance = Distance(shooter_->m_Hex, target_->m_Hex);
+        query_.m_Range = weapon_->m_Range;
+        const TerrainRules* cover_ =
+            state.GetRules().FindTerrain(state.GetScenario().TerrainAt(target_->m_Hex));
+        query_.m_CoverBp = cover_ == nullptr ? 10000 : cover_->m_CoverBp;
+        const std::optional<Arc> arc_ =
+            ArcFromTo(target_->m_Hex, target_->m_Facing, shooter_->m_Hex);
+        query_.m_TargetArc = arc_.has_value() ? *arc_ : Arc::Front;
+        query_.m_RandomPercent = random_;
+        const i32 losses_ = ComputeVolleyLosses(state.GetRules(), query_);
+        hits_.push_back(
+            PendingHit{target_->m_Id, shooter_->m_Id, losses_, targetSnap_->m_Strength});
+        Emit(state, tickEvents, EventKind::VolleyFired, shooter_->m_Id, target_->m_Id,
+             shooter_->m_Hex, "volley", losses_);
+    }
+
+    struct ChargeIntent {
+        i32 m_ChargerId = 0;
+        i32 m_TargetId = 0;
+    };
+    std::vector<ChargeIntent> charges_;
+    for (UnitState& unit_ : BattleStateAccess::Units(state)) {
+        if (!IsCombatActive(unit_) || unit_.m_Action != ActionKind::Charge)
+            continue;
+        if (unit_.m_ActionProgress < unit_.m_ActionDuration)
+            continue;
+        const UnitState* target_ = state.FindUnit(unit_.m_ChargeTarget);
+        if (target_ == nullptr || !ChargeEligible(state, unit_, *target_)) {
+            CompleteFrontOrder(unit_);
+            Emit(state, tickEvents, EventKind::OrderRejected, unit_.m_Id, unit_.m_ChargeTarget,
+                 unit_.m_Hex, "charge_failed");
+            continue;
+        }
+        charges_.push_back(ChargeIntent{unit_.m_Id, target_->m_Id});
+    }
+    std::sort(charges_.begin(), charges_.end(), [](const ChargeIntent& a, const ChargeIntent& b) {
+        if (a.m_ChargerId != b.m_ChargerId)
+            return a.m_ChargerId < b.m_ChargerId;
+        return a.m_TargetId < b.m_TargetId;
+    });
+
+    struct MeleePair {
+        i32 m_A = 0;
+        i32 m_B = 0;
+    };
+    std::vector<MeleePair> pairs_;
+    for (const ChargeIntent& charge_ : charges_) {
+        const i32 lo_ =
+            charge_.m_ChargerId < charge_.m_TargetId ? charge_.m_ChargerId : charge_.m_TargetId;
+        const i32 hi_ =
+            charge_.m_ChargerId < charge_.m_TargetId ? charge_.m_TargetId : charge_.m_ChargerId;
+        bool exists_ = false;
+        for (const MeleePair& pair_ : pairs_) {
+            if (pair_.m_A == lo_ && pair_.m_B == hi_)
+                exists_ = true;
+        }
+        if (!exists_)
+            pairs_.push_back(MeleePair{lo_, hi_});
+    }
+    std::sort(pairs_.begin(), pairs_.end(), [](const MeleePair& a, const MeleePair& b) {
+        if (a.m_A != b.m_A)
+            return a.m_A < b.m_A;
+        return a.m_B < b.m_B;
+    });
+
+    std::map<i32, i32> pairCount_;
+    for (const MeleePair& pair_ : pairs_) {
+        pairCount_[pair_.m_A] += 1;
+        pairCount_[pair_.m_B] += 1;
+    }
+    std::vector<MeleePair> resolved_;
+    for (const MeleePair& pair_ : pairs_) {
+        if (pairCount_[pair_.m_A] > 1 || pairCount_[pair_.m_B] > 1) {
+            UnitState* a_ = FindMutable(state, pair_.m_A);
+            UnitState* b_ = FindMutable(state, pair_.m_B);
+            if (a_ != nullptr && a_->m_Action == ActionKind::Charge) {
+                a_->m_Stalled = true;
+                CompleteFrontOrder(*a_);
+            }
+            if (b_ != nullptr && b_->m_Action == ActionKind::Charge) {
+                b_->m_Stalled = true;
+                CompleteFrontOrder(*b_);
+            }
+            Emit(state, tickEvents, EventKind::Stalled, pair_.m_A, pair_.m_B, Hex{},
+                 "charge_conflict");
+            continue;
+        }
+        resolved_.push_back(pair_);
+    }
+
+    struct ChargeEffect {
+        i32 m_UnitId = 0;
+        i32 m_Losses = 0;
+        i32 m_Morale = 0;
+        i32 m_Cohesion = 0;
+        i32 m_Fatigue = 0;
+        bool m_Fought = false;
+    };
+    std::map<i32, ChargeEffect> chargeFx_;
+    for (const MeleePair& pair_ : resolved_) {
+        const CombatSnapshot* snapA_ = FindSnap(snaps_, pair_.m_A);
+        const CombatSnapshot* snapB_ = FindSnap(snaps_, pair_.m_B);
+        if (snapA_ == nullptr || snapB_ == nullptr)
+            continue;
+        const i32 var_ = state.GetRules().m_Combat.m_ChargeVariationBp;
+        ChargeQuery qa_;
+        qa_.m_Strength = snapA_->m_Strength;
+        qa_.m_Morale = snapA_->m_Morale;
+        qa_.m_Cohesion = snapA_->m_Cohesion;
+        qa_.m_Discipline = snapA_->m_Discipline;
+        qa_.m_VariationBp = 10000 + DrawInclusive(BattleStateAccess::RngState(state), -var_, var_);
+        ChargeQuery qb_;
+        qb_.m_Strength = snapB_->m_Strength;
+        qb_.m_Morale = snapB_->m_Morale;
+        qb_.m_Cohesion = snapB_->m_Cohesion;
+        qb_.m_Discipline = snapB_->m_Discipline;
+        qb_.m_VariationBp = 10000 + DrawInclusive(BattleStateAccess::RngState(state), -var_, var_);
+        const i32 readyA_ = ComputeChargeReadiness(qa_);
+        const i32 readyB_ = ComputeChargeReadiness(qb_);
+        ChargeEffect& fxA_ = chargeFx_[pair_.m_A];
+        ChargeEffect& fxB_ = chargeFx_[pair_.m_B];
+        fxA_.m_UnitId = pair_.m_A;
+        fxB_.m_UnitId = pair_.m_B;
+        fxA_.m_Fought = true;
+        fxB_.m_Fought = true;
+        fxA_.m_Fatigue += state.GetRules().m_Recovery.m_FatiguePerCharge;
+        fxB_.m_Fatigue += state.GetRules().m_Recovery.m_FatiguePerCharge;
+        if (readyA_ == readyB_) {
+            Emit(state, tickEvents, EventKind::ChargeResolved, pair_.m_A, pair_.m_B, Hex{},
+                 "recoil");
+        } else {
+            const bool aWins_ = readyA_ > readyB_;
+            ChargeEffect& winner_ = aWins_ ? fxA_ : fxB_;
+            ChargeEffect& loser_ = aWins_ ? fxB_ : fxA_;
+            const CombatSnapshot* winSnap_ = aWins_ ? snapA_ : snapB_;
+            const CombatSnapshot* loseSnap_ = aWins_ ? snapB_ : snapA_;
+            winner_.m_Losses += ComputeChargeLosses(winSnap_->m_Strength,
+                                                    state.GetRules().m_Combat.m_ChargeWinnerLossBp);
+            loser_.m_Losses += ComputeChargeLosses(loseSnap_->m_Strength,
+                                                   state.GetRules().m_Combat.m_ChargeLoserLossBp);
+            loser_.m_Morale += state.GetRules().m_Combat.m_ChargeLoserMorale;
+            loser_.m_Cohesion += state.GetRules().m_Combat.m_ChargeLoserCohesion;
+            winner_.m_Cohesion += state.GetRules().m_Combat.m_ChargeWinnerCohesion;
+            Emit(state, tickEvents, EventKind::ChargeResolved, aWins_ ? pair_.m_A : pair_.m_B,
+                 aWins_ ? pair_.m_B : pair_.m_A, Hex{}, "charge", loser_.m_Losses);
+        }
+    }
+
+    for (const VolleyIntent& volley_ : volleys_) {
+        UnitState* shooter_ = FindMutable(state, volley_.m_SourceId);
+        if (shooter_ == nullptr)
+            continue;
+        const WeaponRules* weapon_ =
+            FindWeapon(state.GetRules(), shooter_->m_Type, shooter_->m_Formation);
+        if (weapon_ == nullptr)
+            continue;
+        shooter_->m_Ammo -= weapon_->m_AmmoCost;
+        shooter_->m_AmmoSpent += weapon_->m_AmmoCost;
+        shooter_->m_ReloadCooldown = weapon_->m_ReloadTicks;
+        shooter_->m_Fatigue += state.GetRules().m_Recovery.m_FatiguePerVolley;
+        ClampUnit(*shooter_);
+    }
+
+    std::map<i32, i32> accumulated_;
+    for (const PendingHit& hit_ : hits_)
+        accumulated_[hit_.m_TargetId] += hit_.m_Losses;
+    for (const auto& row_ : chargeFx_)
+        accumulated_[row_.first] += row_.second.m_Losses;
+    for (auto& row_ : accumulated_) {
+        UnitState* target_ = FindMutable(state, row_.first);
+        if (target_ == nullptr)
+            continue;
+        i32 applied_ = row_.second;
+        if (applied_ > target_->m_Strength)
+            applied_ = target_->m_Strength;
+        if (applied_ < 0)
+            applied_ = 0;
+        target_->m_Strength -= applied_;
+        target_->m_OutOfFight += applied_;
+        if (applied_ > 0)
+            target_->m_IncomingFire = true;
+        Emit(state, tickEvents, EventKind::Casualties, target_->m_Id, 0, target_->m_Hex,
+             "combat_losses", applied_);
+    }
+    for (const PendingHit& hit_ : hits_) {
+        UnitState* target_ = FindMutable(state, hit_.m_TargetId);
+        if (target_ == nullptr)
+            continue;
+        target_->m_IncomingFire = true;
+        target_->m_Cohesion -= VolleyCohesionLoss(state.GetRules(), hit_.m_Losses);
+        target_->m_Morale -=
+            VolleyMoraleLoss(state.GetRules(), hit_.m_Losses, hit_.m_StartStrength);
+        ClampUnit(*target_);
+        Emit(state, tickEvents, EventKind::MoraleChanged, target_->m_Id, hit_.m_SourceId,
+             target_->m_Hex, "volley", hit_.m_Losses);
+    }
+    for (const auto& row_ : chargeFx_) {
+        UnitState* unit_ = FindMutable(state, row_.first);
+        if (unit_ == nullptr)
+            continue;
+        unit_->m_Fatigue += row_.second.m_Fatigue;
+        unit_->m_Morale -= row_.second.m_Morale;
+        unit_->m_Cohesion -= row_.second.m_Cohesion;
+        ClampUnit(*unit_);
+        if (unit_->m_Action == ActionKind::Charge)
+            CompleteFrontOrder(*unit_);
+    }
+    for (UnitState& unit_ : BattleStateAccess::Units(state))
+        MarkDestroyedIfNeeded(state, unit_, tickEvents);
+}
+
+void ResolveMoraleAndRecovery(BattleState& state, std::vector<BattleEvent>& tickEvents)
+{
+    for (UnitState& unit_ : BattleStateAccess::Units(state)) {
+        if (!IsCombatActive(unit_))
+            continue;
+        if (unit_.m_Action == ActionKind::Rally) {
+            if (UnderPressure(state, unit_)) {
+                unit_.m_ActionProgress = 0;
+            } else {
+                unit_.m_ActionProgress += 1;
+                Emit(state, tickEvents, EventKind::RallyProgress, unit_.m_Id, 0, unit_.m_Hex,
+                     "rally", unit_.m_ActionProgress);
+                if (unit_.m_ActionProgress >= state.GetRules().m_Recovery.m_RallyTicks) {
+                    unit_.m_Morale += state.GetRules().m_Recovery.m_RallyMorale;
+                    unit_.m_Cohesion += state.GetRules().m_Recovery.m_RallyCohesion;
+                    ClampUnit(unit_);
+                    unit_.m_ActionProgress = 0;
+                    Emit(state, tickEvents, EventKind::Rallied, unit_.m_Id, 0, unit_.m_Hex,
+                         "rally");
+                }
+            }
+        }
+        const bool recovering_ =
+            (unit_.m_Action == ActionKind::Hold || unit_.m_Action == ActionKind::Rally) &&
+            !UnderPressure(state, unit_);
+        if (recovering_ && unit_.m_Fatigue > 0) {
+            unit_.m_Fatigue -= state.GetRules().m_Recovery.m_FatigueRecoverPerTick;
+            ClampUnit(unit_);
+        }
+        if (!unit_.m_Routed && ShouldRout(state.GetRules(), unit_.m_Morale, unit_.m_Cohesion)) {
+            unit_.m_Routed = true;
+            CompleteFrontOrder(unit_);
+            Emit(state, tickEvents, EventKind::Routed, unit_.m_Id, 0, unit_.m_Hex, "routed");
+        }
+        if (unit_.m_Routed && OnRetreatEdge(state.GetScenario(), unit_.m_Side, unit_.m_Hex))
+            WithdrawUnit(state, unit_, tickEvents);
+        if (!unit_.m_Routed && !unit_.m_Orders.empty() &&
+            unit_.m_Orders.front().m_Kind == OrderKind::Withdraw &&
+            OnRetreatEdge(state.GetScenario(), unit_.m_Side, unit_.m_Hex))
+            WithdrawUnit(state, unit_, tickEvents);
+    }
+}
+
+i32 CountFighting(const BattleState& state, i32 side)
+{
+    i32 count_ = 0;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        if (unit_.m_Side == side && IsFightingUnit(unit_))
+            count_ += 1;
+    }
+    return count_;
+}
+
+i32 CountActive(const BattleState& state, i32 side)
+{
+    i32 count_ = 0;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        if (unit_.m_Side == side && IsCombatActive(unit_))
+            count_ += 1;
+    }
+    return count_;
+}
+
+i32 EffectiveStrength(const BattleState& state, i32 side)
+{
+    i32 total_ = 0;
+    for (const UnitState& unit_ : state.GetUnits()) {
+        if (unit_.m_Side == side && IsFightingUnit(unit_))
+            total_ += unit_.m_Strength;
+    }
+    return total_;
+}
+
+void FinishBattle(BattleState& state, std::vector<BattleEvent>& tickEvents, BattleResult result,
+                  i32 winner, const std::string& reason)
+{
+    // Outcome only. Remaining strength, casualties, ammo, fatigue, cohesion,
+    // and morale stay exactly as resolved so campaign handoff can consume them.
+    BattleOutcome& outcome_ = BattleStateAccess::Outcome(state);
+    outcome_.m_Result = result;
+    outcome_.m_WinnerSide = winner;
+    outcome_.m_Reason = reason;
+    BattleStateAccess::Phase(state) = BattlePhase::Finished;
+    Emit(state, tickEvents, EventKind::BattleEnded, 0, winner, Hex{}, reason);
+}
+
+void EvaluateTurnBoundaryObjectives(BattleState& state, std::vector<BattleEvent>& tickEvents)
+{
+    const Hex objective_ = state.GetObjective().m_Hex;
+    const UnitState* occupant_ = state.UnitAt(objective_);
+    i32 holder_ = 0;
+    if (occupant_ != nullptr && IsFightingUnit(*occupant_))
+        holder_ = occupant_->m_Side;
+    if (holder_ != 0 && holder_ == BattleStateAccess::ObjectiveHolder(state)) {
+        BattleStateAccess::ObjectiveHoldTurns(state) += 1;
+    } else {
+        BattleStateAccess::ObjectiveHolder(state) = holder_;
+        BattleStateAccess::ObjectiveHoldTurns(state) = holder_ == 0 ? 0 : 1;
+    }
+    if (holder_ != 0)
+        Emit(state, tickEvents, EventKind::ObjectiveHeld,
+             occupant_ == nullptr ? 0 : occupant_->m_Id, holder_, objective_, "hold",
+             BattleStateAccess::ObjectiveHoldTurns(state));
+}
+
+void EvaluateBattleEnd(BattleState& state, std::vector<BattleEvent>& tickEvents, bool turnBoundary)
+{
+    if (state.GetPhase() == BattlePhase::Finished)
+        return;
+    const std::vector<i32> ids_ = SortedFactionIds(state);
+    if (ids_.size() < 2)
+        return;
+    const i32 sideA_ = ids_[0];
+    const i32 sideB_ = ids_[1];
+    const bool goneA_ = CountActive(state, sideA_) == 0;
+    const bool goneB_ = CountActive(state, sideB_) == 0;
+    if (goneA_ && goneB_) {
+        FinishBattle(state, tickEvents, BattleResult::Draw, 0, "mutual_destruction");
+        return;
+    }
+    if (goneA_) {
+        FinishBattle(state, tickEvents, BattleResult::Win, sideB_, "army_destroyed");
+        return;
+    }
+    if (goneB_) {
+        FinishBattle(state, tickEvents, BattleResult::Win, sideA_, "army_destroyed");
+        return;
+    }
+
+    if (CountFighting(state, sideA_) == 0)
+        BattleStateAccess::BrokenTicksA(state) += 1;
+    else
+        BattleStateAccess::BrokenTicksA(state) = 0;
+    if (CountFighting(state, sideB_) == 0)
+        BattleStateAccess::BrokenTicksB(state) += 1;
+    else
+        BattleStateAccess::BrokenTicksB(state) = 0;
+
+    const bool routA_ = BattleStateAccess::BrokenTicksA(state) >= state.GetRules().m_TicksPerTurn;
+    const bool routB_ = BattleStateAccess::BrokenTicksB(state) >= state.GetRules().m_TicksPerTurn;
+    if (routA_ && routB_) {
+        FinishBattle(state, tickEvents, BattleResult::Draw, 0, "mutual_rout");
+        return;
+    }
+    if (routA_) {
+        FinishBattle(state, tickEvents, BattleResult::Win, sideB_, "army_routed");
+        return;
+    }
+    if (routB_) {
+        FinishBattle(state, tickEvents, BattleResult::Win, sideA_, "army_routed");
+        return;
+    }
+
+    if (!turnBoundary)
+        return;
+
+    EvaluateTurnBoundaryObjectives(state, tickEvents);
+    const bool holdWin_ =
+        BattleStateAccess::ObjectiveHoldTurns(state) >= state.GetRules().m_Objective.m_HoldTurns &&
+        BattleStateAccess::ObjectiveHolder(state) != 0;
+    const bool timeCap_ = state.GetTurn() + 1 >= state.GetRules().m_Objective.m_TimeCapTurns;
+    if (holdWin_ && timeCap_) {
+        FinishBattle(state, tickEvents, BattleResult::Draw, 0, "simultaneous_terminal");
+        return;
+    }
+    if (holdWin_) {
+        FinishBattle(state, tickEvents, BattleResult::Win,
+                     BattleStateAccess::ObjectiveHolder(state), "objective_held");
+        return;
+    }
+    if (!timeCap_)
+        return;
+
+    const i32 holder_ = BattleStateAccess::ObjectiveHolder(state);
+    if (holder_ == sideA_ || holder_ == sideB_) {
+        FinishBattle(state, tickEvents, BattleResult::Win, holder_, "time_cap_objective");
+        return;
+    }
+    const i32 strA_ = EffectiveStrength(state, sideA_);
+    const i32 strB_ = EffectiveStrength(state, sideB_);
+    if (strA_ > strB_)
+        FinishBattle(state, tickEvents, BattleResult::Win, sideA_, "time_cap_strength");
+    else if (strB_ > strA_)
+        FinishBattle(state, tickEvents, BattleResult::Win, sideB_, "time_cap_strength");
+    else
+        FinishBattle(state, tickEvents, BattleResult::Draw, 0, "time_cap_draw");
+}
+
+bool EventVisibleToSide(const BattleState& state, i32 side, const BattleEvent& event)
+{
+    if (event.m_Kind == EventKind::BattleEnded || event.m_Kind == EventKind::ObjectiveHeld)
+        return true;
+    if (event.m_UnitId == 0 && event.m_OtherId == 0)
+        return true;
+    const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
+    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
+    if (unit_ != nullptr && unit_->m_Side == side)
+        return true;
+    if (other_ != nullptr && other_->m_Side == side)
+        return true;
+    if (unit_ != nullptr && unit_->m_Side != side)
+        return FactionSeesHex(state, side, event.m_Hex) ||
+               FactionSeesHex(state, side, unit_->m_Hex);
+    if (other_ != nullptr && other_->m_Side != side)
+        return FactionSeesHex(state, side, other_->m_Hex);
+    return FactionSeesHex(state, side, event.m_Hex);
+}
+
+BattleEvent FilterEventForSide(const BattleState& state, i32 side, BattleEvent event)
+{
+    const UnitState* unit_ = event.m_UnitId == 0 ? nullptr : state.FindUnit(event.m_UnitId);
+    if (unit_ != nullptr && unit_->m_Side != side) {
+        if (event.m_Kind == EventKind::Casualties || event.m_Kind == EventKind::VolleyFired ||
+            event.m_Kind == EventKind::MoraleChanged || event.m_Kind == EventKind::ChargeResolved)
+            event.m_Amount = 0;
+    }
+    const UnitState* other_ = event.m_OtherId == 0 ? nullptr : state.FindUnit(event.m_OtherId);
+    if (other_ != nullptr && other_->m_Side != side && !FactionSeesHex(state, side, other_->m_Hex))
+        event.m_OtherId = 0;
+    return event;
 }
 
 } // namespace
@@ -655,7 +1302,20 @@ Battle::Battle(BattleState state) : m_State(std::move(state))
 
 FactionView Battle::GetView(i32 side) const
 {
-    return BuildView(m_State, side);
+    FactionView view_ = BuildView(m_State, side);
+    view_.m_Events = GetViewEvents(side);
+    return view_;
+}
+
+std::vector<BattleEvent> Battle::GetViewEvents(i32 side) const
+{
+    std::vector<BattleEvent> out_;
+    for (const BattleEvent& event_ : m_State.GetEvents()) {
+        if (!EventVisibleToSide(m_State, side, event_))
+            continue;
+        out_.push_back(FilterEventForSide(m_State, side, event_));
+    }
+    return out_;
 }
 
 PathResult Battle::PreviewPath(i32 side, i32 unitId, Hex dest) const
@@ -837,10 +1497,44 @@ bool Battle::CommitSide(i32 side)
             draft_ = draftA_;
         else if (ids_.size() > 1 && unit_.m_Side == ids_[1])
             draft_ = draftB_;
+        const ActionKind priorAction_ = unit_.m_Action;
+        const i32 priorProgress_ = unit_.m_ActionProgress;
+        const i32 priorDuration_ = unit_.m_ActionDuration;
+        const std::vector<Hex> priorPath_ = unit_.m_Path;
+        const i32 priorPathIndex_ = unit_.m_PathIndex;
+        const std::optional<i32> priorFacing_ = unit_.m_FinalFacing;
+        const i32 priorCharge_ = unit_.m_ChargeTarget;
+        const Formation priorForm_ = unit_.m_FormTarget;
+        const i32 priorFace_ = unit_.m_FaceTarget;
         AssignQueue(unit_, draft_);
-        ClearAction(unit_);
-        unit_.m_Path.clear();
-        unit_.m_PathIndex = 0;
+        const bool continueMove_ =
+            (priorAction_ == ActionKind::Move || priorAction_ == ActionKind::Rotate) &&
+            !unit_.m_Orders.empty() &&
+            (unit_.m_Orders.front().m_Kind == OrderKind::Move ||
+             unit_.m_Orders.front().m_Kind == OrderKind::Withdraw) &&
+            !priorPath_.empty();
+        const bool continueForm_ = priorAction_ == ActionKind::Form && !unit_.m_Orders.empty() &&
+                                   unit_.m_Orders.front().m_Kind == OrderKind::Form;
+        const bool continueCharge_ = priorAction_ == ActionKind::Charge &&
+                                     !unit_.m_Orders.empty() &&
+                                     unit_.m_Orders.front().m_Kind == OrderKind::Charge;
+        const bool continueRally_ = priorAction_ == ActionKind::Rally && !unit_.m_Orders.empty() &&
+                                    unit_.m_Orders.front().m_Kind == OrderKind::Rally;
+        if (continueMove_ || continueForm_ || continueCharge_ || continueRally_ || unit_.m_Routed) {
+            unit_.m_Action = priorAction_;
+            unit_.m_ActionProgress = priorProgress_;
+            unit_.m_ActionDuration = priorDuration_;
+            unit_.m_Path = priorPath_;
+            unit_.m_PathIndex = priorPathIndex_;
+            unit_.m_FinalFacing = priorFacing_;
+            unit_.m_ChargeTarget = priorCharge_;
+            unit_.m_FormTarget = priorForm_;
+            unit_.m_FaceTarget = priorFace_;
+        } else {
+            ClearAction(unit_);
+            unit_.m_Path.clear();
+            unit_.m_PathIndex = 0;
+        }
         unit_.m_ConsecutiveBlocks = 0;
         unit_.m_Stalled = false;
     }
@@ -888,10 +1582,15 @@ std::vector<BattleEvent> Battle::StepTick()
     for (UnitState& unit_ : m_State.m_Units) {
         if (!IsActive(unit_))
             continue;
+        if (unit_.m_ReloadCooldown > 0)
+            unit_.m_ReloadCooldown -= 1;
+        if (unit_.m_Routed && unit_.m_Action != ActionKind::Move &&
+            unit_.m_Action != ActionKind::Rotate)
+            ClearAction(unit_);
         if (unit_.m_Action == ActionKind::None)
             StartOrder(unit_, m_State, tickEvents_);
         if (unit_.m_Action == ActionKind::Move || unit_.m_Action == ActionKind::Rotate ||
-            unit_.m_Action == ActionKind::Form)
+            unit_.m_Action == ActionKind::Form || unit_.m_Action == ActionKind::Charge)
             unit_.m_ActionProgress += 1;
     }
 
@@ -1019,11 +1718,29 @@ std::vector<BattleEvent> Battle::StepTick()
 
     RefreshAllMemory(m_State, false);
     Emit(m_State, tickEvents_, EventKind::VisibilityUpdated, 0, 0, Hex{}, "");
+
+    ResolveCombat(m_State, tickEvents_);
+    ResolveMoraleAndRecovery(m_State, tickEvents_);
+    RefreshAllMemory(m_State, false);
+
     Emit(m_State, tickEvents_, EventKind::TickEnded, 0, 0, Hex{}, "");
 
-    if (m_State.m_Tick >= m_State.GetRules().m_TicksPerTurn) {
-        for (UnitState& unit_ : m_State.m_Units)
+    const bool turnBoundary_ = m_State.m_Tick >= m_State.GetRules().m_TicksPerTurn;
+    EvaluateBattleEnd(m_State, tickEvents_, turnBoundary_);
+    if (m_State.m_Phase == BattlePhase::Finished)
+        return tickEvents_;
+
+    if (turnBoundary_) {
+        for (UnitState& unit_ : m_State.m_Units) {
+            if (unit_.m_Routed &&
+                unit_.m_Morale >= m_State.GetRules().m_Recovery.m_RallyReturnMin &&
+                unit_.m_Cohesion >= m_State.GetRules().m_Recovery.m_RallyReturnMin) {
+                unit_.m_Routed = false;
+                Emit(m_State, tickEvents_, EventKind::Rallied, unit_.m_Id, 0, unit_.m_Hex,
+                     "returned");
+            }
             PersistStanding(unit_);
+        }
         m_State.m_Phase = BattlePhase::Planning;
         m_State.m_Turn += 1;
         m_State.m_Tick = 0;
@@ -1068,6 +1785,14 @@ ContentHash Battle::CanonicalHash() const
         writer_.I32(static_cast<i32>(unit_.m_Action));
         writer_.I32(unit_.m_ActionProgress);
         writer_.I32(unit_.m_Fatigue);
+        writer_.I32(unit_.m_Strength);
+        writer_.I32(unit_.m_Morale);
+        writer_.I32(unit_.m_Cohesion);
+        writer_.I32(unit_.m_Ammo);
+        writer_.I32(unit_.m_ReloadCooldown);
+        writer_.Bool(unit_.m_Routed);
+        writer_.Bool(unit_.m_Destroyed);
+        writer_.Bool(unit_.m_Withdrawn);
         writer_.I32(unit_.m_ConsecutiveBlocks);
         writer_.Bool(unit_.m_Stalled);
         writer_.I32(unit_.m_PathIndex);
@@ -1082,11 +1807,23 @@ ContentHash Battle::CanonicalHash() const
         writer_.I32(event_.m_Turn);
         writer_.I32(event_.m_Tick);
         writer_.I32(event_.m_UnitId);
+        writer_.I32(event_.m_OtherId);
         writer_.I32(event_.m_Hex.m_Q);
         writer_.I32(event_.m_Hex.m_R);
         writer_.Text(event_.m_Code);
+        writer_.I32(event_.m_Amount);
     }
+    writer_.I32(static_cast<i32>(m_State.m_Outcome.m_Result));
+    writer_.I32(m_State.m_Outcome.m_WinnerSide);
+    writer_.Text(m_State.m_Outcome.m_Reason);
+    writer_.I32(m_State.m_ObjectiveHolder);
+    writer_.I32(m_State.m_ObjectiveHoldTurns);
     return writer_.Finish();
+}
+
+BattleReport Battle::GetReport() const
+{
+    return BuildBattleReport(m_State);
 }
 
 BattleLoadResult Battle::StartSynthetic()

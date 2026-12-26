@@ -57,6 +57,17 @@ struct UnitState {
     std::optional<i32> m_FinalFacing;
     std::vector<UnitOrder> m_Orders;
     std::vector<UnitOrder> m_Standing;
+    i32 m_InitialStrength = 0;
+    i32 m_OutOfFight = 0;
+    i32 m_AmmoSpent = 0;
+    i32 m_ChargeTarget = 0;
+    bool m_IncomingFire = false;
+};
+
+struct BattleOutcome {
+    BattleResult m_Result = BattleResult::None;
+    i32 m_WinnerSide = 0;
+    std::string m_Reason;
 };
 
 struct BrigadeState {
@@ -86,6 +97,9 @@ public:
     [[nodiscard]] const std::vector<BrigadeState>& GetBrigades() const { return m_Brigades; }
     [[nodiscard]] const ObjectiveDef& GetObjective() const { return m_Objective; }
     [[nodiscard]] const std::vector<BattleEvent>& GetEvents() const { return m_Events; }
+    [[nodiscard]] const BattleOutcome& GetOutcome() const { return m_Outcome; }
+    [[nodiscard]] i32 GetObjectiveHolder() const { return m_ObjectiveHolder; }
+    [[nodiscard]] i32 GetObjectiveHoldTurns() const { return m_ObjectiveHoldTurns; }
     [[nodiscard]] const UnitState* FindUnit(i32 id) const;
     [[nodiscard]] const UnitState* UnitAt(Hex hex) const;
     [[nodiscard]] bool SideCommitted(i32 side) const;
@@ -117,6 +131,13 @@ private:
     bool m_CommittedB = false;
     std::vector<RememberedContact> m_MemoryA;
     std::vector<RememberedContact> m_MemoryB;
+    BattleOutcome m_Outcome{};
+    i32 m_ObjectiveHolder = 0;
+    i32 m_ObjectiveHoldTurns = 0;
+    i32 m_BrokenTicksA = 0;
+    i32 m_BrokenTicksB = 0;
+    std::vector<i32> m_InitialStrength;
+    std::vector<i32> m_InitialAmmo;
 };
 
 struct BattleStateFactory {

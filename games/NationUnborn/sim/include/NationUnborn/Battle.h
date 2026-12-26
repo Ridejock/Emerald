@@ -1,8 +1,8 @@
 #pragma once
 
 // WEGO battle controller: planning drafts, dual commit, deterministic tick
-// resolution, movement conflicts, formation timers, and faction fog views.
-// M2 does not resolve fire, charge, morale, or battle outcome.
+// resolution, movement conflicts, formation timers, faction fog views,
+// simultaneous combat, morale, and battle outcome.
 
 #include <string>
 #include <vector>
@@ -13,6 +13,7 @@
 #include "NationUnborn/Hash.h"
 #include "NationUnborn/Orders.h"
 #include "NationUnborn/Pathfinding.h"
+#include "NationUnborn/Report.h"
 #include "NationUnborn/Types.h"
 
 namespace NationUnborn {
@@ -27,6 +28,7 @@ public:
     [[nodiscard]] BattlePhase GetPhase() const { return m_State.GetPhase(); }
 
     [[nodiscard]] FactionView GetView(i32 side) const;
+    [[nodiscard]] std::vector<BattleEvent> GetViewEvents(i32 side) const;
     [[nodiscard]] PathResult PreviewPath(i32 side, i32 unitId, Hex dest) const;
 
     [[nodiscard]] OrderValidation ValidateOrders(i32 side, const OrderSet& orders) const;
@@ -40,6 +42,8 @@ public:
     void RunUntilPlanningOrEnd();
 
     [[nodiscard]] ContentHash CanonicalHash() const;
+    [[nodiscard]] const BattleOutcome& GetOutcome() const { return m_State.GetOutcome(); }
+    [[nodiscard]] BattleReport GetReport() const;
 
     [[nodiscard]] static BattleLoadResult StartSynthetic();
 

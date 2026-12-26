@@ -25,6 +25,8 @@ enum class MapEdge : u8 { West, East, North, South };
 enum class OrderKind : u8 { Hold, Move, Face, Form, Fire, Charge, Rally, Withdraw };
 enum class BrigadeOrderKind : u8 { Advance, Defend, HoldReserve, Withdraw };
 enum class ActionKind : u8 { None, Hold, Move, Rotate, Form, Fire, Charge, Rally, Withdraw };
+enum class MoraleBand : u8 { Steady, Shaken, Disordered, Breaking, Routed };
+enum class BattleResult : u8 { None, Win, Draw };
 enum class EventKind : u8 {
     OrdersCommitted,
     TickStarted,
@@ -39,7 +41,19 @@ enum class EventKind : u8 {
     VisibilityUpdated,
     TickEnded,
     PlanningStarted,
-    OrderRejected
+    OrderRejected,
+    VolleyFired,
+    Casualties,
+    ChargeResolved,
+    MoraleChanged,
+    Routed,
+    Rallied,
+    Withdrawn,
+    Destroyed,
+    FatigueChanged,
+    RallyProgress,
+    ObjectiveHeld,
+    BattleEnded
 };
 
 inline constexpr i32 kFacingCount = 6;
@@ -54,6 +68,8 @@ inline constexpr i32 kSchemaVersion = 1;
 [[nodiscard]] const char* ActionKindName(ActionKind kind);
 [[nodiscard]] const char* EventKindName(EventKind kind);
 [[nodiscard]] const char* BattlePhaseName(BattlePhase phase);
+[[nodiscard]] const char* MoraleBandName(MoraleBand band);
+[[nodiscard]] const char* BattleResultName(BattleResult result);
 
 [[nodiscard]] bool ParseTerrain(const char* name, Terrain& terrain);
 [[nodiscard]] bool ParseUnitType(const char* name, UnitType& type);

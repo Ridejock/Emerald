@@ -1,21 +1,22 @@
-# A Nation Unborn — M2 WEGO clock, orders, movement, and fog
+#A Nation Unborn — M3 Combat, morale, and battle outcomes
 
-Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M2**:
-the planning/commit/resolve clock, order validation, simultaneous movement,
-formation and facing timers, and faction-limited views. There is no combat
-resolution, AI, UI, or rendering in M2.
+Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M3**:
+simultaneous fire and charge, ammunition and reload, morale/cohesion/fatigue,
+rout and rally, objective and terminal battle outcomes, and a campaign-ready
+after-action ledger. There is no AI, replay, UI, or rendering in M3.
 
-Pinned Emerald engine revision: `418918875607a44ec45b029c4c709c6ec70cd0d2`
-(`main`, 2026-12-26, *NationUnborn M1: hex grid, content validation, and battle state. (#73)*).
+Pinned Emerald engine revision: `c1d95e252c155c718397d957e8391a96750fd746`
+(`main`, 2026-12-26, *NationUnborn M2: WEGO clock, orders, movement, and fog. (#74)*).
 
-M1 PR #73 is already merged. Standalone configuration verification remains
+M2 PR #74 is already merged. Standalone configuration verification remains
 documented below.
 
 ## Locked M0 decisions
 
 1. The game lives at `games/NationUnborn/` inside `Ridejock/Emerald`.
 2. M0.5 was scaffolding only. M1 added grid, content, and battle state. M2
-   adds the WEGO clock, orders, movement, and fog.
+   adds the WEGO clock, orders, movement, and fog. M3 adds combat, morale,
+   and battle outcomes.
 3. Future rendering uses batched hex sprites with polygon outlines. Rendering
    pipelines stay unchanged.
 4. Emerald enhancements stay additive and reusable.
@@ -65,6 +66,8 @@ uses the parent Emerald checkout for the test harness and header-only math inclu
   expand in canonical direction order. Equal-cost arrivals keep the first parent.
 - Rules and scenario hashes are FNV-1a 64-bit over a canonical field walk, not
   raw file bytes, so key order and whitespace do not change identity.
+- Combat RNG is SplitMix64. Authoritative draws enumerate volleys by
+  `(sourceId, targetId)` and melee pairs by `(minId, maxId)`.
 
 Provisional gameplay numbers live in `content/rules/phase1_default_v1.json`.
 The synthetic 24×18 battlefield lives in
@@ -76,11 +79,12 @@ The synthetic 24×18 battlefield lives in
   rejected with reason codes and do not commit.
 - Resolution starts only after both factions commit. A turn then runs exactly
   `ticks_per_turn` ticks (`30` in the default profile) before the next planning
-  boundary. M2 has no terminal combat conditions.
+  boundary, unless a terminal combat condition ends the battle sooner.
 - Tick order is fixed: start/advance actions, collect movement intents from the
   tick-start snapshot, resolve conflicts, apply accepted moves, finish rotate
-  and reform, recompute faction visibility, emit ordered events, advance the
-  tick. Units iterate by stable id. Destination groups iterate by `(q, r)`.
+  and reform, recompute faction visibility, resolve simultaneous combat,
+  process morale/rout/rally, evaluate battle end, emit ordered events, advance
+  the tick. Units iterate by stable id. Destination groups iterate by `(q, r)`.
 - Movement duration is `ceil(ticks_per_hex * destination_cost * fatigue_modifier)`
   using integer basis points. Fatigue modifier is
   `1 + floor(fatigue / fatigue_move_step) * (fatigue_move_penalty_bp / 10000)`.
@@ -91,15 +95,43 @@ The synthetic 24×18 battlefield lives in
   is marked Stalled.
 - Formation changes consume `reform_ticks`. Facing changes consume
   `rotate_ticks_per_step` per facing step. Deployed artillery cannot move. A
-  unit has one active action; Move/Form and Fire cannot run together.
-- Fire, Charge, and Rally may be submitted and occupy the action slot. M2 does
-  not resolve volleys, casualties, morale, routs, or rally recovery.
-- Standing Move/Withdraw orders persist across turns until complete. Otherwise
-  the unit stands on Hold.
+  unit has one active action;
+Move/Form and Fire cannot run together.
+- Standing Move/Withdraw/Charge/Rally orders persist across turns until complete.
+- Unfinished multi-tick actions keep their progress across tick 30 → planning →
+  the next turn: movement, rotation, reform, charge windup, rally, and reload.
 - Faction views include own units in full. Enemy units appear only when any
   friendly unit has observation range and LOS. Hidden enemy ids, positions,
   orders, paths, and strength are omitted. Remembered contacts age at planning
   boundaries. Path preview blocks only own units and currently visible enemies.
+- Faction event logs omit unspotted enemy actions and never include hidden
+  enemy strength or casualty totals.
+
+## M3 combat, morale, and outcomes
+
+- Direct fire uses the RulesProfile integer formula with round-half-up at the
+  final loss. Range, front arc, LOS, ammo, reload, formation weapon stats,
+  cover, and flank/rear modifiers all come from the rules profile.
+- Reciprocal volleys and same-tick charges resolve against the post-move combat
+  snapshot. Casualties applied later in the tick do not reduce a simultaneous
+  return volley or charge. Intent lists are sorted by stable ids.
+- One eligible volley spends one ammo and starts reload. Reload becomes eligible
+  after exactly `reload_ticks` subsequent ticks. Zero ammo cannot fire.
+- Charge requires adjacent line infantry, front arc, morale/cohesion minima, and
+  a `charge_windup_ticks` windup. Mutual charges collapse to one pair. A unit
+  cannot join two melee pairs in one tick. Charge never enters an occupied hex.
+- Morale bands are Steady / Shaken / Disordered / Breaking / Routed from the
+  rules profile. Cohesion collapse also routs. Routed units ignore offensive
+  orders and retreat toward their own edge. Exiting counts as withdrawn.
+- Rally needs `rally_ticks` without adjacent enemies or incoming fire. A routed
+  unit returns only at a planning boundary with morale and cohesion at
+  `rally_return_min`.
+- Battle ends on army destruction, a full-turn army rout, objective hold,
+  time cap, or a simultaneous draw. Morale collapse can decide a battle while
+  both sides still have substantial remaining strength.
+- `Battle::GetReport()` copies exact remaining strength, casualties, ammo,
+  fatigue, cohesion, and morale per unit. Battle end does not clamp or reset
+  those values.
 
 ## Build and test
 
@@ -143,63 +175,8 @@ ctest --preset release --output-on-failure
 ```
 
 With the option OFF, `NationUnbornSim` and `NationUnbornTests` are not generated.
-Graveweight and the Emerald engine tests stay in the build.
-
-## M2 verification
-
-Recorded on Linux x86-64, GCC 13.3.0, CMake 3.28.3, Ninja, with
-`-DEMERALD_WARNINGS_AS_ERRORS=ON -DEMERALD_SHADER_FORMATS=SPIRV`.
-Base SHA: `418918875607a44ec45b029c4c709c6ec70cd0d2`.
-
-### Standalone
-
-- Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **15 tests, 0 failed**).
-- `ldd`: `libstdc++`, `libm`, `libgcc_s`, `libc`, loader.
-- `nm -C`: no `SDL_` or `Emerald::` symbols.
-- Link line: `NationUnbornTests` objects plus `libNationUnbornSim.a` only.
-- Standalone Release also configured, built, and passed with no `_deps/`.
-
-### In-tree CTest
-
-| Config | `EMERALD_BUILD_NATION_UNBORN` | CTest | Result |
-| --- | --- | --- | --- |
-| Debug | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
-| Release | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
-| Debug | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
-| Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
-
-`GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `15 tests, 0 failed`:
-
-- `T01_AxialNeighborsAndDistance`
-- `T02_HexWorldRoundTripAndPick`
-- `T03_WeightedPathsAndDeterministicTies`
-- `T04_InvalidScenarioFailsValidation`
-- `T05_PlanningDraftsDoNotMutateAndRejectIllegalOrders`
-- `T06_ResolutionWaitsForBothCommitsAndRunsThirtyTicks`
-- `T07_MoveDurationMatchesFormationTerrainAndFatigue`
-- `T08_MovementConflictsWaitAndNeverDoubleOccupy`
-- `T09_FormationFacingConsumeTicksAndBlockIncompatibleActions`
-- `T18_FogViewOmitsHiddenEnemiesAndDoesNotLeakPaths`
-- `T29_EmeraldGraveweightRegressionGate`
-- `T30_HeadlessHasNoSdlDependency`
-- `SyntheticBattlefieldFixtureLoads`
-- `NationUnbornSimSmoke`
-- `NationUnbornSimLinksWithoutGraphics`
-
-T29's actual regression evidence is the Emerald 31 + `GraveweightTests` CTest
-run above. The named test records that gate and checks the README commands.
-
-In-tree Debug `ldd` of `NationUnbornTests` showed no SDL library. `nm -C` reported
-no `SDL_` or `Emerald::` symbols. Debug `GraveweightTests` contained 5451 `SDL_`
-symbols as the contrast case.
-
-`clang-format` matches `.clang-format`. `clang-tidy` on the NationUnbornSim
-translation units reported no findings.
-
-Visual Studio generator is not available on this Linux host. Windows CI already
-configures with the Visual Studio x64 generator.
+Graveweight and the Emerald engine tests stay in the build. T29 records that
+Emerald 31 + `GraveweightTests` regression gate.
 
 ## Layout
 
@@ -214,5 +191,32 @@ games/NationUnborn/
   tests/
 ```
 
-Submit M2 for review before starting M3. M3 adds combat, morale, and battle
-outcome.
+## M3 verification
+
+Recorded on Linux x86-64, Clang 18.1.3, CMake 3.28.3, Ninja, with
+`-DEMERALD_WARNINGS_AS_ERRORS=ON -DEMERALD_SHADER_FORMATS=SPIRV`.
+Base SHA: `c1d95e252c155c718397d957e8391a96750fd746`.
+
+### Standalone
+
+- Configure used no FetchContent and wrote no `_deps/` tree.
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **33 tests, 0 failed**).
+- `ldd`: `libstdc++`, `libm`, `libgcc_s`, `libc`, loader.
+- `nm -C`: no `SDL_` or `Emerald::` symbols.
+
+### In-tree CTest
+
+| Config | `EMERALD_BUILD_NATION_UNBORN` | CTest | Result |
+| --- | --- | --- | --- |
+| Debug | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
+| Release | ON | 33 / 33 passed | Emerald 31 + Graveweight + NationUnborn |
+| Debug | OFF | 32 / 32 passed | Emerald 31 + Graveweight;
+NationUnborn absent from CTest | | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent from CTest |
+
+`GraveweightTests` reported `274 tests, 0 failed`.
+`NationUnbornTests` reported `33 tests, 0 failed`, covering T01–T16, T18–T19,
+T26, T29, T30, M3-01 through M3-04 regression tests, the synthetic fixture,
+and smoke tests.
+
+Submit M3 for review before starting M4. M4 adds AI, shared resolution modes,
+and replay.

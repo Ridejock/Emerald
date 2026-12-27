@@ -1030,6 +1030,20 @@ void NationUnbornApp::ApplyDemo()
     m_View.m_HasPathDest = path_.m_Found;
     m_View.m_PathDest = move_.m_Destination;
     m_Status = "Demo orders queued";
+    if (m_Options.Demo == "morale") {
+        m_Session.SetPlayerDelegated(true);
+        std::string error_;
+        i32 guard_ = 0;
+        while (m_Session.GetBattle().GetPhase() == BattlePhase::Planning && guard_ < 6) {
+            if (!m_Session.CommitPlanning(true, error_))
+                break;
+            m_Session.ResolveImmediately();
+            guard_ += 1;
+        }
+        RefreshView();
+        m_Status = "Morale bands after delegated turns";
+        return;
+    }
     if (m_Options.Demo == "resolution" || m_Options.Demo == "report") {
         std::string error_;
         if (m_Session.CommitPlanning(true, error_)) {

@@ -91,6 +91,9 @@ private:
     [[nodiscard]] OrderSet BuildPlayerOrders();
     [[nodiscard]] const AiPreset* FindPreset(const std::string& name) const;
     [[nodiscard]] i32 QueuedActionCount(i32 unitId) const;
+    void ResolveTicksWithTimeline();
+    [[nodiscard]] bool ApplyCommittedTurnStepped(const CommittedTurn& turn, std::string& error);
+    void ResetTimelineTracking();
 
     SessionLoadOptions m_Options{};
     RulesProfile m_Rules{};

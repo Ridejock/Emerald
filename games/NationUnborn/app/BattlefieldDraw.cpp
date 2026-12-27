@@ -126,54 +126,81 @@ Emerald::Vec4 MoraleBandColor(MoraleBand band)
 {
     switch (band) {
     case MoraleBand::Steady:
-        return {0.28f, 0.72f, 0.32f, 1.0f};
+        return {0.62f, 0.96f, 0.38f, 1.0f};
     case MoraleBand::Shaken:
-        return {0.92f, 0.82f, 0.18f, 1.0f};
+        return {0.98f, 0.88f, 0.16f, 1.0f};
     case MoraleBand::Disordered:
-        return {0.95f, 0.52f, 0.12f, 1.0f};
+        return {1.0f, 0.55f, 0.08f, 1.0f};
     case MoraleBand::Breaking:
-        return {0.88f, 0.18f, 0.16f, 1.0f};
+        return {0.96f, 0.16f, 0.14f, 1.0f};
     case MoraleBand::Routed:
-        return {0.55f, 0.55f, 0.55f, 1.0f};
+        return {0.78f, 0.78f, 0.80f, 1.0f};
     }
-    return {0.55f, 0.55f, 0.55f, 1.0f};
+    return {0.78f, 0.78f, 0.80f, 1.0f};
 }
 
 Emerald::Vec4 MoraleBandInk(MoraleBand band)
 {
-    if (band == MoraleBand::Steady || band == MoraleBand::Shaken)
-        return {0.08f, 0.10f, 0.08f, 1.0f};
+    if (band == MoraleBand::Steady || band == MoraleBand::Shaken || band == MoraleBand::Routed)
+        return {0.06f, 0.07f, 0.06f, 1.0f};
     return {0.98f, 0.98f, 0.94f, 1.0f};
 }
 
-void DrawMoraleBadge(Emerald::Renderer2D& renderer, const Emerald::Font& font,
-                     Emerald::Vec2 topLeft, f32 spacing, f32 textScale, MoraleBand band)
+void DrawThickLine(Emerald::Renderer2D& renderer, Emerald::Vec2 a, Emerald::Vec2 b,
+                   Emerald::Vec4 color, f32 pixel)
 {
-    const f32 badgeW_ = std::max(16.0f, spacing * 0.40f);
-    const f32 badgeH_ = std::max(9.0f, spacing * 0.20f);
-    const Emerald::Vec2 badgeOrigin_ = topLeft + Emerald::Vec2(0.0f, -badgeH_ + 1.0f);
+    renderer.DrawLine(a, b, color);
+    const Emerald::Vec2 delta_ = b - a;
+    const f32 length_ = std::sqrt(delta_.x * delta_.x + delta_.y * delta_.y);
+    if (length_ < 0.001f)
+        return;
+    const Emerald::Vec2 n_{-delta_.y / length_ * pixel, delta_.x / length_ * pixel};
+    renderer.DrawLine(a + n_, b + n_, color);
+    renderer.DrawLine(a - n_, b - n_, color);
+}
+
+void DrawMoraleBadge(Emerald::Renderer2D& renderer, Emerald::Vec2 center, f32 spacing,
+                     f32 pixelsPerUnit, MoraleBand band)
+{
+    const f32 ppu_ = std::max(0.2f, pixelsPerUnit);
+    const f32 pixel_ = 1.0f / ppu_;
+    const f32 badgeW_ = std::max(spacing * 0.70f, 28.0f / ppu_);
+    const f32 badgeH_ = std::max(spacing * 0.34f, 15.0f / ppu_);
+    const Emerald::Vec2 badgeOrigin_{center.x - badgeW_ * 0.5f,
+                                     center.y - spacing * 0.46f - badgeH_};
+    renderer.FillPanel(badgeOrigin_ - Emerald::Vec2(pixel_, pixel_),
+                       {badgeW_ + pixel_ * 2.0f, badgeH_ + pixel_ * 2.0f},
+                       {0.04f, 0.05f, 0.04f, 1.0f}, {0.04f, 0.05f, 0.04f, 1.0f});
     renderer.FillPanel(badgeOrigin_, {badgeW_, badgeH_}, MoraleBandColor(band),
-                       {0.08f, 0.10f, 0.08f, 1.0f});
+                       {0.98f, 0.98f, 0.94f, 1.0f});
     const Emerald::Vec2 badgeCenter_ = badgeOrigin_ + Emerald::Vec2(badgeW_ * 0.5f, badgeH_ * 0.5f);
     const Emerald::Vec4 ink_ = MoraleBandInk(band);
     if (band == MoraleBand::Steady) {
-        renderer.DrawLine(badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.28f, 0.0f),
-                          badgeCenter_ + Emerald::Vec2(badgeW_ * 0.28f, 0.0f), ink_);
+        DrawThickLine(renderer, badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.30f, 0.0f),
+                      badgeCenter_ + Emerald::Vec2(badgeW_ * 0.30f, 0.0f), ink_, pixel_);
     } else if (band == MoraleBand::Routed) {
-        renderer.DrawLine(badgeCenter_ + Emerald::Vec2(badgeW_ * 0.22f, 0.0f),
-                          badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.18f, 0.0f), ink_);
-        renderer.DrawLine(badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.18f, 0.0f),
-                          badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.02f, -badgeH_ * 0.28f), ink_);
-        renderer.DrawLine(badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.18f, 0.0f),
-                          badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.02f, badgeH_ * 0.28f), ink_);
+        DrawThickLine(renderer, badgeCenter_ + Emerald::Vec2(badgeW_ * 0.24f, 0.0f),
+                      badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.20f, 0.0f), ink_, pixel_);
+        DrawThickLine(renderer, badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.20f, 0.0f),
+                      badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.02f, -badgeH_ * 0.30f), ink_,
+                      pixel_);
+        DrawThickLine(renderer, badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.20f, 0.0f),
+                      badgeCenter_ + Emerald::Vec2(-badgeW_ * 0.02f, badgeH_ * 0.30f), ink_,
+                      pixel_);
     } else {
-        const char* symbol_ = "!";
+        i32 marks_ = 1;
         if (band == MoraleBand::Disordered)
-            symbol_ = "!!";
+            marks_ = 2;
         else if (band == MoraleBand::Breaking)
-            symbol_ = "!!!";
-        renderer.DrawString(font, symbol_, badgeCenter_ + Emerald::Vec2(0.0f, badgeH_ * 0.28f),
-                            ink_, textScale * 0.55f, Emerald::TextAlign::Center);
+            marks_ = 3;
+        const f32 gap_ = badgeW_ / static_cast<f32>(marks_ + 1);
+        for (i32 i_ = 0; i_ < marks_; ++i_) {
+            const f32 x_ = badgeOrigin_.x + gap_ * static_cast<f32>(i_ + 1);
+            DrawThickLine(renderer, {x_, badgeOrigin_.y + badgeH_ * 0.18f},
+                          {x_, badgeOrigin_.y + badgeH_ * 0.62f}, ink_, pixel_);
+            renderer.FillRect({x_ - pixel_ * 1.2f, badgeOrigin_.y + badgeH_ * 0.74f},
+                              {pixel_ * 2.4f, pixel_ * 2.4f}, ink_);
+        }
     }
 }
 
@@ -327,13 +354,13 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
             renderer.DrawString(font, label_, center_ + Emerald::Vec2(0.0f, height_ * 0.5f + 2.0f),
                                 {0.98f, 0.98f, 0.94f, 1.0f}, textScale_ * 0.7f,
                                 Emerald::TextAlign::Center);
-            if (own && options.m_ShowMorale)
-                DrawMoraleBadge(renderer, font, topLeft_, spacing_, textScale_, moraleBand);
         }
         if (id == options.m_SelectedUnit)
             renderer.DrawCircle(center_, spacing_ * 0.40f, {1.0f, 1.0f, 0.4f, 1.0f}, 20);
         if (routed)
             renderer.DrawCircle(center_, spacing_ * 0.44f, {0.9f, 0.3f, 0.3f, 0.9f}, 16);
+        if (own && options.m_ShowMorale && options.m_ShowCounters)
+            DrawMoraleBadge(renderer, center_, spacing_, options.m_PixelsPerUnit, moraleBand);
     };
 
     for (const OwnUnitView& unit_ : view.m_OwnUnits) {

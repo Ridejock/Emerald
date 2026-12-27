@@ -375,11 +375,28 @@ bool BattleSession::StepResolutionTick(std::string& error)
     return true;
 }
 
+void BattleSession::ResolveTicksWithTimeline()
+{
+    if (m_Battle == nullptr)
+        return;
+    while (m_Battle->GetPhase() == BattlePhase::Resolving) {
+        const std::vector<BattleEvent> tickEvents_ = m_Battle->StepTick();
+        (void)tickEvents_;
+        SyncTimeline();
+    }
+}
+
 void BattleSession::ResolveImmediately()
 {
-    if (m_Battle->GetPhase() == BattlePhase::Resolving)
-        m_Battle->RunUntilPlanningOrEnd();
-    SyncTimeline();
+    ResolveTicksWithTimeline();
+}
+
+void BattleSession::ResetTimelineTracking()
+{
+    m_Timeline.clear();
+    m_SeenEvents = 0;
+    m_LastMoraleBands.clear();
+    m_MoraleBandsReady = false;
 }
 
 void BattleSession::SyncTimeline()
@@ -417,12 +434,39 @@ void BattleSession::SyncTimeline()
     m_MoraleBandsReady = true;
 }
 
+bool BattleSession::ApplyCommittedTurnStepped(const CommittedTurn& turn, std::string& error)
+{
+    if (m_Battle->GetPhase() != BattlePhase::Planning) {
+        error = "committed turn applied outside planning";
+        return false;
+    }
+    if (m_Battle->GetTurn() != turn.m_Turn) {
+        error = "committed turn does not match battle turn";
+        return false;
+    }
+    for (const OrderSet& orders_ : turn.m_Sides) {
+        if (!orders_.m_Orders.empty() || !orders_.m_BrigadeOrders.empty() ||
+            orders_.m_Revision != 0) {
+            const OrderValidation draft_ = m_Battle->SetDraftOrders(orders_);
+            if (!draft_.m_Ok) {
+                error = "committed orders failed validation";
+                return false;
+            }
+        }
+        if (!m_Battle->CommitSide(orders_.m_Side)) {
+            error = "failed to commit faction";
+            return false;
+        }
+    }
+    ResolveTicksWithTimeline();
+    return m_Battle->GetPhase() != BattlePhase::Resolving;
+}
+
 bool BattleSession::ApplyCommittedTrace(const std::vector<CommittedTurn>& turns, std::string& error)
 {
     for (const CommittedTurn& turn_ : turns) {
-        if (!ApplyCommittedTurn(*m_Battle, turn_, error))
+        if (!ApplyCommittedTurnStepped(turn_, error))
             return false;
-        SyncTimeline();
     }
     return true;
 }
@@ -477,12 +521,28 @@ bool BattleSession::LoadReplay(const std::string& path, std::string& error)
         error = "replay rejected or hash mismatch";
         return false;
     }
-    m_Battle = std::make_unique<Battle>(ran_.m_State);
-    m_Timeline.clear();
-    m_SeenEvents = 0;
-    m_LastMoraleBands.clear();
-    m_MoraleBandsReady = false;
+
+    Scenario seeded_ = m_Scenario;
+    seeded_.m_Seed = replay_.m_Replay.m_Seed;
+    seeded_.m_ContentHash = ComputeScenarioHash(seeded_);
+    const BattleLoadResult loaded_ = StartBattle(m_Rules, seeded_);
+    if (!loaded_.m_Ok) {
+        error = "failed to restart battle for replay";
+        return false;
+    }
+    m_Scenario = seeded_;
+    m_Battle = std::make_unique<Battle>(loaded_.m_State);
+    ClearDraft();
+    ResetTimelineTracking();
     SyncTimeline();
+    for (const CommittedTurn& turn_ : replay_.m_Replay.m_CommittedTurns) {
+        if (!ApplyCommittedTurnStepped(turn_, error))
+            return false;
+    }
+    if (m_Battle->CanonicalHash() != ran_.m_FinalHash) {
+        error = "replay rejected or hash mismatch";
+        return false;
+    }
     return true;
 }
 

@@ -4,6 +4,7 @@
 #include "NationUnborn/Battle.h"
 #include "NationUnborn/BattleRunner.h"
 #include "NationUnborn/Combat.h"
+#include "NationUnborn/Events.h"
 #include "NationUnborn/Hash.h"
 #include "NationUnborn/Replay.h"
 
@@ -131,6 +132,27 @@ bool TimelineHas(const BattleSession& session, const std::string& text)
 {
     for (const std::string& line_ : session.Timeline()) {
         if (line_.find(text) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+std::vector<std::string> MoraleTransitionLines(const BattleSession& session)
+{
+    std::vector<std::string> lines_;
+    for (const std::string& line_ : session.Timeline()) {
+        if (line_.find("morale dropped to") != std::string::npos ||
+            line_.find("morale recovered to") != std::string::npos)
+            lines_.push_back(line_);
+    }
+    return lines_;
+}
+
+bool EventsMovedTo(const Battle& battle, i32 unitId, Hex hex)
+{
+    for (const BattleEvent& event_ : battle.State().GetEvents()) {
+        if (event_.m_Kind == EventKind::MoveAccepted && event_.m_UnitId == unitId &&
+            event_.m_Hex == hex)
             return true;
     }
     return false;
@@ -305,21 +327,38 @@ TEST(M5_MoveToOriginFollowedBySecondMoveExecutes)
     }
     CHECK((session_.PredictedHex(102) == follow_));
 
+    CHECK(session_.CommitPlanning(true, error_));
+    bool visitedOrigin_ = false;
+    bool reachedFollowAfterOrigin_ = false;
     i32 guard_ = 0;
-    while (session_.GetBattle().GetPhase() == BattlePhase::Planning && guard_ < 6) {
+    while (guard_ < 240) {
         const UnitState* live_ = session_.GetBattle().State().FindUnit(102);
-        if (live_ != nullptr && live_->m_Hex == follow_)
+        if (live_ != nullptr && live_->m_Hex == origin_)
+            visitedOrigin_ = true;
+        if (visitedOrigin_ && live_ != nullptr && live_->m_Hex == follow_) {
+            reachedFollowAfterOrigin_ = true;
             break;
-        if (session_.UnitQueue(102).empty()) {
-            if (live_ != nullptr && live_->m_Hex != origin_ && live_->m_Hex != follow_)
-                CHECK(session_.QueueUnitOrder(MakeMove(102, origin_)).m_Ok);
-            if (live_ == nullptr || live_->m_Hex != follow_)
-                CHECK(session_.QueueUnitOrder(MakeMove(102, follow_)).m_Ok);
         }
-        CHECK(session_.CommitPlanning(true, error_));
-        session_.ResolveImmediately();
+        if (session_.GetBattle().GetPhase() == BattlePhase::Resolving) {
+            CHECK(session_.StepResolutionTick(error_));
+        } else if (session_.GetBattle().GetPhase() == BattlePhase::Planning) {
+            if (live_ != nullptr && live_->m_Hex == follow_)
+                break;
+            if (session_.UnitQueue(102).empty()) {
+                if (!visitedOrigin_)
+                    CHECK(session_.QueueUnitOrder(MakeMove(102, origin_)).m_Ok);
+                CHECK(session_.QueueUnitOrder(MakeMove(102, follow_)).m_Ok);
+            }
+            CHECK(session_.CommitPlanning(true, error_));
+        } else {
+            break;
+        }
         guard_ += 1;
     }
+    CHECK(visitedOrigin_);
+    CHECK(reachedFollowAfterOrigin_);
+    CHECK(EventsMovedTo(session_.GetBattle(), 102, origin_));
+    CHECK(EventsMovedTo(session_.GetBattle(), 102, follow_));
     const UnitState* moved_ = session_.GetBattle().State().FindUnit(102);
     CHECK(moved_ != nullptr);
     if (moved_ != nullptr)
@@ -393,13 +432,28 @@ TEST(M5_FriendlyMoraleBandsMatchSimulationAndStayOffEnemyViews)
             break;
         }
     }
-    CHECK(sawFriendlyShift_ || session_.GetBattle().GetPhase() == BattlePhase::Finished);
-    for (const std::string& line_ : session_.Timeline()) {
-        if (line_.find("morale dropped to") == std::string::npos &&
-            line_.find("morale recovered to") == std::string::npos)
-            continue;
+    CHECK(sawFriendlyShift_);
+    const std::vector<std::string> immediateLines_ = MoraleTransitionLines(session_);
+    CHECK(!immediateLines_.empty());
+    for (const std::string& line_ : immediateLines_)
         CHECK(line_.find("Unit 20") == std::string::npos);
+
+    BattleSession stepped_;
+    CHECK(stepped_.Load(options_, error_));
+    for (i32 turn_ = 0; turn_ < guard_; ++turn_) {
+        CHECK(stepped_.CommitPlanning(true, error_));
+        while (stepped_.GetBattle().GetPhase() == BattlePhase::Resolving)
+            CHECK(stepped_.StepResolutionTick(error_));
     }
+    CHECK(MoraleTransitionLines(stepped_) == immediateLines_);
+
+    const std::string path_ = TempReplayPath();
+    CHECK(session_.SaveReplay(path_, error_));
+    BattleSession replayed_;
+    CHECK(replayed_.Load(options_, error_));
+    CHECK(replayed_.LoadReplay(path_, error_));
+    CHECK(MoraleTransitionLines(replayed_) == immediateLines_);
+    CHECK(replayed_.Hash() == session_.Hash());
 }
 
 TEST(M5_RejectedReplacementPreservesExistingOrders)

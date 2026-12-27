@@ -212,10 +212,13 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
 - Friendly counters show the authoritative simulation morale band during
   planning and resolution. Steady is a green horizontal line, Shaken is a
   yellow `!`, Disordered is an orange `!!`, Breaking is a red `!!!`, and
-  Routed is a gray retreat arrow. The badge sits above the counter so it
-  does not cover strength, formation, or facing. Enemy counters never show
-  morale. Significant friendly band changes are highlighted in the battle
-  log. Morale thresholds, recovery, and combat rules are unchanged.
+  Routed is a gray retreat arrow. The badge sits above the counter and the
+  selection ring so it does not cover strength, formation, or facing.
+  Badge size stays readable at the default battlefield zoom. Enemy counters
+  never show morale. Significant friendly band changes are highlighted in
+  the battle log after each resolution tick, including immediate resolution
+  and loaded replays. Morale thresholds, recovery, and combat rules are
+  unchanged.
 - Queued movement treats `(0,0)` as a legal destination. Predicted hexes
   and generated paths use that origin as a real destination. Withdraw
   without a destination still means the nearest retreat edge.
@@ -248,11 +251,10 @@ Use a 64-bit Developer PowerShell. From a Visual Studio install, launch it
 with:
 
 ```powershell
-& "${env:ProgramFiles}\Microsoft Visual Studio\2022\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+& "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
 ```
 
-If Visual Studio is installed as Professional, Enterprise, or Build Tools,
-replace `Community` with that edition. Then, from the repository root:
+Then, from the repository root:
 
 ```powershell
 cmake --preset debug -DEMERALD_WARNINGS_AS_ERRORS=ON
@@ -450,14 +452,16 @@ Vulkan. This is not the RTX 4050 laptop target.
 clang-format reported no diffs on the M5 sources. clang-tidy on the changed
 NationUnborn translation units reported 0 remaining findings. In-tree ASan and
 ASan+UBSan ran `NationUnbornTests` with **59 tests, 0 failed**. Planning and
-resolution UI paths under ASan completed with no heap-use-after-free.
+resolution, and morale-demo UI paths under ASan completed with no
+heap-use-after-free. Friendly morale-band log lines match across tick
+resolution, immediate resolution, and loaded replays.
 
 ### Automated vs human checks
 
 | ID | Automated result | Human playtesting |
 | --- | --- | --- |
-| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move, two consecutive moves, and a move to `(0,0)` followed by another move execute from predicted state. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
-| T27 | Headless 40-unit Release `162 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `24.25 ms`, p95 `36.17 ms` on llvmpipe. | Formal frame timing on the Director's RTX 4050 laptop is still outstanding. The earlier Direct3D12 smoke run of about `6.9 ms` median was informal. |
+| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move and two consecutive moves execute from predicted state. The origin test queues a move to `(0,0)` then `(1,0)` and verifies the unit occupies `(0,0)` before reaching `(1,0)`. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
+| T27 | Headless 40-unit Release `95 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `20.82 ms`, p95 `24.35 ms` on llvmpipe. | Formal frame timing on the Director's RTX 4050 laptop is still outstanding. The earlier Direct3D12 smoke run of about `6.9 ms` median was informal. |
 | T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Initial Director feedback is positive. The notes do not record which factions were completed or whether a human finished a full battle. |
 
 Playtesting-fixture replay reproduced the four-turn hold and the same final

@@ -212,8 +212,9 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
 - Friendly counters show the authoritative simulation morale band during
   planning and resolution. Steady is a green horizontal line, Shaken is a
   yellow `!`, Disordered is an orange `!!`, Breaking is a red `!!!`, and
-  Routed is a gray retreat arrow. The badge sits above the counter and the
-  selection ring so it does not cover strength, formation, or facing.
+  Routed is a gray retreat arrow. The badge sits on the right side of its
+  own counter, with the formation cross kept to the left, so crowded units
+  do not cover neighboring strength, formation, facing, or other badges.
   Badge size stays readable at the default battlefield zoom. Enemy counters
   never show morale. Significant friendly band changes are highlighted in
   the battle log after each resolution tick, including immediate resolution

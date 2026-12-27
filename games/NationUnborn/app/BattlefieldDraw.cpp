@@ -159,15 +159,15 @@ void DrawThickLine(Emerald::Renderer2D& renderer, Emerald::Vec2 a, Emerald::Vec2
     renderer.DrawLine(a - n_, b - n_, color);
 }
 
-void DrawMoraleBadge(Emerald::Renderer2D& renderer, Emerald::Vec2 center, f32 spacing,
-                     f32 pixelsPerUnit, MoraleBand band)
+void DrawMoraleBadge(Emerald::Renderer2D& renderer, Emerald::Vec2 topLeft, f32 counterW,
+                     f32 counterH, f32 pixelsPerUnit, MoraleBand band)
 {
     const f32 ppu_ = std::max(0.2f, pixelsPerUnit);
     const f32 pixel_ = 1.0f / ppu_;
-    const f32 badgeW_ = std::max(spacing * 0.70f, 28.0f / ppu_);
-    const f32 badgeH_ = std::max(spacing * 0.34f, 15.0f / ppu_);
-    const Emerald::Vec2 badgeOrigin_{center.x - badgeW_ * 0.5f,
-                                     center.y - spacing * 0.46f - badgeH_};
+    const f32 badgeW_ = std::min(counterW * 0.38f, std::max(counterW * 0.32f, 14.0f / ppu_));
+    const f32 badgeH_ = std::min(counterH * 0.72f, std::max(counterH * 0.58f, 12.0f / ppu_));
+    const Emerald::Vec2 badgeOrigin_{topLeft.x + counterW - badgeW_ - pixel_,
+                                     topLeft.y + (counterH - badgeH_) * 0.5f};
     renderer.FillPanel(badgeOrigin_ - Emerald::Vec2(pixel_, pixel_),
                        {badgeW_ + pixel_ * 2.0f, badgeH_ + pixel_ * 2.0f},
                        {0.04f, 0.05f, 0.04f, 1.0f}, {0.04f, 0.05f, 0.04f, 1.0f});
@@ -321,7 +321,7 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
     }
 
     auto drawUnit_ = [&](i32 id, i32 side, Hex hex, i32 facing, Formation formation, i32 strength,
-                         bool routed, bool own, MoraleBand moraleBand) {
+                         bool routed, bool insetCross) {
         const Emerald::Vec2 center_ = ToEmerald(HexToWorld(hex, spacing_));
         const f32 textScale_ = 1.0f / std::max(0.2f, options.m_PixelsPerUnit);
         if (!options.m_ShowCounters)
@@ -340,10 +340,11 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
             if (routed)
                 fill_ = {0.45f, 0.45f, 0.45f, 1.0f};
             renderer.FillPanel(topLeft_, {width_, height_}, fill_, {0.92f, 0.94f, 0.90f, 1.0f});
+            const f32 crossRight_ = insetCross ? width_ * 0.58f : width_ - 5.0f;
             renderer.DrawLine(topLeft_ + Emerald::Vec2(5.0f, 4.0f),
-                              topLeft_ + Emerald::Vec2(width_ - 5.0f, height_ - 4.0f),
+                              topLeft_ + Emerald::Vec2(crossRight_, height_ - 4.0f),
                               {0.95f, 0.95f, 0.92f, 1.0f});
-            renderer.DrawLine(topLeft_ + Emerald::Vec2(width_ - 5.0f, 4.0f),
+            renderer.DrawLine(topLeft_ + Emerald::Vec2(crossRight_, 4.0f),
                               topLeft_ + Emerald::Vec2(5.0f, height_ - 4.0f),
                               {0.95f, 0.95f, 0.92f, 1.0f});
             char label_[16];
@@ -359,8 +360,14 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
             renderer.DrawCircle(center_, spacing_ * 0.40f, {1.0f, 1.0f, 0.4f, 1.0f}, 20);
         if (routed)
             renderer.DrawCircle(center_, spacing_ * 0.44f, {0.9f, 0.3f, 0.3f, 0.9f}, 16);
-        if (own && options.m_ShowMorale && options.m_ShowCounters)
-            DrawMoraleBadge(renderer, center_, spacing_, options.m_PixelsPerUnit, moraleBand);
+    };
+
+    auto drawMorale_ = [&](Hex hex, MoraleBand moraleBand) {
+        const Emerald::Vec2 center_ = ToEmerald(HexToWorld(hex, spacing_));
+        const f32 width_ = spacing_ * 0.76f;
+        const f32 height_ = spacing_ * 0.46f;
+        const Emerald::Vec2 topLeft_ = center_ - Emerald::Vec2(width_ * 0.5f, height_ * 0.5f);
+        DrawMoraleBadge(renderer, topLeft_, width_, height_, options.m_PixelsPerUnit, moraleBand);
     };
 
     for (const OwnUnitView& unit_ : view.m_OwnUnits) {
@@ -368,7 +375,7 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
         if (live_ != nullptr && (live_->m_Withdrawn || live_->m_Destroyed))
             continue;
         drawUnit_(unit_.m_Id, unit_.m_Side, unit_.m_Hex, unit_.m_Facing, unit_.m_Formation,
-                  unit_.m_Strength, unit_.m_Routed, true, unit_.m_MoraleBand);
+                  unit_.m_Strength, unit_.m_Routed, options.m_ShowMorale && options.m_ShowCounters);
     }
     if (revealAll_) {
         for (const UnitState& unit_ : battle.State().GetUnits()) {
@@ -377,12 +384,21 @@ void DrawBattlefield(Emerald::Renderer2D& renderer, const Emerald::Sprite& hexSp
             if (unit_.m_Side == view.m_Side)
                 continue;
             drawUnit_(unit_.m_Id, unit_.m_Side, unit_.m_Hex, unit_.m_Facing, unit_.m_Formation,
-                      unit_.m_Strength, unit_.m_Routed, false, MoraleBand::Steady);
+                      unit_.m_Strength, unit_.m_Routed, false);
         }
     } else {
         for (const VisibleEnemyView& enemy_ : view.m_VisibleEnemies) {
             drawUnit_(enemy_.m_Id, enemy_.m_Side, enemy_.m_Hex, enemy_.m_Facing, enemy_.m_Formation,
-                      0, false, false, MoraleBand::Steady);
+                      0, false, false);
+        }
+    }
+
+    if (options.m_ShowMorale && options.m_ShowCounters) {
+        for (const OwnUnitView& unit_ : view.m_OwnUnits) {
+            const UnitState* live_ = battle.State().FindUnit(unit_.m_Id);
+            if (live_ != nullptr && (live_->m_Withdrawn || live_->m_Destroyed))
+                continue;
+            drawMorale_(unit_.m_Hex, unit_.m_MoraleBand);
         }
     }
 }

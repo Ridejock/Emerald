@@ -205,10 +205,20 @@ AI preset weights live in `content/ai/phase1_ai_v1.json`.
 - Controls: left-click select, right-click contextual move/fire/charge,
   mouse-wheel zoom toward the cursor, middle-drag or WASD pan, Esc cancel,
   Space commit (second press confirms when no explicit orders are set),
-  F facing preview, G grid, C counters. Explicit Move, Fire, and Charge
-  targeting sit beside Hold, Hold Fire, Formation, Rally, and Withdraw.
-  Units may queue up to `max_actions_per_unit` legal actions. A rejected
-  replacement leaves the previous queue unchanged.
+  F facing preview, G grid, C counters, M morale indicators. Explicit Move,
+  Fire, and Charge targeting sit beside Hold, Hold Fire, Formation, Rally,
+  and Withdraw. Units may queue up to `max_actions_per_unit` legal actions.
+  A rejected replacement leaves the previous queue unchanged.
+- Friendly counters show the authoritative simulation morale band during
+  planning and resolution. Steady is a green horizontal line, Shaken is a
+  yellow `!`, Disordered is an orange `!!`, Breaking is a red `!!!`, and
+  Routed is a gray retreat arrow. The badge sits above the counter so it
+  does not cover strength, formation, or facing. Enemy counters never show
+  morale. Significant friendly band changes are highlighted in the battle
+  log. Morale thresholds, recovery, and combat rules are unchanged.
+- Queued movement treats `(0,0)` as a legal destination. Predicted hexes
+  and generated paths use that origin as a real destination. Withdraw
+  without a destination still means the nearest retreat edge.
 - Placeholder art is generated at runtime: a pointy-top hex fill sprite plus
   `DrawPolygon` outlines, rectangular faction counters, terrain marks, a
   dashed path preview, and a prominent objective hold marker. No PNG files
@@ -234,19 +244,55 @@ From the Emerald repository root after an in-tree build.
 
 ### Windows
 
-Visual Studio x64, from the repository root:
+Use a 64-bit Developer PowerShell. From a Visual Studio install, launch it
+with:
 
-```bat
+```powershell
+& "${env:ProgramFiles}\Microsoft Visual Studio\2022\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+```
+
+If Visual Studio is installed as Professional, Enterprise, or Build Tools,
+replace `Community` with that edition. Then, from the repository root:
+
+```powershell
 cmake --preset debug -DEMERALD_WARNINGS_AS_ERRORS=ON
 cmake --build --preset debug
-build\debug\bin\NationUnborn.exe
-build\debug\bin\NationUnborn.exe --side patriot
-build\debug\bin\NationUnborn.exe --side crown --delegated
-build\release\bin\NationUnborn.exe --side patriot --metrics --frames 180
+.\build\debug\bin\NationUnborn.exe
+.\build\debug\bin\NationUnborn.exe --side patriot
+.\build\debug\bin\NationUnborn.exe --side crown --delegated
+.\build\debug\bin\NationUnborn.exe --side patriot --width 1920 --height 1080
+
+cmake --preset release -DEMERALD_WARNINGS_AS_ERRORS=ON
+cmake --build --preset release
+.\build\release\bin\NationUnborn.exe --side patriot
 ```
 
 Ninja presets on Windows use the same `build/<preset>/bin/NationUnborn.exe`
-layout when configured with `-G Ninja`.
+layout when configured with `-G Ninja`. Press `M` during battle to toggle
+friendly morale indicators.
+
+### T27 rendering metrics on the RTX 4050 laptop
+
+Formal T27 rendering numbers still need to be recorded on the Game
+Director's Windows laptop. This Linux agent measured llvmpipe only. A
+previous Windows x64 Release smoke run of `9fdd305` on that laptop used
+Direct3D12 and showed roughly `6.9 ms` median frame time; that smoke run
+was not a formal T27 measurement.
+
+In the same 64-bit Developer PowerShell, after a Release build:
+
+```powershell
+.\build\release\bin\NationUnborn.exe --side patriot --metrics --metrics-out $env:TEMP\anu_t27_metrics.txt --frames 180
+Get-Content $env:TEMP\anu_t27_metrics.txt
+```
+
+Record the printed `p50_ms` and `p95_ms`, the GPU backend from the Emerald
+log, and whether the run used the playtesting fixture. Repeat at 1920×1080
+if that is the Director's normal review resolution:
+
+```powershell
+.\build\release\bin\NationUnborn.exe --side patriot --width 1920 --height 1080 --metrics --metrics-out $env:TEMP\anu_t27_metrics_1920.txt --frames 180
+```
 
 ## Headless commands
 
@@ -383,8 +429,8 @@ Vulkan. This is not the RTX 4050 laptop target.
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **56 tests, 0 failed**).
-- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **56 tests, 0 failed**.
+- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **59 tests, 0 failed**).
+- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **59 tests, 0 failed**.
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
@@ -399,20 +445,20 @@ Vulkan. This is not the RTX 4050 laptop target.
 | Release | OFF | 32 / 32 passed | Emerald 31 + Graveweight; NationUnborn absent |
 
 `GraveweightTests` reported `274 tests, 0 failed`.
-`NationUnbornTests` reported `56 tests, 0 failed`.
+`NationUnbornTests` reported `59 tests, 0 failed`.
 
 clang-format reported no diffs on the M5 sources. clang-tidy on the changed
-NationUnborn translation units reported 0 remaining findings. In-tree ASan ran
-`NationUnbornTests` with **56 tests, 0 failed**, and planning and report UI
-paths completed with no heap-use-after-free.
+NationUnborn translation units reported 0 remaining findings. In-tree ASan and
+ASan+UBSan ran `NationUnbornTests` with **59 tests, 0 failed**. Planning and
+resolution UI paths under ASan completed with no heap-use-after-free.
 
 ### Automated vs human checks
 
 | ID | Automated result | Human playtesting |
 | --- | --- | --- |
-| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move and two consecutive moves execute from predicted state. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
-| T27 | Headless 40-unit Release `97 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `21.38 ms`, p95 `35.52 ms` on llvmpipe. | Frame timing on the Director's Windows laptop. |
-| T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Director and Lead Designer still need to complete a battle as each faction with mouse and keyboard. |
+| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move, two consecutive moves, and a move to `(0,0)` followed by another move execute from predicted state. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
+| T27 | Headless 40-unit Release `162 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `24.25 ms`, p95 `36.17 ms` on llvmpipe. | Formal frame timing on the Director's RTX 4050 laptop is still outstanding. The earlier Direct3D12 smoke run of about `6.9 ms` median was informal. |
+| T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Initial Director feedback is positive. The notes do not record which factions were completed or whether a human finished a full battle. |
 
 Playtesting-fixture replay reproduced the four-turn hold and the same final
 hash. Default synthetic hold remains 2 turns. T24 seed 1 hash remains
@@ -422,28 +468,48 @@ hash. Default synthetic hold remains 2 turns. T24 seed 1 hash remains
 
 - Placeholder geometry, not final artwork.
 - Conservative collision resolver still produces stalls at chokepoints.
-- Windows Visual Studio configure was not re-run on this Linux agent. The
-  previous Windows CI failure was the `/tmp` replay path; tests now use
-  `std::filesystem::temp_directory_path()`.
-- Human T28 playtesting has not been performed.
+- Windows Visual Studio configure was not re-run on this Linux agent.
+- Formal T27 rendering metrics on the RTX 4050 laptop are still outstanding.
+- Human T28 acceptance is incomplete: faction coverage and full-battle
+  completion by a human are not recorded.
 
 ## T28 human playtesting checklist
 
 Automated T28 only proves that a delegated session can finish the playtesting
-fixture as Patriot and as Crown. The Game Director and Lead Designer still need
-to complete a hands-on battle as each faction and confirm:
+fixture as Patriot and as Crown. Initial Game Director feedback after
+`9fdd305` reported that WEGO resolution is satisfying, tactical AI feels
+competent, controls become intuitive after a learning curve, battle pacing
+feels good though slightly short, morale was hard to read without selecting
+individual regiments, and the game is beginning to develop a one-more-turn
+feeling. That feedback does not specify which factions were played or whether
+a full battle was completed by a human.
+
+The Game Director and Lead Designer still need to complete a hands-on battle
+as each faction and confirm:
 
 - selection, pan, zoom, order cancellation, and commit
-- grid, facing, and counter toggles
+- grid, facing, counter, and morale-indicator toggles
 - readable strength, ammo, reload, morale, cohesion, fatigue, stall, and rout
-- path preview without hidden-enemy leaks
+- friendly morale badges during planning and resolution, without hidden-enemy
+  morale
+- path preview without hidden-enemy leaks, including a move to `(0,0)`
 - after-action report after the battle ends
+- a completed battle as Patriot and as Crown
 
-## Deferred AI balancing items
+Keep the M5 pull request in draft until that human acceptance and Lead
+Designer sign-off.
+
+## Deferred design items
 
 These remain deferred. They are not implemented in M5, and they do not change
 the global default objective hold of `2` turns.
 
+- Commander-dependent rallying and regrouping effectiveness.
+- Soldier experience, morale, and fatigue modifiers to recovery.
+- Additional AI balancing and movement congestion improvements.
+- Battle duration tuning.
+- Tutorials and contextual guidance.
+- Historical artwork, animation, audio, and further interface polish.
 - Carry remaining movement congestion forward as an AI tuning item.
 - Investigate why Basic defeated Coordinated in mixed-preset battles under the
   four-turn hold.

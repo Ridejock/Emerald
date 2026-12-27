@@ -19,6 +19,7 @@ struct BattlefieldViewOptions {
     bool m_ShowGrid = true;
     bool m_ShowCounters = true;
     bool m_ShowFacing = true;
+    bool m_ShowMorale = true;
     i32 m_SelectedUnit = 0;
     Hex m_HoverHex{};
     bool m_HasHover = false;

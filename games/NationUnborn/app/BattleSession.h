@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "NationUnborn/AiProfile.h"
@@ -103,6 +104,8 @@ private:
     std::string m_LastError;
     std::vector<std::string> m_Timeline;
     std::size_t m_SeenEvents = 0;
+    std::unordered_map<i32, MoraleBand> m_LastMoraleBands;
+    bool m_MoraleBandsReady = false;
 };
 
 } // namespace NationUnborn

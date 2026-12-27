@@ -216,6 +216,7 @@ void NationUnbornApp::BindControls()
     input_.BindAction("ToggleFacing", {Key::F});
     input_.BindAction("ToggleGrid", {Key::G});
     input_.BindAction("ToggleCounters", {Key::C});
+    input_.BindAction("ToggleMorale", {Key::M});
 }
 
 void NationUnbornApp::LoadFont()
@@ -392,6 +393,10 @@ void NationUnbornApp::HandleBattleInput()
         m_View.m_ShowCounters = !m_View.m_ShowCounters;
     if (input_.WasActionPressed("ToggleFacing"))
         m_View.m_ShowFacing = !m_View.m_ShowFacing;
+    if (input_.WasActionPressed("ToggleMorale")) {
+        m_View.m_ShowMorale = !m_View.m_ShowMorale;
+        m_Status = m_View.m_ShowMorale ? "Morale indicators on" : "Morale indicators off";
+    }
     if (input_.WasActionPressed("Cancel")) {
         m_TargetMode = TargetMode::None;
         if (m_SelectedUnit != 0)
@@ -691,8 +696,12 @@ void NationUnbornApp::DrawBattleLog(Renderer2D& renderer)
     const i32 start_ = std::max(0, static_cast<i32>(lines_.size()) - visible_ - m_LogScroll);
     f32 y_ = static_cast<f32>(layout_.Log.Y + 30);
     for (i32 i_ = start_; i_ < static_cast<i32>(lines_.size()) && i_ < start_ + visible_; ++i_) {
-        renderer.DrawString(m_Font, lines_[static_cast<std::size_t>(i_)],
-                            {static_cast<f32>(layout_.Log.X + 12), y_}, HudText(), 0.9f);
+        const std::string& line_ = lines_[static_cast<std::size_t>(i_)];
+        const bool moraleShift_ = line_.find("morale dropped to") != std::string::npos ||
+                                  line_.find("morale recovered to") != std::string::npos;
+        const Vec4 color_ = moraleShift_ ? Vec4{1.0f, 0.86f, 0.32f, 1.0f} : HudText();
+        renderer.DrawString(m_Font, line_, {static_cast<f32>(layout_.Log.X + 12), y_}, color_,
+                            0.9f);
         y_ += 18.0f;
     }
 }

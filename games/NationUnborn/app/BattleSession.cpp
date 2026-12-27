@@ -55,6 +55,23 @@ std::string ActionCodeText(const std::string& code)
     return code;
 }
 
+const char* MoraleBandLogLabel(MoraleBand band)
+{
+    switch (band) {
+    case MoraleBand::Steady:
+        return "Steady (-)";
+    case MoraleBand::Shaken:
+        return "Shaken (!)";
+    case MoraleBand::Disordered:
+        return "Disordered (!!)";
+    case MoraleBand::Breaking:
+        return "Breaking (!!!)";
+    case MoraleBand::Routed:
+        return "Routed (retreat)";
+    }
+    return "unknown";
+}
+
 std::string ReasonText(const std::string& reason)
 {
     if (reason == "objective_held")
@@ -136,6 +153,8 @@ bool BattleSession::Load(const SessionLoadOptions& options, std::string& error)
     m_PlayerDelegated = options.m_PlayerDelegated;
     ClearDraft();
     m_SeenEvents = 0;
+    m_LastMoraleBands.clear();
+    m_MoraleBandsReady = false;
     SyncTimeline();
     return true;
 }
@@ -212,8 +231,10 @@ OrderValidation BattleSession::QueueUnitOrder(const UnitOrder& order)
         return result_;
     }
     UnitOrder queued_ = order;
-    if ((queued_.m_Kind == OrderKind::Move || queued_.m_Kind == OrderKind::Withdraw) &&
-        queued_.m_Path.empty() && queued_.m_Destination != Hex{}) {
+    const bool moveNeedsPath_ = queued_.m_Kind == OrderKind::Move && queued_.m_Path.empty();
+    const bool withdrawNeedsPath_ = queued_.m_Kind == OrderKind::Withdraw &&
+                                    queued_.m_Path.empty() && queued_.m_Destination != Hex{};
+    if (moveNeedsPath_ || withdrawNeedsPath_) {
         const PathResult path_ = PreviewMove(queued_.m_UnitId, queued_.m_Destination);
         if (path_.m_Found)
             queued_.m_Path = path_.m_Hexes;
@@ -257,11 +278,15 @@ Hex BattleSession::PredictedHex(i32 unitId) const
     for (const UnitOrder& order_ : m_Draft.m_Orders) {
         if (order_.m_UnitId != unitId)
             continue;
-        if (order_.m_Kind == OrderKind::Move || order_.m_Kind == OrderKind::Withdraw) {
-            if (order_.m_Destination != Hex{})
-                hex_ = order_.m_Destination;
-            else if (!order_.m_Path.empty())
+        if (order_.m_Kind == OrderKind::Move) {
+            // Hex{0,0} is a legal destination. Move orders always carry an
+            // explicit hex, so the origin must not be treated as unset.
+            hex_ = order_.m_Destination;
+        } else if (order_.m_Kind == OrderKind::Withdraw) {
+            if (!order_.m_Path.empty())
                 hex_ = order_.m_Path.back();
+            else if (order_.m_Destination != Hex{})
+                hex_ = order_.m_Destination;
         }
     }
     return hex_;
@@ -372,6 +397,24 @@ void BattleSession::SyncTimeline()
         m_Timeline.push_back(FormatEvent(events_[i_]));
     }
     m_SeenEvents = events_.size();
+
+    const FactionView view_ = PlayerView();
+    for (const OwnUnitView& unit_ : view_.m_OwnUnits) {
+        const auto previous_ = m_LastMoraleBands.find(unit_.m_Id);
+        if (m_MoraleBandsReady && previous_ != m_LastMoraleBands.end() &&
+            previous_->second != unit_.m_MoraleBand) {
+            std::ostringstream line_;
+            line_ << "Turn " << m_Battle->GetTurn() << " - Unit " << unit_.m_Id;
+            if (static_cast<u8>(unit_.m_MoraleBand) > static_cast<u8>(previous_->second))
+                line_ << " morale dropped to ";
+            else
+                line_ << " morale recovered to ";
+            line_ << MoraleBandLogLabel(unit_.m_MoraleBand) << ".";
+            m_Timeline.push_back(line_.str());
+        }
+        m_LastMoraleBands[unit_.m_Id] = unit_.m_MoraleBand;
+    }
+    m_MoraleBandsReady = true;
 }
 
 bool BattleSession::ApplyCommittedTrace(const std::vector<CommittedTurn>& turns, std::string& error)
@@ -437,6 +480,8 @@ bool BattleSession::LoadReplay(const std::string& path, std::string& error)
     m_Battle = std::make_unique<Battle>(ran_.m_State);
     m_Timeline.clear();
     m_SeenEvents = 0;
+    m_LastMoraleBands.clear();
+    m_MoraleBandsReady = false;
     SyncTimeline();
     return true;
 }

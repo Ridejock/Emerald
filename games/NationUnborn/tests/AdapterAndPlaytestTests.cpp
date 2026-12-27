@@ -3,6 +3,7 @@
 #include "BattleSession.h"
 #include "NationUnborn/Battle.h"
 #include "NationUnborn/BattleRunner.h"
+#include "NationUnborn/Combat.h"
 #include "NationUnborn/Hash.h"
 #include "NationUnborn/Replay.h"
 
@@ -38,6 +39,14 @@ UnitOrder MakeForm(i32 unitId, Formation formation)
     order_.m_UnitId = unitId;
     order_.m_Kind = OrderKind::Form;
     order_.m_Formation = formation;
+    return order_;
+}
+
+UnitOrder MakeWithdraw(i32 unitId)
+{
+    UnitOrder order_;
+    order_.m_UnitId = unitId;
+    order_.m_Kind = OrderKind::Withdraw;
     return order_;
 }
 
@@ -257,6 +266,140 @@ TEST(M5_TwoConsecutiveMovesUsePredictedStart)
     CHECK(moved_ != nullptr);
     if (moved_ != nullptr)
         CHECK((moved_->m_Hex == Hex{6, 8}));
+}
+
+TEST(M5_MoveToOriginFollowedBySecondMoveExecutes)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    const UnitState* start_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(start_ != nullptr);
+    const Hex origin_{0, 0};
+    const Hex follow_{1, 0};
+    CHECK(session_.GetBattle().State().GetScenario().Contains(origin_));
+    CHECK(session_.QueueUnitOrder(MakeMove(102, origin_)).m_Ok);
+    CHECK((session_.PredictedHex(102) == origin_));
+    const std::vector<UnitOrder> firstQueue_ = session_.UnitQueue(102);
+    CHECK(firstQueue_.size() == 1);
+    if (firstQueue_.size() == 1) {
+        CHECK(!firstQueue_.front().m_Path.empty());
+        CHECK((firstQueue_.front().m_Path.back() == origin_));
+    }
+
+    const OrderValidation second_ = session_.QueueUnitOrder(MakeMove(102, follow_));
+    CHECK(second_.m_Ok);
+    const std::vector<UnitOrder> queue_ = session_.UnitQueue(102);
+    CHECK(queue_.size() == 2);
+    if (queue_.size() == 2) {
+        CHECK(!queue_[1].m_Path.empty());
+        CHECK((queue_[1].m_Path.front() == origin_));
+        CHECK((queue_[1].m_Path.back() == follow_));
+    }
+    CHECK((session_.PredictedHex(102) == follow_));
+
+    i32 guard_ = 0;
+    while (session_.GetBattle().GetPhase() == BattlePhase::Planning && guard_ < 6) {
+        const UnitState* live_ = session_.GetBattle().State().FindUnit(102);
+        if (live_ != nullptr && live_->m_Hex == follow_)
+            break;
+        if (session_.UnitQueue(102).empty()) {
+            if (live_ != nullptr && live_->m_Hex != origin_ && live_->m_Hex != follow_)
+                CHECK(session_.QueueUnitOrder(MakeMove(102, origin_)).m_Ok);
+            if (live_ == nullptr || live_->m_Hex != follow_)
+                CHECK(session_.QueueUnitOrder(MakeMove(102, follow_)).m_Ok);
+        }
+        CHECK(session_.CommitPlanning(true, error_));
+        session_.ResolveImmediately();
+        guard_ += 1;
+    }
+    const UnitState* moved_ = session_.GetBattle().State().FindUnit(102);
+    CHECK(moved_ != nullptr);
+    if (moved_ != nullptr)
+        CHECK((moved_->m_Hex == follow_));
+}
+
+TEST(M5_WithdrawWithoutDestinationKeepsPredictedHex)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Synthetic;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    const UnitState* unit_ = session_.GetBattle().State().FindUnit(101);
+    CHECK(unit_ != nullptr);
+    const Hex start_ = unit_ == nullptr ? Hex{} : unit_->m_Hex;
+    CHECK(session_.QueueUnitOrder(MakeWithdraw(101)).m_Ok);
+    const std::vector<UnitOrder> queue_ = session_.UnitQueue(101);
+    CHECK(queue_.size() == 1);
+    if (queue_.size() == 1) {
+        CHECK(queue_.front().m_Kind == OrderKind::Withdraw);
+        CHECK((queue_.front().m_Destination == Hex{}));
+        if (!queue_.front().m_Path.empty())
+            CHECK((session_.PredictedHex(101) == queue_.front().m_Path.back()));
+        else
+            CHECK((session_.PredictedHex(101) == start_));
+    }
+}
+
+TEST(M5_FriendlyMoraleBandsMatchSimulationAndStayOffEnemyViews)
+{
+    BattleSession session_;
+    SessionLoadOptions options_;
+    options_.m_Fixture = SessionFixture::Playtest;
+    options_.m_ContentRoot = DefaultContentRoot();
+    options_.m_PlayerSide = 1;
+    std::string error_;
+    CHECK(session_.Load(options_, error_));
+    if (!session_.IsLoaded())
+        return;
+
+    const FactionView view_ = session_.PlayerView();
+    CHECK(!view_.m_OwnUnits.empty());
+    for (const OwnUnitView& unit_ : view_.m_OwnUnits) {
+        const UnitState* live_ = session_.GetBattle().State().FindUnit(unit_.m_Id);
+        CHECK(live_ != nullptr);
+        if (live_ == nullptr)
+            continue;
+        CHECK(unit_.m_MoraleBand == ClassifyMoraleBand(session_.Rules(), live_->m_Morale,
+                                                       live_->m_Cohesion, live_->m_Routed));
+    }
+    for (const VisibleEnemyView& enemy_ : view_.m_VisibleEnemies) {
+        CHECK(enemy_.m_Id != 0);
+        CHECK(view_.FindOwn(enemy_.m_Id) == nullptr);
+    }
+
+    i32 guard_ = 0;
+    bool sawFriendlyShift_ = false;
+    while (session_.GetBattle().GetPhase() == BattlePhase::Planning && guard_ < 8) {
+        CHECK(session_.CommitPlanning(true, error_));
+        session_.ResolveImmediately();
+        guard_ += 1;
+        if (TimelineHas(session_, "morale dropped to") ||
+            TimelineHas(session_, "morale recovered to")) {
+            sawFriendlyShift_ = true;
+            break;
+        }
+    }
+    CHECK(sawFriendlyShift_ || session_.GetBattle().GetPhase() == BattlePhase::Finished);
+    for (const std::string& line_ : session_.Timeline()) {
+        if (line_.find("morale dropped to") == std::string::npos &&
+            line_.find("morale recovered to") == std::string::npos)
+            continue;
+        CHECK(line_.find("Unit 20") == std::string::npos);
+    }
 }
 
 TEST(M5_RejectedReplacementPreservesExistingOrders)

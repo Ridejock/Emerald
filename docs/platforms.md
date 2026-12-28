@@ -63,7 +63,7 @@ launch (`video.fullscreen` in the settings save).
 
 **Untested on real hardware.** Nothing in this tree has been run on a physical Steam Deck or on
 SteamOS. The package is built and smoke-tested on Ubuntu 24.04 (software Vulkan under Xvfb). The
-controller behaviour below is what SDL 3.4.16's gamepad API does with the Deck's USB id and
+controller behaviour below is what SDL 3.4.22's gamepad API does with the Deck's USB id and
 HIDAPI driver, checked by unit tests with a synthetic pad, not by holding the device.
 
 To try the archive on a Deck once you have one:
@@ -84,7 +84,7 @@ Default actions are positional (`GamepadButton::South`, `East`, the d-pad, the l
 one set of bindings covers Xbox, PlayStation, Switch and the Deck. Prompts use
 `GetButtonLabel`, which follows the pad that was used last.
 
-SDL 3.4.16 has a HIDAPI driver for the built-in controller (vendor `0x28DE`, product `0x1205`,
+SDL 3.4.22 has a HIDAPI driver for the built-in controller (vendor `0x28DE`, product `0x1205`,
 name `"Steam Deck"`). Emerald turns `SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK` on before the gamepad
 subsystem starts, next to the PS4, PS5 and Switch hints. That driver maps the printed buttons
 onto SDL's standard layout:

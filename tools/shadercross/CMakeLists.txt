@@ -33,7 +33,7 @@ endif()
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 
-set(EMERALD_SDL3_TAG "release-3.4.16" CACHE STRING "SDL3 tag used for the shadercross tool")
+set(EMERALD_SDL3_TAG "release-3.4.22" CACHE STRING "SDL3 tag used for the shadercross tool")
 set(EMERALD_SHADERCROSS_COMMIT "1ff05bec573988a98ef9e0260b4da44f512b8367"
     CACHE STRING "SDL_shadercross commit")
 

@@ -15,7 +15,7 @@ Dependencies, build options, per-platform setup, presets and the sandbox command
 
 | Library | Version | Notes |
 |---|---|---|
-| [SDL3](https://github.com/libsdl-org/SDL) | `release-3.4.16` | Built statically |
+| [SDL3](https://github.com/libsdl-org/SDL) | `release-3.4.22` | Built statically |
 | [spdlog](https://github.com/gabime/spdlog) | `v1.17.0` | Uses bundled fmt |
 | [stb](https://github.com/nothings/stb) | commit `2c980bb` | Header-only (stb_image, stb_image_write, stb_truetype + stb_rect_pack for fonts), exposed as `Emerald::stb` (INTERFACE) |
 | [nlohmann/json](https://github.com/nlohmann/json) | `v3.12.0` | JSON (atlases, Tiled maps, dialogue decks); release tarball (SHA-256 pinned), linked PRIVATE |

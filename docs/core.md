@@ -26,7 +26,7 @@ the console (colored) **and to a log file**:
   created if missing, empty path on failure). Both return
   UTF-8-correct `std::filesystem::path`s.
 - The file is **truncated on every run** and uses the console's pattern without color codes:
-  `[12:16:06.185] [EMERALD] [info] Emerald starting (SDL 3.4.16)`.
+  `[12:16:06.185] [EMERALD] [info] Emerald starting (SDL 3.4.22)`.
 - Warnings and errors are flushed immediately; everything else is flushed on shutdown (or when
   spdlog's buffer fills), so after a crash the last info/trace lines may be missing.
 - Configure it with `ApplicationSpec::LogFile`: a relative path is resolved against the executable's

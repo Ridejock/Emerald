@@ -144,5 +144,38 @@ if(EMERALD_BUILD_TESTS)
     target_link_libraries(NationUnbornTests PRIVATE NationUnbornAi NationUnbornSim)
     add_dependencies(NationUnbornTests NationUnbornHeadless)
     nation_unborn_set_warnings(NationUnbornTests)
+    target_include_directories(NationUnbornTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/app)
+    target_sources(NationUnbornTests PRIVATE
+        app/BattleSession.cpp
+        tests/AdapterAndPlaytestTests.cpp)
     add_test(NAME NationUnbornTests COMMAND NationUnbornTests)
+endif()
+
+# The Emerald adapter is built only as an in-tree game. Standalone configure
+# stays zero-SDL and does not fetch Emerald, SDL3, or the shader compiler.
+if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_executable(NationUnborn
+        app/main.cpp
+        app/NationUnbornApp.cpp
+        app/BattleSession.cpp
+        app/BattlefieldDraw.cpp
+    )
+    target_include_directories(NationUnborn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/app)
+    target_link_libraries(NationUnborn PRIVATE NationUnbornAi NationUnbornSim Emerald::Emerald)
+    target_compile_definitions(NationUnborn PRIVATE
+        NATION_UNBORN_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-Regular.ttf")
+    emerald_add_shaders(NationUnborn)
+    nation_unborn_set_warnings(NationUnborn)
+    add_custom_target(NationUnbornAssets ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/content $<TARGET_FILE_DIR:NationUnborn>/content
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-Regular.ttf
+                $<TARGET_FILE_DIR:NationUnborn>/LiberationSans-Regular.ttf
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LiberationSans-OFL.txt
+                $<TARGET_FILE_DIR:NationUnborn>/LiberationSans-OFL.txt
+        VERBATIM)
+    add_dependencies(NationUnborn NationUnbornAssets)
 endif()

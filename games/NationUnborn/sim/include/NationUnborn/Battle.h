@@ -30,6 +30,7 @@ public:
     [[nodiscard]] FactionView GetView(i32 side) const;
     [[nodiscard]] std::vector<BattleEvent> GetViewEvents(i32 side) const;
     [[nodiscard]] PathResult PreviewPath(i32 side, i32 unitId, Hex dest) const;
+    [[nodiscard]] PathResult PreviewPathFrom(i32 side, i32 unitId, Hex start, Hex dest) const;
 
     [[nodiscard]] OrderValidation ValidateOrders(i32 side, const OrderSet& orders) const;
     [[nodiscard]] OrderValidation SetDraftOrders(const OrderSet& orders);

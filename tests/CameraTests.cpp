@@ -213,3 +213,19 @@ TEST(CameraInterpolationShakeOnTop)
     const Vec2 eye = camera.GetEyePosition(0.37f);
     CHECK_NEAR(eye, Vec2(std::round(eye.x), std::round(eye.y)));
 }
+
+TEST(CameraZoomAtScreenPointKeepsWorldPoint)
+{
+    Camera2D camera({200.0f, 100.0f});
+    camera.SetTargetSize({200.0f, 100.0f});
+    camera.SetPosition({0.0f, 0.0f});
+    camera.SetZoom(1.0f);
+    const Vec2 pixel{150.0f, 40.0f};
+    const Vec2 world = camera.ScreenToWorld(pixel);
+    camera.ZoomAtScreenPoint(2.0f, pixel);
+    CHECK_NEAR(camera.GetZoom(), 2.0f);
+    CHECK_NEAR_EPS(camera.ScreenToWorld(pixel), world, 1e-3f);
+    camera.ZoomAtScreenPoint(0.5f, pixel);
+    CHECK_NEAR(camera.GetZoom(), 0.5f);
+    CHECK_NEAR_EPS(camera.ScreenToWorld(pixel), world, 1e-3f);
+}

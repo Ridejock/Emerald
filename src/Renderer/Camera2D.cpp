@@ -54,6 +54,14 @@ void Camera2D::SetZoom(f32 zoom)
     m_Zoom = Clamp(zoom, 0.01f, 100.0f);
 }
 
+void Camera2D::ZoomAtScreenPoint(f32 newZoom, const Vec2& pixel)
+{
+    const Vec2 before = ScreenToWorld(pixel);
+    SetZoom(newZoom);
+    const Vec2 after = ScreenToWorld(pixel);
+    SetPosition(m_Position + (before - after));
+}
+
 void Camera2D::SetViewSize(const Vec2& size)
 {
     m_ViewSize = Max(size, Vec2(1.0f));

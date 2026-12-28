@@ -298,6 +298,10 @@ public:
     // Back was pressed this frame and no pop-up took it. A pop-up closes itself on Back, and keeps
     // taking Back while it fades out, so the screen underneath does not also leave.
     [[nodiscard]] bool WasBackPressed() const { return m_Input.Back.Pressed && !m_BackConsumed; }
+    // True when `pos` (same units as UiInput::Mouse) lies inside a shown panel, widget, pop-up
+    // or backdrop from the current description. Games use this so map clicks do not fire through
+    // HUD panels. Call after the widgets for this frame have been described.
+    [[nodiscard]] bool IsPointerOver(const Vec2& pos) const;
 
     // --- Drawing ---
     void Draw(Renderer2D& r, const Font& font) const;

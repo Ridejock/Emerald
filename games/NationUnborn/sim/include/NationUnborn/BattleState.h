@@ -179,6 +179,11 @@ struct BattleLoadResult {
 [[nodiscard]] std::string DefaultContentRoot();
 [[nodiscard]] std::string DefaultRulesPath();
 [[nodiscard]] std::string DefaultScenarioPath();
+[[nodiscard]] std::string DefaultPlaytestScenarioPath();
+
+// Copies the scenario objective hold onto the rules profile when they differ,
+// then recomputes the rules content hash. Existing fixtures keep matching holds.
+void ApplyScenarioObjectiveHold(RulesProfile& rules, const Scenario& scenario);
 
 struct SyntheticBattlefield {
     RulesProfile m_Rules{};

@@ -9,7 +9,7 @@ const char* SimLibraryName()
 
 int SimScaffoldRevision()
 {
-    return 4;
+    return 5;
 }
 
 } // namespace NationUnborn

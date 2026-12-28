@@ -195,6 +195,19 @@ std::string DefaultScenarioPath()
     return DefaultContentRoot() + "/scenarios/synthetic_bilateral_v1.json";
 }
 
+std::string DefaultPlaytestScenarioPath()
+{
+    return DefaultContentRoot() + "/scenarios/synthetic_bilateral_playtest_v1.json";
+}
+
+void ApplyScenarioObjectiveHold(RulesProfile& rules, const Scenario& scenario)
+{
+    if (rules.m_Objective.m_HoldTurns == scenario.m_Objective.m_HoldTurns)
+        return;
+    rules.m_Objective.m_HoldTurns = scenario.m_Objective.m_HoldTurns;
+    rules.m_ContentHash = ComputeRulesHash(rules);
+}
+
 BattleLoadResult LoadSyntheticBattlefield(const std::string& contentRoot)
 {
     BattleLoadResult result_;

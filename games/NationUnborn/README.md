@@ -1,16 +1,23 @@
-# A Nation Unborn — M5 Emerald adapter and playable UI
+# A Nation Unborn — M6 verification and handoff
 
-Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M5**:
-the Emerald adapter, battlefield visualization, player controls, order
-planning, WEGO resolution, and readable unit-state information.
+Standalone tactical WEGO prototype on Emerald. This tree is **Milestone M6**:
+verification, reproducible builds, regression evidence, and Phase 1 handoff.
+M6 adds no gameplay mechanics, balance changes, or campaign systems.
 
-M5 baseline (M4 squash-merge on `main`):
-`0b31a08c6c66e4ddf463f58b2334ae2859bcced3`
-(*NationUnborn M4: AI, shared resolution, and replay (#76)*).
+M6 baseline (M5 squash-merge on `main`):
+`0c7530b40cc4f6746c82bdea2abffc31b7125c70`
+(*NationUnborn M5: Emerald adapter and playable UI (#77)*).
 
-Pinned Emerald engine revision for this milestone is that same M4 merge.
-Emerald changes in M5 are additive: `Ui::IsPointerOver` and
-`Camera2D::ZoomAtScreenPoint`. Rendering pipelines are unchanged.
+The M5 branch head that produced the Windows RTX 4050 T27 measurements was
+`2be91ea0e82c43237a6fa5a5fd9ae6b2089f1188`, squash-merged into that baseline.
+
+Pinned Emerald engine revision for this milestone is the M6 baseline itself.
+Phase 1 Emerald changes outside `games/NationUnborn/` remain additive:
+`Ui::IsPointerOver` and `Camera2D::ZoomAtScreenPoint`. Rendering pipelines
+are unchanged.
+
+The Phase 1 completion report is `docs/m6-phase1-completion.md`.
+M4 verification tables remain in `docs/m4-verification.md`.
 
 ## Locked M0 decisions
 
@@ -18,7 +25,7 @@ Emerald changes in M5 are additive: `Ui::IsPointerOver` and
 2. M0.5 was scaffolding only. M1 added grid, content, and battle state. M2
    adds the WEGO clock, orders, movement, and fog. M3 adds combat, morale,
    and battle outcomes. M4 adds AI, shared resolution, and replay. M5 adds
-   the Emerald adapter and playable UI.
+   the Emerald adapter and playable UI. M6 is verification and handoff.
 3. Rendering uses batched hex sprites with polygon outlines. Rendering
    pipelines stay unchanged.
 4. Emerald enhancements stay additive and reusable.
@@ -83,6 +90,7 @@ The synthetic 24×18 battlefield lives in
 The M5 playtesting fixture is
 `content/scenarios/synthetic_bilateral_playtest_v1.json`.
 M4 verification tables are preserved in `docs/m4-verification.md`.
+The Phase 1 M6 completion report is `docs/m6-phase1-completion.md`.
 The UI typeface is Liberation Sans, redistributed under the SIL Open Font
 License 1.1 in `assets/fonts/LiberationSans-OFL.txt`.
 AI preset weights live in `content/ai/phase1_ai_v1.json`.
@@ -276,11 +284,20 @@ friendly morale indicators.
 
 ### T27 rendering metrics on the RTX 4050 laptop
 
-Formal T27 rendering numbers still need to be recorded on the Game
-Director's Windows laptop. This Linux agent measured llvmpipe only. A
-previous Windows x64 Release smoke run of `9fdd305` on that laptop used
-Direct3D12 and showed roughly `6.9 ms` median frame time; that smoke run
-was not a formal T27 measurement.
+The formal Windows T27 rendering numbers were recorded from the M5
+completion run on Ervin's main PC: NVIDIA GeForce RTX 4050 Laptop GPU,
+64-bit MSVC Release, M5 head
+`2be91ea0e82c43237a6fa5a5fd9ae6b2089f1188`, later squash-merged into
+`0c7530b40cc4f6746c82bdea2abffc31b7125c70`.
+
+| Resolution | Frames | `p50_ms` | `p95_ms` |
+| --- | --- | --- | --- |
+| 1920×1080 | 180 | 6.7219 | 13.1993 |
+| 1280×720 | 180 | 6.9032 | 10.5895 |
+
+Those GPU numbers are the M5 Windows RTX 4050 record. M6 records the
+headless 40-unit stress runtime separately. Repeat the same commands on
+Windows if a later machine check is needed.
 
 In the same 64-bit Developer PowerShell, after a Release build:
 
@@ -412,6 +429,7 @@ games/NationUnborn/
   assets/fonts/LiberationSans-Regular.ttf
   assets/fonts/LiberationSans-OFL.txt
   docs/m4-verification.md
+  docs/m6-phase1-completion.md
   sim/include/NationUnborn/
   sim/src/
   ai/include/NationUnborn/
@@ -421,19 +439,19 @@ games/NationUnborn/
   tests/
 ```
 
-## M5 verification
+## M6 verification
 
-Recorded on Linux x86-64, Clang 18.1.3, CMake 3.28.3, Ninja, with
+Recorded on Linux x86-64, Clang 18.1.3, CMake 3.28.3, Ninja 1.11.1, with
 `-DEMERALD_WARNINGS_AS_ERRORS=ON -DEMERALD_SHADER_FORMATS=SPIRV`.
-M5 baseline SHA: `0b31a08c6c66e4ddf463f58b2334ae2859bcced3`.
-GPU for screenshots and frame metrics: llvmpipe (LLVM 20.1.2), 1280×720,
-Vulkan. This is not the RTX 4050 laptop target.
+M6 baseline SHA: `0c7530b40cc4f6746c82bdea2abffc31b7125c70`.
+The full Phase 1 audit, T01–T30 mapping, hashes, engine diff, and pending
+human checks are in `docs/m6-phase1-completion.md`.
 
 ### Standalone
 
 - Configure used no FetchContent and wrote no `_deps/` tree.
-- `ctest`: **1 / 1 passed** (`NationUnbornTests`, **59 tests, 0 failed**).
-- Standalone ASan/UBSan (`g++`, `-fsanitize=address,undefined`): **59 tests, 0 failed**.
+- Debug `ctest`: **1 / 1 passed** (`NationUnbornTests`, **59 tests, 0 failed**).
+- Release `NationUnbornTests`: **59 tests, 0 failed**.
 - `ldd` for `NationUnbornTests` and `NationUnbornHeadless`: `libstdc++`, `libm`,
   `libgcc_s`, `libc`, loader.
 - `nm -C`: no `SDL_` or `Emerald::` symbols.
@@ -450,20 +468,13 @@ Vulkan. This is not the RTX 4050 laptop target.
 `GraveweightTests` reported `274 tests, 0 failed`.
 `NationUnbornTests` reported `59 tests, 0 failed`.
 
-clang-format reported no diffs on the M5 sources. clang-tidy on the changed
-NationUnborn translation units reported 0 remaining findings. In-tree ASan and
-ASan+UBSan ran `NationUnbornTests` with **59 tests, 0 failed**. Planning and
-resolution, and morale-demo UI paths under ASan completed with no
-heap-use-after-free. Friendly morale-band log lines match across tick
-resolution, immediate resolution, and loaded replays.
-
 ### Automated vs human checks
 
 | ID | Automated result | Human playtesting |
 | --- | --- | --- |
-| T21 | Adapter committed-trace hash matches headless. The multi-turn adapter sequence asserts a formation change and a combat event, then matches the headless committed-trace hash. Limber-then-move and two consecutive moves execute from predicted state. The origin test queues a move to `(0,0)` then `(1,0)` and verifies the unit occupies `(0,0)` before reaching `(1,0)`. Existing manual/delegated/headless controller hashes still match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
-| T27 | Headless 40-unit Release `95 ms`, hash `5a36d06b2a5fa4b9`. Rendered playtest fixture, 180 frames: p50 `20.82 ms`, p95 `24.35 ms` on llvmpipe. | Formal frame timing on the Director's RTX 4050 laptop is still outstanding. The earlier Direct3D12 smoke run of about `6.9 ms` median was informal. |
-| T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | Initial Director feedback is positive. The notes do not record which factions were completed or whether a human finished a full battle. |
+| T21 | Adapter committed-trace hash matches headless. Manual, delegated, and headless committed traces match. Observed delegation and immediate AI hashes match. | Hands-on confirmation that interactive orders feel the same as the adapter path. |
+| T27 | Headless 40-unit Release hash `5a36d06b2a5fa4b9`. In-tree Release test runtime `155 ms`. RTX 4050 GPU numbers are the M5 Windows record above. | T28 remains pending. The RTX 4050 numbers are recorded from M5, not remeasured on this Linux agent. |
+| T28 | Delegated playtest battles finished as Patriot (`5152d33ea79e3930`, `time_cap_strength`) and Crown (`0fd8e9e75f2320d4`, `objective_held`). | **PENDING HUMAN ACCEPTANCE.** A human still needs to complete a battle as both factions. |
 
 Playtesting-fixture replay reproduced the four-turn hold and the same final
 hash. Default synthetic hold remains 2 turns. T24 seed 1 hash remains
@@ -473,21 +484,14 @@ hash. Default synthetic hold remains 2 turns. T24 seed 1 hash remains
 
 - Placeholder geometry, not final artwork.
 - Conservative collision resolver still produces stalls at chokepoints.
-- Windows Visual Studio configure was not re-run on this Linux agent.
-- Formal T27 rendering metrics on the RTX 4050 laptop are still outstanding.
+- Windows Visual Studio configure was not re-run on this Linux M6 agent.
 - Human T28 acceptance is incomplete: faction coverage and full-battle
   completion by a human are not recorded.
 
 ## T28 human playtesting checklist
 
-Automated T28 only proves that a delegated session can finish the playtesting
-fixture as Patriot and as Crown. Initial Game Director feedback after
-`9fdd305` reported that WEGO resolution is satisfying, tactical AI feels
-competent, controls become intuitive after a learning curve, battle pacing
-feels good though slightly short, morale was hard to read without selecting
-individual regiments, and the game is beginning to develop a one-more-turn
-feeling. That feedback does not specify which factions were played or whether
-a full battle was completed by a human.
+**PENDING HUMAN ACCEPTANCE.** Automated T28 only proves that a delegated
+session can finish the playtesting fixture as Patriot and as Crown.
 
 The Game Director and Lead Designer still need to complete a hands-on battle
 as each faction and confirm:
@@ -501,12 +505,12 @@ as each faction and confirm:
 - after-action report after the battle ends
 - a completed battle as Patriot and as Crown
 
-Keep the M5 pull request in draft until that human acceptance and Lead
-Designer sign-off.
+Keep the M6 pull request in draft until that human acceptance and Lead
+Designer sign-off. Do not start Phase 2 from this handoff.
 
 ## Deferred design items
 
-These remain deferred. They are not implemented in M5, and they do not change
+These remain deferred. They are not implemented in M6, and they do not change
 the global default objective hold of `2` turns.
 
 - Commander-dependent rallying and regrouping effectiveness.
@@ -523,5 +527,4 @@ the global default objective hold of `2` turns.
 - Do not introduce artificial difficulty bonuses, intelligence advantages, or
   forced win-rate targets.
 
-Submit M5 for source and design review before starting M6. M6 is verification
-and handoff, not additional gameplay scope.
+Submit M6 for final Lead Designer review before proceeding to Phase 2.
